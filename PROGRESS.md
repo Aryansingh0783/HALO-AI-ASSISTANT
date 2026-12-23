@@ -2,7 +2,7 @@
 
 - [x] Phase 0: Foundations
 - [x] Phase 1: Text brain, registry, safety skeleton
-- [ ] Phase 2: Voice I/O with push-to-talk
+- [x] Phase 2: Voice I/O with push-to-talk
 - [ ] Phase 3: Core PC actions and policy matrix
 - [ ] Phase 4: Overlay HUD and approval cards
 - [ ] Phase 5: Wake word and hands-free
@@ -24,11 +24,40 @@ These may make the safety invariants in `docs/BUILD_PROMPT.md` stricter, never l
 - Model requests run on a daemon thread so that Ctrl+C works at once. Tools stay on the main thread,
   so a cancelled request can never run one.
 - The CLI approval prompt has no timeout, since waiting runs nothing. The Phase 4 card adds 45 s.
+- Speech models live in `data/models` and are pinned by revision and hash. Parakeet runs as int8 on
+  the CPU, which is fast enough that no GPU runtime is needed. `onnx-asr` offers no hotwords for it.
+- `silero-vad` from PyPI needs PyTorch, so its ONNX file is run directly with `onnxruntime`.
+- `soxr` is not used: Windows converts to and from the device sample rate.
+- `faster-whisper` is an optional extra (`--extra whisper`) whose model files are placed by hand.
+  `pyttsx3` is left out, since Piper works.
+- Piper is GPL-3.0-or-later, and so is its bundled espeak-ng. The repo has no licence yet; choose a
+  GPL-compatible one, or replace Piper, before distributing a build (Phase 8).
+- Push-to-talk polls two keys instead of installing a keyboard hook. Default: Right Ctrl.
+- With push-to-talk, releasing the key ends the utterance; the 600 ms silence rule is used only
+  without a key (`mic-test`, later the wake word).
+- Pressing the talk key or Esc at an approval prompt denies it.
+- The registry checks for cancellation after the `intent` record, so a cancelled action is logged as
+  `intent` then `interrupted` and does not run.
+- Approval needs a real console. NUL is refused, although Windows reports it as a terminal.
+- If there is no answer 0.8 s after transcription, a cached "One moment." is played.
+
+## Phase 2 measurements
+Real microphone and speaker timing, key polling and models, with a recorded question fed into the
+microphone stream and the offline demo model. 7 turns, from key release:
+- First sound: median 293 ms (275 to 304). Speech recognition takes 60 to 77 ms of that.
+- With a simulated 2.5 s model delay (5 turns): "One moment." after 1045 ms, the answer after 2796 ms.
+  So an answer within 1.5 s needs the model and its tool calls to finish in about 1.2 s.
+- Speech stops after a key press: median 105 ms, at most 117 ms, by the driver's reported delay.
+- `jarvis listen` writes every turn to `data/latency.jsonl` and prints the medians on exit.
 
 ## Next
-Phase 2: Voice I/O with push-to-talk.
+Phase 3: Core PC actions and policy matrix.
 
 ## Not yet checked
+- Phase 2 with the user's own voice: `jarvis mic-test`, then hold Right Ctrl in `jarvis listen` and
+  say "what time is it"; interrupt an answer; say "yes" at an approval prompt (it must not approve).
+- Delay to the real answer with the Anthropic API. Only the demo model has been timed.
+- `faster-whisper` with a real model. Its adapter is tested with a fake only.
 - Live chat against the Anthropic API, which needs a key in `.env`. A Claude Pro plan has no API access.
 - Approval by hand in Windows Terminal: a pasted "open notepad" + "y" must not be approved. With
   simulated console input the paste was denied and a separate "y" was approved.

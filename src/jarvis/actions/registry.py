@@ -61,6 +61,7 @@ class ActionRegistry:
         policy: SafetyPolicy,
         approver: ApprovalProvider,
         audit: AuditLogger,
+        cancelled: Callable[[], bool] = lambda: False,
     ) -> None:
         self._specs: dict[str, ToolSpec[Any]] = {}
         for spec in specs:
@@ -71,6 +72,7 @@ class ActionRegistry:
         self._policy = policy
         self._approver = approver
         self._audit = audit
+        self._cancelled = cancelled
 
     def schemas(self) -> list[ToolSchema]:
         return [
@@ -121,6 +123,9 @@ class ActionRegistry:
             )
 
         self._audit.write(record)
+        # Checked last, because the user may have cancelled during approval or the write.
+        if self._cancelled():
+            return self._finish(record, "interrupted", "Cancelled before it ran.")
         try:
             result = spec.handler(params)
         except Exception as exc:

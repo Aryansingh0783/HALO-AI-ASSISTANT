@@ -83,12 +83,26 @@ def test_app_names_are_normalized(monkeypatch: pytest.MonkeyPatch) -> None:
         ("JARVIS_ALLOWED_APPS", "not json"),
         ("JARVIS_TOOL_OVERRIDES", '{"open_app": "sometimes"}'),
         ("JARVIS_DATA_DIR", "relative"),
+        ("JARVIS_PTT_KEY", "a"),
+        ("JARVIS_PTT_KEY", "escape"),
+        ("JARVIS_PTT_KEY", "pause"),
+        ("JARVIS_STT_ENGINE", "cloud"),
     ],
 )
 def test_bad_values_fail(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
     monkeypatch.setenv(name, value)
     with pytest.raises((ValidationError, SettingsError)):
         Settings()
+
+
+def test_voice_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert (Settings().ptt_key, Settings().input_device) == ("right ctrl", None)
+    monkeypatch.setenv("JARVIS_PTT_KEY", "Scroll  Lock")
+    monkeypatch.setenv("JARVIS_INPUT_DEVICE", "3")
+    monkeypatch.setenv("JARVIS_OUTPUT_DEVICE", "Speakers, MME")
+    settings = Settings()
+    assert settings.ptt_key == "scroll lock"
+    assert (settings.input_device, settings.output_device) == (3, "Speakers, MME")
 
 
 def test_misspelled_env_file_key_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

@@ -49,3 +49,28 @@ def list_devices(backend: Any | None = None) -> list[AudioDevice]:
         )
         for index, raw in enumerate(raw_devices)
     ]
+
+
+def stream_options(
+    device: int | str | None, kind: str, backend: Any | None = None
+) -> tuple[Any, dict[str, Any]]:
+    """Return the audio library and the arguments that open `device` at any sample rate."""
+    sd = backend if backend is not None else _load_backend()
+    try:
+        info = sd.query_devices(device, kind)
+    except ValueError:
+        # Windows lists one device under several interfaces, so its name alone is ambiguous.
+        if not isinstance(device, str):
+            raise
+        try:
+            # Only this form lets an exact name win over a longer one that contains it.
+            info = sd.query_devices(f"{device}, Windows WASAPI", kind)
+        except ValueError:
+            info = sd.query_devices(f"{device} Windows WASAPI", kind)
+        device = info["index"]
+    options: dict[str, Any] = {"device": device}
+    host_api = sd.query_hostapis(info["hostapi"])["name"]
+    if host_api == "Windows WASAPI":
+        # Unlike the older Windows interfaces, WASAPI converts sample rates only on request.
+        options["extra_settings"] = sd.WasapiSettings(auto_convert=True)
+    return sd, options

@@ -9,15 +9,15 @@ from threading import Thread
 import anthropic
 from anthropic.types import Message, MessageParam, ToolParam
 
-from jarvis.brain.provider import LLMError
+from jarvis.brain.provider import LLMError, RequestCancelled, never_cancelled
 
 _MAX_TOKENS = 8000
 _TIMEOUT_S = 30.0
 _UNREADABLE = "The Anthropic API sent an unreadable answer."
 
 
-def _interruptible[T](call: Callable[[], T]) -> T:
-    """Run a blocking call so that Ctrl+C works, as Windows cannot interrupt a socket read.
+def _interruptible[T](call: Callable[[], T], cancelled: Callable[[], bool]) -> T:
+    """Run a blocking call so that it can be stopped, as Windows cannot interrupt a socket read.
 
     An interrupted call finishes in the background and its result is dropped.
     """
@@ -30,8 +30,9 @@ def _interruptible[T](call: Callable[[], T]) -> T:
             future.set_exception(exc)
 
     Thread(target=run, daemon=True).start()
-    while not wait([future], timeout=0.1).done:
-        pass
+    while not wait([future], timeout=0.05).done:
+        if cancelled():
+            raise RequestCancelled
     return future.result()
 
 
@@ -52,9 +53,15 @@ def build_client(
 
 
 class AnthropicProvider:
-    def __init__(self, client: anthropic.Anthropic, model: str) -> None:
+    def __init__(
+        self,
+        client: anthropic.Anthropic,
+        model: str,
+        cancelled: Callable[[], bool] = never_cancelled,
+    ) -> None:
         self._client = client
         self._model = model
+        self._cancelled = cancelled
 
     def complete(
         self, *, system: str, messages: Sequence[MessageParam], tools: Sequence[ToolParam]
@@ -69,7 +76,8 @@ class AnthropicProvider:
                     tools=tools,
                     tool_choice={"type": "auto", "disable_parallel_tool_use": True},
                     output_config={"effort": "low"},
-                )
+                ),
+                self._cancelled,
             )
         except (json.JSONDecodeError, UnicodeDecodeError) as exc:
             raise LLMError(_UNREADABLE) from exc

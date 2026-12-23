@@ -11,7 +11,7 @@ This is the target design. `PROGRESS.md` records which phases are built.
 
 | Package | Responsibility | May depend on |
 |---|---|---|
-| `audio` | Capture, VAD, STT, TTS, wake word, voice loop | config |
+| `audio` | Capture, VAD, STT, TTS, wake word, voice loop | config, `brain` and `safety` interfaces |
 | `brain` | LLM providers, router, fast path, memory | `actions` registry |
 | `actions` | Tool specs, registry, OS adapters | `safety`, config |
 | `safety` | Risk policy, approval, audit | config |
@@ -28,3 +28,7 @@ This is the target design. `PROGRESS.md` records which phases are built.
 - A turn is limited to 5 model steps and 5 tool calls.
 - Hardware, LLM and OS access sit behind interfaces with fakes, so tests run headless.
 - Audio runs on its own thread and never waits on STT, the LLM or TTS.
+- The voice loop, like chat, runs turns and tools on the main thread. A key thread only marks a
+  turn as cancelled; playback, the model wait, tools and the approval prompt all watch that mark.
+- A turn starts at the key press minus 300 ms. Audio captured while Jarvis was audible is dropped.
+- Speech model files are pinned by revision and SHA-256 in `audio/models.py`.

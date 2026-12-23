@@ -229,3 +229,22 @@ def test_only_the_registry_calls_handlers() -> None:
     root = Path(jarvis.__file__).parent
     callers = [p.name for p in root.rglob("*.py") if ".handler(" in p.read_text("utf-8")]
     assert callers == ["registry.py"]
+
+
+@pytest.mark.parametrize("tier", [RiskTier.READ, RiskTier.SENSITIVE])
+def test_cancelling_at_the_last_moment_runs_nothing(
+    audit_path: Path, audit_rows: Rows, tier: RiskTier
+) -> None:
+    ran: list[object] = []
+
+    def handler(params: ToolParams) -> ActionResult:
+        ran.append(params)
+        return ActionResult(ok=True, message="ran")
+
+    spec = ToolSpec(name="t", description="d", params=ToolParams, tier=tier, handler=handler)
+    registry = ActionRegistry(
+        [spec], SafetyPolicy(), FakeApprover(), AuditLogger(audit_path), audit_path.exists
+    )
+    assert registry.execute("t", {}, transcript="").ok is False
+    assert ran == []
+    assert [row["event"] for row in audit_rows()] == ["intent", "interrupted"]

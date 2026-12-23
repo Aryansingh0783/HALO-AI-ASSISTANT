@@ -2,11 +2,12 @@
 
 import ctypes
 from pathlib import Path, PureWindowsPath
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import AfterValidator, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from jarvis.audio.hotkey import PTT_KEYS
 from jarvis.safety.policy import Decision
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -52,10 +53,40 @@ class Settings(BaseSettings):
         default_factory=lambda: {"notepad": str(system_directory() / "notepad.exe")}
     )
     tool_overrides: dict[str, Decision] = Field(default_factory=dict, validate_default=True)
+    ptt_key: str = "right ctrl"
+    # A device number, or part of a name, from `jarvis devices`. The default is the Windows one.
+    input_device: int | str | None = None
+    output_device: int | str | None = None
+    stt_engine: Literal["parakeet", "whisper"] = "parakeet"
 
     @property
     def audit_path(self) -> Path:
         return self.data_dir / "audit.jsonl"
+
+    @property
+    def latency_path(self) -> Path:
+        return self.data_dir / "latency.jsonl"
+
+    @property
+    def models_dir(self) -> Path:
+        return self.data_dir / "models"
+
+    @property
+    def hotwords(self) -> list[str]:
+        return ["Jarvis", *self.allowed_apps]
+
+    @field_validator("ptt_key")
+    @classmethod
+    def _check_ptt_key(cls, value: str) -> str:
+        key = " ".join(value.lower().split())
+        if key not in PTT_KEYS:
+            raise ValueError(f"must be one of: {', '.join(PTT_KEYS)}")
+        return key
+
+    @field_validator("input_device", "output_device")
+    @classmethod
+    def _parse_device_number(cls, value: int | str | None) -> int | str | None:
+        return int(value) if isinstance(value, str) and value.isdecimal() else value
 
     @field_validator("data_dir")
     @classmethod

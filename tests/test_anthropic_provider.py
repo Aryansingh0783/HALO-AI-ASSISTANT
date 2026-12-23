@@ -8,7 +8,7 @@ import pytest
 
 from jarvis.brain import anthropic_provider
 from jarvis.brain.anthropic_provider import AnthropicProvider, build_client
-from jarvis.brain.provider import LLMError
+from jarvis.brain.provider import LLMError, RequestCancelled
 
 Handler = Callable[[httpx2.Request], httpx2.Response]
 
@@ -136,5 +136,22 @@ def test_interrupt_does_not_wait_for_the_network(monkeypatch: pytest.MonkeyPatch
     try:
         with pytest.raises(KeyboardInterrupt):
             _ask(handle)
+    finally:
+        release.set()
+
+
+def test_cancelling_does_not_wait_for_the_network() -> None:
+    release = threading.Event()
+
+    def handle(_: httpx2.Request) -> httpx2.Response:
+        release.wait(5)
+        return httpx2.Response(500)
+
+    provider = _provider(handle)
+    provider._cancelled = lambda: True
+    try:
+        with pytest.raises(RequestCancelled):
+            provider.complete(system="", messages=[], tools=[])
+        assert not release.is_set()
     finally:
         release.set()

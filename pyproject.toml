@@ -6,6 +6,10 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "anthropic>=2.25,<3",
+    "numpy>=2.5.5",
+    "onnx-asr>=0.13.0",
+    "onnxruntime>=1.32.0",
+    "piper-tts>=1.9.2",
     "psutil>=7.2.2",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
@@ -14,6 +18,11 @@ dependencies = [
 
 [project.scripts]
 jarvis = "jarvis.cli:main"
+
+[project.optional-dependencies]
+whisper = [
+    "faster-whisper>=1.2.1",
+]
 
 [build-system]
 requires = ["uv_build>=0.13.13,<0.14.0"]
@@ -40,7 +49,7 @@ select = ["E", "F", "I", "B", "UP", "SIM", "S"]
 strict = true
 
 [[tool.mypy.overrides]]
-module = "sounddevice"
+module = ["sounddevice", "onnxruntime"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

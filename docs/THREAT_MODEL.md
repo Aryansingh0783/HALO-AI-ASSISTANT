@@ -10,7 +10,10 @@ Files, credentials, messages, money, and control of the user's desktop session.
 | Threat | Control |
 |---|---|
 | Prompt injection from screen, web, files or tool output | Treated as data; every action still passes policy and approval |
-| Speech from TV, music or other people | Voice never approves Tier 2 or 3 |
+| Speech from TV, music or other people | Voice never approves Tier 2 or 3; pressing the talk key at an approval prompt denies it |
+| Always-open microphone while `jarvis listen` runs | Only the last 5 s are held, in memory; speech is recognised locally and only after a key press; the transcript goes to the LLM |
+| Global key monitoring | Polls only the talk key and Esc; no keyboard hook |
+| Tampered speech models | Pinned revision and SHA-256, checked on download |
 | Model picks a harmful or malformed action | Typed schemas, app allowlist, step limit, no shell tool |
 | Path traversal or access to sensitive folders | Normalized paths inside configured roots; `AppData`, `.ssh`, browser profiles and credential stores blocked |
 | Secret leakage | Env or Windows Credential Manager only; redacted audit log |

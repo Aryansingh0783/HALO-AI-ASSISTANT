@@ -11,7 +11,9 @@ from jarvis import __version__
 from jarvis.audio.devices import AudioDevice, AudioDeviceError, list_devices
 
 if TYPE_CHECKING:
+    from jarvis.audio.loop import VoiceState
     from jarvis.brain.router import LLMRouter
+    from jarvis.safety.approval import ApprovalProvider
 
 
 def _format_device(device: AudioDevice) -> str:
@@ -53,7 +55,12 @@ def _printable(text: str) -> str:
     return "".join(c for c in text if c in "\n\t" or not unicodedata.category(c).startswith("C"))
 
 
-def _build_router(*, mock: bool) -> "LLMRouter":
+def _build_router(
+    *,
+    mock: bool,
+    approver: "ApprovalProvider | None" = None,
+    cancelled: Callable[[], bool] = lambda: False,
+) -> "LLMRouter":
     """Raises ValueError or SettingsError if the configuration is unusable."""
     # Imported here so that the other commands do not wait for the SDK to load.
     from jarvis.actions.apps import open_app_spec
@@ -75,11 +82,11 @@ def _build_router(*, mock: bool) -> "LLMRouter":
     if mock:
         provider = DemoLLM()
     elif key:
-        provider = AnthropicProvider(build_client(key), settings.llm_model)
+        provider = AnthropicProvider(build_client(key), settings.llm_model, cancelled)
     else:
         raise ValueError(
             f"No Anthropic API key. Set ANTHROPIC_API_KEY in {PROJECT_ROOT / '.env'}, "
-            "or run `jarvis chat --mock` to try it without a model."
+            "or add --mock to try it without a model."
         )
     backend = WindowsBackend()
     registry = ActionRegistry(
@@ -89,10 +96,11 @@ def _build_router(*, mock: bool) -> "LLMRouter":
             open_app_spec(backend, settings.allowed_apps),
         ],
         SafetyPolicy(settings.tool_overrides),
-        CliApprovalProvider(),
+        approver or CliApprovalProvider(),
         AuditLogger(settings.audit_path, secrets=[key]),
+        cancelled,
     )
-    return LLMRouter(provider, registry)
+    return LLMRouter(provider, registry, cancelled)
 
 
 def _repl(router: "LLMRouter", read_line: Callable[[str], str]) -> int:
@@ -135,6 +143,159 @@ def _chat(*, mock: bool) -> int:
     return _repl(router, input)
 
 
+def _setup_voice(read_line: Callable[[str], str]) -> int:
+    from pydantic_settings import SettingsError
+
+    from jarvis.audio.interfaces import SpeechError
+    from jarvis.audio.models import download, missing_files
+    from jarvis.config import Settings
+
+    try:
+        folder = Settings().models_dir
+        missing = missing_files(folder)
+        if not missing:
+            print(f"The speech models are already in {folder}.")
+            return 0
+        print(f"To download from huggingface.co into {folder}:")
+        for file in missing:
+            print(f"  {file.size / 1e6:>7.1f} MB  {file.url}")
+        total = sum(file.size for file in missing) / 1e6
+        if read_line(f"Download {total:.0f} MB? [y/N] ").strip().lower() not in {"y", "yes"}:
+            print("Nothing was downloaded.")
+            return 1
+        for file in missing:
+
+            def show(received: int, size: int = file.size, path: str = file.path) -> None:
+                print(f"\r  {path}: {100 * received // size}%", end="", flush=True)
+
+            download(file, folder, show)
+            print()
+    except (EOFError, KeyboardInterrupt):
+        print("\nStopped.")
+        return 1
+    except (SpeechError, ValueError, SettingsError) as exc:
+        print(f"\n{exc}", file=sys.stderr)
+        return 1
+    print("The speech models are ready.")
+    return 0
+
+
+def _mic_test() -> int:
+    import time
+    from itertools import takewhile
+
+    import numpy as np
+    from pydantic_settings import SettingsError
+
+    from jarvis.audio.capture import MicrophoneInput
+    from jarvis.audio.interfaces import Frame, SpeechError
+    from jarvis.audio.stt import load_stt
+    from jarvis.audio.vad import SileroVAD, UtteranceSegmenter
+    from jarvis.config import Settings
+
+    peak = 0
+
+    def measure(frame: Frame) -> bool:
+        nonlocal peak
+        peak = max(peak, int(np.abs(frame.samples.astype(np.int32)).max()))
+        return frame.end < deadline
+
+    try:
+        settings = Settings()
+        segmenter = UtteranceSegmenter(SileroVAD(settings.models_dir))
+        stt = load_stt(settings.stt_engine, settings.models_dir, settings.hotwords)
+        with MicrophoneInput(settings.input_device) as microphone:
+            print("Say something, then pause. You have 10 seconds.")
+            start = time.perf_counter()
+            deadline = start + 10
+            utterance = segmenter.segment(takewhile(measure, microphone.stream(start)))
+        print(f"Peak level: {100 * peak / 32768:.0f}%")
+        if utterance is None:
+            print(
+                "The microphone sent only silence. Check that it is not muted, and that Windows "
+                "privacy settings allow desktop apps to use it."
+                if peak == 0
+                else "Sound arrived, but no speech was recognised in it.",
+                file=sys.stderr,
+            )
+            return 1
+        print(f"Heard: {_printable(stt.transcribe(utterance.samples)) or '(no words)'}")
+    except KeyboardInterrupt:
+        return 0
+    except (AudioDeviceError, SpeechError, ValueError, SettingsError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    return 0
+
+
+def _show_state(state: "VoiceState") -> None:
+    if state != "idle":
+        print(f"[{state}]")
+
+
+def _listen(*, mock: bool) -> int:
+    from pydantic_settings import SettingsError
+
+    from jarvis.audio.capture import MicrophoneInput
+    from jarvis.audio.hotkey import HotkeyMonitor
+    from jarvis.audio.interfaces import SpeechError
+    from jarvis.audio.loop import AnnouncedApproval, VoiceLoop, summarize
+    from jarvis.audio.playback import SpeakerOutput
+    from jarvis.audio.stt import load_stt
+    from jarvis.audio.tts import PiperTTS
+    from jarvis.audio.vad import SileroVAD, UtteranceSegmenter
+    from jarvis.config import Settings
+    from jarvis.safety import approval
+    from jarvis.safety.audit import AuditError
+
+    loop: VoiceLoop | None = None
+    try:
+        settings = Settings()
+        print("Loading the speech models...")
+        tts = PiperTTS(settings.models_dir)
+        microphone = MicrophoneInput(settings.input_device)
+        speaker = SpeakerOutput(tts.sample_rate, settings.output_device)
+        loop = VoiceLoop(
+            microphone,
+            speaker,
+            UtteranceSegmenter(SileroVAD(settings.models_dir)),
+            load_stt(settings.stt_engine, settings.models_dir, settings.hotwords),
+            tts,
+            show=lambda text: print(_printable(text)),
+            on_state=_show_state,
+            latency_path=settings.latency_path,
+        )
+        prompt = approval.CliApprovalProvider(approval.cancellable_input(loop.cancelled))
+        router = _build_router(
+            mock=mock, approver=AnnouncedApproval(loop, prompt), cancelled=loop.cancelled
+        )
+        keys = HotkeyMonitor(
+            settings.ptt_key,
+            on_press=loop.press,
+            on_release=loop.release,
+            on_escape=loop.cancel,
+        )
+        with microphone, speaker, keys:
+            print(
+                f"Hold {settings.ptt_key} and speak. Press it again or Esc to interrupt. "
+                "Ctrl+C quits."
+            )
+            loop.run(router)
+        return 0
+    except KeyboardInterrupt:
+        print("Stopped.")
+        return 0
+    except AuditError as exc:
+        print(f"Stopping, because actions cannot be recorded. {exc}", file=sys.stderr)
+        return 1
+    except (AudioDeviceError, SpeechError, ValueError, SettingsError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    finally:
+        if loop is not None and loop.timings:
+            print(summarize(loop.timings))
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="jarvis", description="Windows voice assistant.")
     parser.add_argument("--version", action="version", version=f"jarvis {__version__}")
@@ -142,6 +303,10 @@ def _build_parser() -> argparse.ArgumentParser:
     commands.add_parser("devices", help="list audio input and output devices")
     chat = commands.add_parser("chat", help="talk to Jarvis by typing")
     chat.add_argument("--mock", action="store_true", help="use a keyword demo instead of a model")
+    listen = commands.add_parser("listen", help="talk to Jarvis by voice, holding a key")
+    listen.add_argument("--mock", action="store_true", help="use a keyword demo instead of a model")
+    commands.add_parser("mic-test", help="check the microphone and speech recognition")
+    commands.add_parser("setup-voice", help="download the speech models, after asking")
     return parser
 
 
@@ -153,9 +318,24 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     parser = _build_parser()
     args = parser.parse_args(argv)
+    try:
+        return _run(parser, args)
+    except KeyboardInterrupt:
+        # Reached only while a command is still loading; each one handles Ctrl+C from then on.
+        print("Stopped.")
+        return 0
+
+
+def _run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     if args.command == "devices":
         return _show_devices()
     if args.command == "chat":
         return _chat(mock=args.mock)
+    if args.command == "listen":
+        return _listen(mock=args.mock)
+    if args.command == "mic-test":
+        return _mic_test()
+    if args.command == "setup-voice":
+        return _setup_voice(input)
     parser.print_help()
     return 0

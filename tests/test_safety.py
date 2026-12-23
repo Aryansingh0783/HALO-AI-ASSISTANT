@@ -6,9 +6,10 @@ from types import SimpleNamespace
 import pytest
 
 from jarvis.safety import approval
-from jarvis.safety.approval import ApprovalRequest, CliApprovalProvider
+from jarvis.safety.approval import ApprovalRequest, CliApprovalProvider, cancellable_input
 from jarvis.safety.audit import REDACTED, AuditError, AuditLogger, AuditRecord
 from jarvis.safety.policy import Decision, PolicyConfigError, RiskTier, SafetyPolicy
+from tests.conftest import FakeConsole
 
 STRICTNESS = [Decision.ALLOW, Decision.ASK, Decision.BLOCK]
 REQUEST = ApprovalRequest(
@@ -92,21 +93,29 @@ def test_cli_approval_discards_typeahead_before_reading() -> None:
 
 
 @pytest.mark.parametrize("tty", [True, False])
+@pytest.mark.parametrize("pasted", ["y\ry", "\xe0y", "y\0y"])
 def test_cli_approval_defaults_guard_the_console(
-    monkeypatch: pytest.MonkeyPatch, tty: bool
+    monkeypatch: pytest.MonkeyPatch, tty: bool, pasted: str
 ) -> None:
-    pasted = ["y", "\r", "y"]
-    left_when_read: list[int] = []
+    console = FakeConsole(pasted)
+    waiting: list[bool] = []
 
     def read(_: str) -> str:
-        left_when_read.append(len(pasted))
+        waiting.append(bool(console.keys or console._half))
         return "y"
 
-    monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: tty))
-    console = SimpleNamespace(kbhit=lambda: bool(pasted), getwch=lambda: pasted.pop(0))
+    monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: tty, fileno=lambda: 0))
+    monkeypatch.setattr(approval, "_is_console", lambda _: True)
     monkeypatch.setattr(approval, "msvcrt", console)
     assert CliApprovalProvider(read).request(REQUEST) is tty
-    assert left_when_read == ([0] if tty else [])
+    assert waiting == ([False] if tty else [])
+
+
+def test_the_null_device_is_not_someone_who_can_approve(monkeypatch: pytest.MonkeyPatch) -> None:
+    with open("NUL") as null:
+        assert null.isatty()
+        monkeypatch.setattr("sys.stdin", null)
+        assert CliApprovalProvider(lambda _: pytest.fail("asked")).request(REQUEST) is False
 
 
 @pytest.mark.parametrize(
@@ -185,3 +194,41 @@ def test_unwritable_log_raises(tmp_path: Path) -> None:
     (tmp_path / "file").write_text("not a folder")
     with pytest.raises(AuditError):
         AuditLogger(tmp_path / "file" / "a.jsonl").write(_record())
+
+
+@pytest.mark.parametrize(
+    ("keys", "answer"),
+    [
+        ("y\r", "y"),
+        ("no\by\r", "ny"),
+        ("\b\by\n", "y"),
+        ("\xe0Hy\r", "y"),
+        ("\0Cy\r", "y"),
+        ("\xe0y\r", ""),
+        ("\r", ""),
+        ("y", ""),
+        ("", ""),
+    ],
+)
+def test_cancellable_input(monkeypatch: pytest.MonkeyPatch, keys: str, answer: str) -> None:
+    cancelled = threading.Event()
+    monkeypatch.setattr(approval, "msvcrt", FakeConsole(keys, cancelled.set))
+    assert cancellable_input(cancelled.is_set)("? ") == answer
+
+
+def test_a_lone_accented_letter_does_not_block_the_prompt(monkeypatch: pytest.MonkeyPatch) -> None:
+    cancelled = threading.Event()
+    monkeypatch.setattr(approval, "msvcrt", FakeConsole("\xe0", cancelled.set))
+    assert cancellable_input(cancelled.is_set)("? ") == ""
+
+
+def test_cancelling_during_the_final_key_press_denies(monkeypatch: pytest.MonkeyPatch) -> None:
+    console = FakeConsole("y\r")
+    monkeypatch.setattr(approval, "msvcrt", console)
+    assert cancellable_input(lambda: not console.keys)("? ") == ""
+
+
+def test_ctrl_c_at_the_approval_prompt_interrupts(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(approval, "msvcrt", FakeConsole("y\x03"))
+    with pytest.raises(KeyboardInterrupt):
+        cancellable_input(lambda: False)("? ")

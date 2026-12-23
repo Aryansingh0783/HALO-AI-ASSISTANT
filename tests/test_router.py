@@ -8,7 +8,7 @@ from jarvis.actions.apps import open_app_spec
 from jarvis.actions.registry import ActionRegistry
 from jarvis.actions.system import get_time_spec
 from jarvis.brain.mock import MockLLM, make_reply
-from jarvis.brain.provider import LLMError
+from jarvis.brain.provider import LLMError, RequestCancelled
 from jarvis.brain.router import MAX_CALLS, MAX_CONTEXT_TOKENS, MAX_STEPS, LLMRouter
 from jarvis.safety.audit import AuditError, AuditLogger
 from jarvis.safety.policy import Decision, SafetyPolicy
@@ -247,3 +247,13 @@ def test_restart_notice_survives_a_failed_request(rig: Rig) -> None:
         router.ask("two")
     assert router.ask("three") == "Starting a fresh conversation. Three."
     assert router.ask("four") == "Four."
+
+
+def test_cancelling_between_calls_skips_the_rest_and_leaves_history_usable(rig: Rig) -> None:
+    router = rig.router(make_reply("", NOTEPAD, NOTEPAD), make_reply("unreachable"))
+    router._cancelled = lambda: bool(rig.backend.launched)
+    with pytest.raises(RequestCancelled):
+        router.ask("open notepad twice")
+    assert len(rig.backend.launched) == 1 and len(rig.llm.requests) == 1
+    assert [r["is_error"] for r in _results(router)] == [False, True]
+    _assert_valid(router)
