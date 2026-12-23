@@ -95,6 +95,14 @@ class LLMRouter:
         # About 4 characters each. The next answer of the model replaces this by the real number.
         self._context_tokens += len(json.dumps(self.history[start:])) // 4
 
+    def recall(self, turns: Sequence[tuple[str, str]]) -> None:
+        """Continue a saved chat. Only its words are known, not what the tools returned."""
+        self.reset()
+        for request, answer in turns:
+            self.remember(request, [], answer)
+        if turns:
+            self._registry.saw_outside_text()
+
     def ask(self, text: str) -> str:
         """Answer one request.
 

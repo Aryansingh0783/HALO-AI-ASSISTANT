@@ -424,3 +424,20 @@ def test_no_screenshot_while_a_private_window_shows(
     backend.open_windows.append(INCOGNITO.model_copy(update={"minimized": minimized}))
     assert runner.run(take_screenshot_spec(backend, Path("C:/shots")), {}).ok is minimized
     assert bool(backend.effects) is minimized
+
+
+@pytest.mark.parametrize(
+    "window",
+    [
+        WindowInfo(id=33, app="explorer.exe", title="Run", window_class="#32770"),
+        WindowInfo(id=33, app="notepad.exe", title="Open", window_class="#32770"),
+        WindowInfo(id=33, app="startmenuexperiencehost.exe", title="Start"),
+        WindowInfo(id=33, app="taskmgr.exe", title="Task Manager"),
+    ],
+)
+def test_nothing_is_typed_where_it_could_start_a_program(
+    runner: Runner, backend: FakeBackend, window: WindowInfo
+) -> None:
+    backend.open_windows = [window]
+    assert "start a program" in runner.type(window=window.id).message
+    assert backend.effects == [] and not runner.approver.requests

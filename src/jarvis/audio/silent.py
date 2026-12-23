@@ -4,6 +4,8 @@ from collections.abc import Iterator
 from threading import Event
 from typing import Self
 
+import numpy as np
+
 from jarvis.audio.interfaces import Clip, Frame, Samples, SpeechError
 
 
@@ -18,6 +20,9 @@ class NoMicrophone:
 
     def __exit__(self, *_: object) -> None:
         pass
+
+    def recent(self) -> Samples:
+        return np.zeros(0, dtype=np.int16)
 
     def stream(self, since: float) -> Iterator[Frame]:
         raise SpeechError(self._reason)
@@ -43,6 +48,9 @@ class NoVoice:
 
     def __exit__(self, *_: object) -> None:
         pass
+
+    def recent(self) -> Samples:
+        return np.zeros(0, dtype=np.int16)
 
     def synthesize(self, text: str) -> Iterator[Samples]:
         return iter(())

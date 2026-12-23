@@ -8,7 +8,7 @@
 
 The user then asked for a complete overhaul. Its stages replace phases 5 to 8; see `docs/OVERHAUL.md`.
 - [x] Stage 1: Local AI, instant commands, restart and shutdown
-- [ ] Stage 2: Dashboard
+- [x] Stage 2: Hover interface (check on the real screen still to do, see below)
 - [ ] Stage 3: Hands-free
 - [ ] Stage 4: Memory and daily tools
 - [ ] Stage 5: Hand gestures
@@ -108,6 +108,36 @@ Overhaul stage 1:
 - "Bare" words such as "restart" or "shut down" go to the model, since they may mean an app.
 - New direct dependency: `httpx2` (BSD), already installed by the Anthropic SDK.
 
+Overhaul stage 2:
+- The user chose the look and behaviour of Hover 0.9.10. Its own page runs in Qt WebEngine, and only the
+  engine behind it is Jarvis's. `web/` holds the source, `ui/web/page/` the built page, so Node is
+  needed only to change it: `npm ci`, `npm run build` and `npm test` in `web`.
+- A page can only call `control(op, data)`. `desk.py` allows a fixed list of operations per window, and
+  the window is known from the Python object, not from what the page says. No local port is opened. The
+  pages have no network, file or microphone access.
+- Only the approval card's window can approve, with the card's one-time number, 1 s after it shows. If its
+  page fails, the request is denied and the plain Qt card is used from then on.
+- What the buttons on the pages do (research, images, code, export, notes) runs as tools through the
+  same policy, audit log and read-only mode. If the model picks research or an image, it asks each time.
+- "Read only" blocks everything above tier 0. "Device only" refuses every model that is not on this PC.
+- `read_screen` and its tools are off until the user turns on "Share text". Clicking and filling in ask
+  every time, name the control, and check it again before acting. No picture of the screen is used.
+- The card shows the arguments first and grows with them. If they still do not fit, Approve works only
+  after scrolling to the end.
+- Text is never entered into File Explorer, Run, Start, Task Manager or a classic Windows dialog, because
+  their address bars and search boxes start programs. That rules out naming a file in some "Save as"
+  windows. Run, Start and Task Manager cannot be clicked either.
+- What was said to the AI on this PC is not given to an online one after a switch, though the page still
+  shows it. Passwords and keys that are recognised are removed before a chat is saved.
+- Saved chats are shown again and given to the model as text. Then tier 1 actions ask, as after other
+  outside text, since what the tools returned is not known any more.
+- The new model providers use the Chat Completions API over plain HTTP, without a new SDK. A key for a
+  server the user typed in is kept with that address and is not sent to another one.
+- Python's garbage collector runs only on the window thread in `jarvis ui`. On the worker thread it
+  destroyed Qt objects there, and both threads then waited for each other for good.
+- If the web engine is missing, `jarvis ui` opens the plain windows of Phase 4.
+- New dependency: `pyside6-webengine` (LGPL, about 340 MB on disk).
+
 ## Phase 2 measurements
 Real microphone and speaker timing, key polling and models, with a recorded question fed into the
 microphone stream and the offline demo model. 7 turns, from key release:
@@ -118,11 +148,15 @@ microphone stream and the offline demo model. 7 turns, from key release:
 - `jarvis listen` writes every turn to `data/latency.jsonl` and prints the medians on exit.
 
 ## Next
-Stage 2: dashboard.
-- `controller.py` has no widget code. A second window can use its callbacks through `_Bridge` in
-  `ui/app.py`, as the overlay does.
-- "Play" and "pause" still send the same toggle key. Give them separate commands with the media controls.
+Stage 3: hands-free. Calls without the talk key already work from the page; the wake word is missing.
+- "Play" and "pause" still send the same toggle key. Give them separate commands.
 - Starting Ollama automatically belongs to stage 6.
+
+## Stage 2 checks
+The real pages, windows, `desk.py`, controller and router ran together without a visible screen and with
+a pretend PC: each page opens, a typed question is answered, and an app opens after a click on the
+approval card. Session, connections, voice and the card were compared with Hover's own pictures.
+All requests to online services were tested with fakes only.
 
 ## Stage 1 live checks
 Done on the development PC with the real `qwen3:8b` and all tools, on a simulated PC, so no action was
@@ -157,6 +191,11 @@ The demo for the user, in `jarvis chat --mock` in Windows Terminal, answering `y
 `stop`.
 
 ## Not yet checked
+- Stage 2 on the real screen: transparency, dragging, resizing, display scaling, the global shortcut and
+  the look with the graphics card in use; the microphone, a call and the local AI in the new windows.
+- Stage 2 with real services: OpenAI, OpenRouter, LM Studio, Firecrawl and Google. The field and model
+  names for the last two come from Hover's source.
+- Reading and clicking controls in real programs. Only the taskbar was read.
 - Stage 1: really restarting or shutting down, with and without unsaved work open; the local AI together
   with voice; PCs without a strong graphics card.
 - Phase 4 with a real person: the microphone test in the settings window and the talk key with your own

@@ -1,17 +1,22 @@
 import io
+import os
 from collections.abc import Callable, Iterable
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from jarvis import cli, credentials
+from jarvis.actions import windows
+from jarvis.actions.system import get_time_spec
 from jarvis.actions.windows import WindowsBackend
 from jarvis.brain import anthropic_provider, ollama_provider
 from jarvis.brain.fast_path import Assistant
 from jarvis.brain.provider import LLMError
 from jarvis.safety import approval
 from jarvis.safety.audit import AuditError
+from jarvis.store import Store
 from tests.conftest import FakeApprover, FakeBackend, Rows
 
 
@@ -223,3 +228,53 @@ def test_the_local_model_gets_its_settings_and_can_be_stopped(
     assistant = cli._build_router(mock=False, cancelled=stop)
     assert given == {"model": "qwen3:8b", "keep_loaded_minutes": 7, "cancelled": stop}
     assert assistant._router._max_context_tokens == ollama_provider.MAX_CONVERSATION_TOKENS
+
+
+def test_the_key_of_the_chosen_service_never_reaches_the_audit_log(
+    monkeypatch: pytest.MonkeyPatch, audit_path: Path
+) -> None:
+    credentials.save_key("openai", "plain-openai-key")
+    monkeypatch.setenv("JARVIS_LLM_PROVIDER", "openai")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "plain-anthropic-key")
+    registry = cli._build_router(mock=False, extra_secrets=["plain-firecrawl-key"])._registry
+    keys = "plain-openai-key plain-anthropic-key plain-firecrawl-key"
+    registry.execute("get_time", {}, transcript=keys)
+    log = audit_path.read_text("ascii")
+    assert log.count("[redacted]") >= 2 and "plain-" not in log
+
+
+def test_no_key_is_left_for_the_apps_that_jarvis_opens(monkeypatch: pytest.MonkeyPatch) -> None:
+    names = ["OPENAI_API_KEY", "FIRECRAWL_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"]
+    for name in names:
+        monkeypatch.setenv(name, "x")
+    cli._build_router(mock=True)
+    assert not set(names) & os.environ.keys()
+
+
+def test_a_server_on_this_pc_gets_the_smaller_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("JARVIS_LLM_PROVIDER", "local_server")
+    monkeypatch.setenv("JARVIS_LOCAL_SERVER_MODEL", "some-model")
+    assistant = cli._build_router(mock=False)
+    assert assistant._router._max_context_tokens == ollama_provider.MAX_CONVERSATION_TOKENS
+
+
+def test_read_only_blocks_every_change(
+    monkeypatch: pytest.MonkeyPatch, backend: FakeBackend, audit_rows: Rows
+) -> None:
+    monkeypatch.setenv("JARVIS_READ_ONLY", "true")
+    monkeypatch.setattr(windows, "WindowsBackend", lambda: backend)
+    assistant = cli._build_router(mock=True)
+    assert "read only" in assistant.ask("volume 30")
+    assert "40%" in assistant.ask("volume")
+    assert backend.effects == [] and audit_rows()[0]["event"] == "blocked"
+
+
+def test_the_memory_and_further_tools_are_offered(tmp_path: Path) -> None:
+    store = Store(tmp_path / "notes.sqlite")
+    names = {tool["name"] for tool in cli._build_router(mock=True)._router._tools}
+    assert not {"save_memory", "recall_memory"} & names
+    extra = replace(get_time_spec(FakeBackend()), name="more")
+    assistant = cli._build_router(mock=True, store=store, extra=[extra])
+    names = {tool["name"] for tool in assistant._router._tools}
+    assert {"save_memory", "recall_memory", "more"} <= names
+    store.close()

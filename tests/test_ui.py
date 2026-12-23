@@ -12,7 +12,7 @@ from PySide6.QtCore import QEvent, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QTableWidgetItem
 
-from jarvis import config, credentials
+from jarvis import config, credentials, preferences
 from jarvis.actions.catalog import build_specs
 from jarvis.actions.registry import ActionRegistry
 from jarvis.audio.devices import AudioDevice, AudioDeviceError
@@ -25,7 +25,7 @@ from jarvis.brain.fast_path import Assistant
 from jarvis.brain.mock import DemoLLM
 from jarvis.brain.router import LLMRouter
 from jarvis.config import Settings
-from jarvis.controller import JarvisState
+from jarvis.controller import JarvisState, Line
 from jarvis.safety import approval
 from jarvis.safety.approval import ApprovalProvider, CardApprovalProvider
 from jarvis.safety.audit import AuditError, AuditLogger, AuditRecord
@@ -72,10 +72,11 @@ class Rig:
         approver: ApprovalProvider,
         cancelled: Callable[[], bool],
         on_write: Callable[[AuditRecord], None],
+        **_: object,
     ) -> Assistant:
         registry = ActionRegistry(
             build_specs(self.backend, settings, cancelled),
-            SafetyPolicy(settings.tool_overrides),
+            SafetyPolicy(settings.tool_overrides, read_only=settings.read_only),
             approver,
             AuditLogger(settings.audit_path, on_write=on_write),
             cancelled,
@@ -95,6 +96,7 @@ class Rig:
         *,
         show: Callable[[str], None],
         on_state: Callable[[JarvisState], None],
+        on_line: Callable[[Line], None],
     ) -> Iterator[VoiceLoop]:
         self.opened.append(settings)
         if settings.microphone and "microphone" in self.unavailable:
@@ -110,6 +112,7 @@ class Rig:
             FakeTTS(),
             show=show,
             on_state=on_state,
+            on_line=on_line,
         )
 
     @contextmanager
@@ -607,3 +610,22 @@ def test_the_model_is_released_when_jarvis_quits(rig: Rig) -> None:
     assert rig.router_closes == []
     rig.app.shut_down()
     assert rig.router_closes == [True]
+
+
+@pytest.mark.parametrize(
+    "provider", ["ollama", "anthropic", "openai", "compatible", "local_server"]
+)
+def test_the_settings_open_and_save_whichever_ai_is_chosen(
+    qt: QApplication, monkeypatch: pytest.MonkeyPatch, provider: str
+) -> None:
+    preferences.save({"llm_provider": provider, "local_server_model": "m"})
+    monkeypatch.setattr(settings_dialog, "list_devices", lambda: [])
+    dialog = SettingsDialog()
+    dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, False)
+    assert dialog.provider.currentData() == provider
+    assert dialog._model_form.isRowVisible(dialog.key) is (provider == "anthropic")
+    dialog.voice.setCurrentIndex(dialog.voice.findData("off"))
+    dialog._save()
+    assert dialog.message.text() == ""
+    assert (Settings().llm_provider, Settings().voice) == (provider, "off")
+    dialog.deleteLater()

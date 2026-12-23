@@ -116,6 +116,14 @@ class ActionRegistry:
         """Call this only when the model can no longer see any earlier tool result."""
         self._tainted = False
 
+    def set_read_only(self, read_only: bool) -> None:
+        """Block every action that changes something, or allow the usual ones again."""
+        self._policy.read_only = read_only
+
+    def saw_outside_text(self) -> None:
+        """The model now sees earlier text that someone else may have written."""
+        self._tainted = True
+
     def schemas(self) -> list[ToolSchema]:
         return [
             ToolSchema(
@@ -148,7 +156,10 @@ class ActionRegistry:
         decision = self._policy.decide(spec.name, spec.tier, tainted=self._tainted and from_model)
         record = record.model_copy(update={"tier": spec.tier, "decision": decision})
         if decision is Decision.BLOCK:
-            return self._finish(record, "blocked", "Blocked by safety policy.")
+            reason = "Blocked by safety policy."
+            if self._policy.read_only and spec.tier is not RiskTier.FORBIDDEN:
+                reason = "Blocked, because Jarvis is set to read only."
+            return self._finish(record, "blocked", reason)
         # Set before anything can fail, because an error message can hold such text too.
         self._tainted |= spec.outside_text
 

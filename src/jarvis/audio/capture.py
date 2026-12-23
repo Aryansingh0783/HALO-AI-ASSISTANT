@@ -9,7 +9,7 @@ from typing import Any, Self
 import numpy as np
 
 from jarvis.audio.devices import AudioDeviceError, stream_options
-from jarvis.audio.interfaces import FRAME_S, FRAME_SAMPLES, SAMPLE_RATE, Frame
+from jarvis.audio.interfaces import FRAME_S, FRAME_SAMPLES, SAMPLE_RATE, Frame, Samples
 
 _BUFFER_S = 5.0
 _STALL_S = 2.0
@@ -59,6 +59,11 @@ class MicrophoneInput:
             self._frames.append((self._count, frame))
             self._count += 1
             self._changed.notify_all()
+
+    def recent(self) -> Samples:
+        with self._changed:
+            frames = [frame.samples for _, frame in list(self._frames)[-2:]]
+        return np.concatenate(frames) if frames else np.zeros(0, dtype=np.int16)
 
     def stream(self, since: float) -> Iterator[Frame]:
         position = 0

@@ -1,10 +1,12 @@
 # Overhaul plan
 
 Goal: turn Jarvis into the full desktop assistant that the user's product prompt describes, with the
-look of the reference project, on top of the engine that already works. This replaces phases 5 to 8 of
+look of Hover, on top of the engine that already works. This replaces phases 5 to 8 of
 `BUILD_PROMPT.md`. `PROGRESS.md` shows which stages are done.
 
-The reference repo has no licence. Its ideas may be used, but no code, styles, shaders, logo or images.
+The first reference repo has no licence. Its ideas may be used, but no code, styles, shaders, logo or
+images. On 2026-12-23 the user chose Hover 0.9.10 (MIT) as the interface instead, "exactly like" it, with
+useful parts of Hover 0.2.13 (MIT). Its code may be reused with its notice in `THIRD_PARTY_NOTICES.md`.
 
 ## Decided
 - Approval prompts stay for everything that asks today (user, 2026-12-23).
@@ -15,7 +17,7 @@ The reference repo has no licence. Its ideas may be used, but no code, styles, s
 ## Departures from the product prompt
 | Prompt | Here | Reason |
 |---|---|---|
-| Electron and Node at run time | Web page (TypeScript, Three.js, built by Vite) in Qt WebEngine | One process and one runtime |
+| Electron and Node at run time | Hover's own web page, built by esbuild, in Qt WebEngine | No Node at run time |
 | FastAPI, WebSockets, local port | Qt WebChannel inside the process | No port that other programs can use to approve actions |
 | Faster-Whisper | Parakeet, already built and faster here | Faster-Whisper stays an option |
 | `qwen3.5:4b` for everyone | `qwen3:8b` by default; smaller model chosen by hardware at setup | Measured with the real tools |
@@ -34,14 +36,16 @@ Each stage ends with working software, tests, a check on the real PC and a commi
    clear "not running" and "model missing" messages, preload, cancel. Fixed commands that skip the model
    but still go through the registry. Tier 1 actions ask once untrusted text
    was read, until the conversation is reset. A call denied in this turn is not asked again. Restart and shutdown with confirmation.
-2. **Dashboard.** Large window with globe, state-driven rings, real microphone and speech levels, vitals,
-   clock, activity from the audit log, conversation, command centre (Ctrl+K), media controls. The Phase 4
-   overlay stays as compact mode. The approval card stays a separate native window. The page can request
-   only named operations and shows all text as plain text. Drawing pauses when hidden. Reduced motion,
-   quality levels, 1366x768 to 4K, display scaling.
+2. **Hover interface.** The four windows of Hover 0.9.10 (console, command bar, target marker, approval
+   card) with its pages: session, voice, research, studio, code, memory, connections. Python answers each
+   thing a page asks for. Hands-free calls, chats, notes, reading and clicking controls in the front
+   window, and more model providers came with it. This replaced the planned globe dashboard.
+   Left out: Google Workspace, the phone companion, the connection for other AI apps, signing in with a
+   ChatGPT or Claude subscription, and Hover's cloud voices. Hover's mode without approval became
+   "Read only", because approval prompts stay.
 3. **Hands-free.** "Hey Jarvis" by wake model, then a check of the recognised text; muted while speaking;
    follow-up window; chime; sleep and wake.
-4. **Memory and daily tools.** Encrypted notes and facts with search, edit, export and delete; reminders,
+4. **Memory and daily tools.** Notes exist since stage 2, unencrypted. Edit and export; reminders,
    timers, alarms, to-do; weather (off until a city is set); calculations and units; daily briefing.
 5. **Hand gestures.** Camera off by default, separate worker, skeleton preview, globe control, swipes,
    thumbs-up to listen, fist to sleep. A gesture can never approve an action.
@@ -49,7 +53,7 @@ Each stage ends with working software, tests, a check on the real PC and a commi
    downloads, diagnostics and repair, autostart, updates that keep data, uninstaller, build script and
    GitHub Actions, user guide, test report with PASS, FAIL and NOT TESTED.
 
-Computer use from the old Phase 6 is postponed.
+Computer use from the old Phase 6 came with stage 2, one approved step at a time and without pictures.
 
 ## Checked details
 - Never fall back from the local model to a cloud one. Also refuse Ollama models that run remotely, by

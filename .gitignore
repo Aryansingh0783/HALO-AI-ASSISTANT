@@ -33,3 +33,6 @@ credentials*.json
 *.sqlite3-*
 logs/
 /data/
+web/node_modules/
+web/dist/
+web/phone-dist/

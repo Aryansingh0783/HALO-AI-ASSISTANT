@@ -27,6 +27,15 @@ _TERMINALS = re.compile(
     r"|putty|alacritty|wezterm-gui|kitty|hyper|tabby|regedit)\.exe"
 )
 _TERMINAL_CLASSES = frozenset({"ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS"})
+# These start whatever program is named in their address bar or search box.
+_LAUNCHERS = re.compile(
+    r"(explorer|searchhost|searchapp|searchui|startmenuexperiencehost|shellexperiencehost|taskmgr"
+    r"|powertoys\.powerlauncher|microsoft\.cmdpal\.ui|flow\.launcher|wox|listary|everything"
+    r"|keypirinha(-x\d\d)?|ueli|raycast)"
+    r"\.exe"
+)
+# Classic dialogs, such as Run. The ones that choose a file have an address bar too.
+_DIALOG_CLASS = "#32770"
 _MAX_LISTED = 40
 _KEYS_RELEASED_S = 2.0
 _FIELD_READY_S = 1.0
@@ -62,6 +71,22 @@ def is_off_limits(window: WindowInfo) -> bool:
 
 def _is_terminal(window: WindowInfo) -> bool:
     return bool(_TERMINALS.fullmatch(window.app)) or window.window_class in _TERMINAL_CLASSES
+
+
+def takes_commands(window: WindowInfo) -> bool:
+    """Whether text entered into this window could start a program."""
+    return (
+        _is_terminal(window)
+        or bool(_LAUNCHERS.fullmatch(window.app))
+        or window.window_class == _DIALOG_CLASS
+    )
+
+
+def is_launcher(window: WindowInfo) -> bool:
+    """Whether a click in this window could start any program, as in Run or the Start menu."""
+    if not _LAUNCHERS.fullmatch(window.app):
+        return False
+    return window.app != "explorer.exe" or window.window_class == _DIALOG_CLASS
 
 
 def _spoken(text: str) -> str:
@@ -285,9 +310,12 @@ def type_text_spec(
 
         @field_validator("window")
         @classmethod
-        def _refuse_terminals(cls, value: WindowRef) -> WindowRef:
-            if _is_terminal(_window_of(backend, value)):
+        def _refuse_commands(cls, value: WindowRef) -> WindowRef:
+            window = _window_of(backend, value)
+            if _is_terminal(window):
                 raise ValueError("typing into a terminal is not allowed")
+            if takes_commands(window):
+                raise ValueError("text in dialogs and in File Explorer could start a program")
             return value
 
         @field_validator("text")
@@ -363,7 +391,8 @@ def type_text_spec(
         name="type_text",
         description=(
             "Type one line of text into the text field that is selected in a window. Never "
-            "presses Enter, and refuses password fields, terminals and private windows."
+            "presses Enter, and refuses password fields, terminals, dialogs, File Explorer and "
+            "private windows."
         ),
         params=TypeTextParams,
         tier=RiskTier.SENSITIVE,

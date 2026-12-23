@@ -42,10 +42,19 @@ from jarvis.ui.theme import visible
 MODELS = ("claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5", "claude-fable-5-2")
 LOCAL_MODELS = ("qwen3:8b", "qwen3:4b")
 _PROVIDERS = {"On this PC, with Ollama (free)": "ollama", "Claude, over the internet": "anthropic"}
+# Set up on the Connections page, and only listed here while one of them is in use.
+_OTHER_PROVIDERS = {
+    "local_server": "Another server on this PC",
+    "openai": "OpenAI, over the internet",
+    "compatible": "Compatible service, over the internet",
+}
 _VOICES = {"John (US English)": "john", "Off, show text only": "off"}
 _DESTINATIONS = {
     "ollama": "the AI model on this PC, and do not leave it",
     "anthropic": "Anthropic over the internet",
+    "local_server": "the AI server on this PC",
+    "openai": "OpenAI over the internet",
+    "compatible": "the service you entered in Connections, over the internet",
 }
 _FIXED = "Set in the environment or .env, so it cannot be changed here."
 _PRIVACY = (
@@ -57,7 +66,7 @@ _PRIVACY = (
 )
 
 
-def _names(devices: list[AudioDevice], channels: str) -> list[str]:
+def device_names(devices: list[AudioDevice], channels: str) -> list[str]:
     # Windows lists each device once per interface, and only these names are complete.
     return [d.name for d in devices if d.host_api == "Windows WASAPI" and getattr(d, channels)]
 
@@ -122,6 +131,8 @@ class SettingsDialog(QDialog):
         self.provider = QComboBox()
         for label, value in _PROVIDERS.items():
             self.provider.addItem(label, value)
+        if other := _OTHER_PROVIDERS.get(self._settings.llm_provider):
+            self.provider.addItem(other, self._settings.llm_provider)
         self.provider.setCurrentIndex(self.provider.findData(self._settings.llm_provider))
         self.provider.currentIndexChanged.connect(self._on_provider_changed)
         self.local_model = QComboBox()
@@ -166,12 +177,12 @@ class SettingsDialog(QDialog):
         self._show_privacy()
 
     def _show_provider_rows(self) -> None:
-        local = self.provider.currentData() == "ollama"
-        self._model_form.setRowVisible(self.local_model, local)
-        self._model_form.setRowVisible(self.keep, local)
+        provider = self.provider.currentData()
+        self._model_form.setRowVisible(self.local_model, provider == "ollama")
+        self._model_form.setRowVisible(self.keep, provider == "ollama")
         # A saved key can be removed whichever AI is chosen.
-        self._model_form.setRowVisible(self.model, not local)
-        self._model_form.setRowVisible(self.key, not local)
+        self._model_form.setRowVisible(self.model, provider == "anthropic")
+        self._model_form.setRowVisible(self.key, provider == "anthropic")
 
     def _show_privacy(self) -> None:
         self.privacy.setText(
@@ -228,7 +239,7 @@ class SettingsDialog(QDialog):
         box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         box.setMinimumContentsLength(30)
         box.addItem("Windows default", None)
-        for name in dict.fromkeys(_names(self._devices, channels)):
+        for name in dict.fromkeys(device_names(self._devices, channels)):
             box.addItem(name, name)
         if box.findData(current) < 0:
             box.addItem(f"Device {current}" if isinstance(current, int) else str(current), current)
@@ -363,14 +374,15 @@ class SettingsDialog(QDialog):
             apps[name] = path
         provider = self.provider.currentData()
         # A mistake in a hidden field could not be found.
-        model: dict[str, Any] = (
-            {
+        model: dict[str, Any] = {}
+        if provider == "ollama":
+            model = {
+                "local_kind": provider,
                 "ollama_model": self.local_model.currentText().strip(),
                 "ollama_keep_minutes": self.keep.value(),
             }
-            if provider == "ollama"
-            else {"llm_model": self.model.currentText().strip()}
-        )
+        elif provider == "anthropic":
+            model = {"llm_model": self.model.currentText().strip()}
         return {
             "llm_provider": provider,
             **model,

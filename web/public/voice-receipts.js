@@ -1,0 +1,183 @@
+// Model text cannot supply a receipt, an icon or a displayed action name.
+const outcomes = {
+  saved: 'Saved to Memory',
+  searched: 'Searched Memory',
+  opened: 'Panel opened',
+  studio: 'Studio updated',
+  generated: 'Image ready. Studio import unconfirmed.',
+  unconfirmed: 'Action sent. Result unconfirmed.',
+  preview: 'Preview only. No input sent.',
+  checked: 'Desktop steps checked',
+  inspected: 'Screen inspected',
+  research: 'Firecrawl sources ready',
+  indexed: 'Firecrawl search only · Reviews unconfirmed',
+  blocked: 'Store unavailable',
+}
+const names = {
+  save_memory: 'Save to Memory',
+  recall_memory: 'Search Memory',
+  inspect_screen: 'Read screen',
+  run_desktop_task: 'Desktop task',
+  research_with_firecrawl: 'Research',
+  control_app_ui: 'Open panel',
+  control_studio: 'Studio change',
+  generate_image: 'Generate image',
+  research_web: 'Research',
+  create_image: 'Generate image',
+  read_screen: 'Read screen',
+  take_screenshot: 'Screenshot',
+  click_control: 'Click',
+  fill_control: 'Fill in a field',
+  scroll_window: 'Scroll',
+  press_shortcut: 'Press a shortcut',
+  press_changing_shortcut: 'Press a shortcut',
+  type_text: 'Type text',
+  list_windows: 'List windows',
+  focus_window: 'Switch window',
+  minimize_window: 'Minimize window',
+  open_app: 'Open app',
+  close_app: 'Close app',
+  open_url: 'Open web page',
+  open_file: 'Open file',
+  search_files: 'Search files',
+  create_file: 'Create file',
+  rename_file: 'Rename file',
+  read_clipboard: 'Read clipboard',
+  write_clipboard: 'Copy to clipboard',
+  get_volume: 'Check volume',
+  set_volume: 'Set volume',
+  set_mute: 'Mute sound',
+  press_media_key: 'Media key',
+  get_time: 'Check time',
+  get_system_status: 'Check PC status',
+  lock_pc: 'Lock PC',
+  sleep_pc: 'Sleep',
+  restart_pc: 'Restart PC',
+  shut_down_pc: 'Shut down PC',
+}
+
+const accessMessages = {
+  screen_context: 'Screen access is off. End the call, enable Read the active window in Connections > Desktop access, save and call again.',
+  browser_source: 'Bring the original browser window to the front and try again.',
+  desktop_busy: 'The previous task is still closing.',
+  desktop_target: 'Specify the tabs or windows you mean.',
+  tool_input: 'The tool needs corrected arguments.',
+}
+
+// Every other stop code that Python can send for a tool.
+const stopMessages = {
+  task_timeout: 'The task ran out of time. Check the screen before trying again.',
+  task_stopped: 'Task stopped.',
+  desktop_paused: 'Paused by mouse or keyboard input, or stopped.',
+  pause_timeout: 'The task was paused and timed out.',
+  desktop_running: 'Another desktop task is still running.',
+  approval_expired: 'The approval expired. Ask again to get a new card.',
+  approval_declined: 'Action declined.',
+  desktop_ambiguous: 'No single control matched. Name the button and its row or section.',
+  desktop_unclear: 'Say what to click, type or open.',
+  model_timeout: 'The execution model took too long.',
+  step_limit: 'Step limit reached. Check the screen for what was completed.',
+  window_changed: 'The window in front changed. Bring the target window to the front and try again.',
+  window_loading: 'The window is still loading. Try again in a moment.',
+  screen_capture_failed: 'Could not capture the window. Bring it forward and try again.',
+  screen_read_blocked: 'Local safety check flagged possible instructions. The model was not asked.',
+  screen_read_control: 'A control label or its context suggested skipping a safety check. The model was not asked. Check visible permission controls.',
+  screen_read_browser: 'A recent Browser Guard alert stopped the screen read before model access.',
+  screen_model_image: 'Window image obtained. No usable answer from the execution model.',
+  screen_model_no_image: 'Window read without a usable image. No usable answer from the execution model.',
+  screen_model_text: 'Window text read. No usable answer from the execution model.',
+  desktop_window: 'Open or select an app window first.',
+  desktop_unverified: 'Input sent once. Check the screen before repeating it.',
+  desktop_private: 'Private and protected windows are off limits.',
+  desktop_untrusted: 'Check the blocked step in Activity for the instruction source and type.',
+  desktop_model_untrusted: 'The model flagged possible instructions. Jarvis blocked this step.',
+  desktop_untrusted_after: 'Input sent. Untrusted instructions stopped verification. Check the result before retrying.',
+  desktop_mode: 'Choose a desktop mode first.',
+  desktop_covered: 'Something may cover that control. Move floating windows away and try again.',
+  desktop_changed: 'The target changed. Wait for the window to settle and try again.',
+  tab_focus: 'No input sent. Bring the intended browser window to the front, then ask again.',
+  tab_no_input: 'Jarvis sent no input and did not close a tab. Check the active window.',
+  tab_unconfirmed: 'Input sent once. Jarvis could not confirm a tab closed. Check the tab strip before trying again.',
+  chrome_tab: 'Bring Chrome to the front and name one tab with a visible Close button.',
+  chrome_unverified: 'The tab closure was not confirmed. Check Chrome before trying again.',
+}
+
+export const voiceToolName = (name) => Object.hasOwn(names, name) ? names[name] : 'Tool'
+
+export function voiceLine(event) {
+  if (event.type === 'text' && typeof event.text === 'string' && event.text) {
+    const segment =
+      typeof event.segmentId === 'string' && event.segmentId.length <= 180 ? event.segmentId : ''
+    return {
+      role: event.role === 'user' ? 'user' : 'agent',
+      text: event.text,
+      final: event.final === true,
+      ...(segment ? { segment } : {}),
+    }
+  }
+  if (!['tool', 'tool_cancelled'].includes(event.type)) return null
+  const item = { role: 'tool', final: true }
+  const label = voiceToolName(event.name)
+  if (event.type === 'tool_cancelled' || event.ok !== true) {
+    const cancelled = event.type === 'tool_cancelled'
+    const access =
+      !cancelled &&
+      Object.hasOwn(names, event.name) &&
+      Object.hasOwn(accessMessages, event.receipt) &&
+      accessMessages[event.receipt]
+    const reason =
+      !cancelled &&
+      Object.hasOwn(names, event.name) &&
+      Object.hasOwn(stopMessages, event.receipt) &&
+      stopMessages[event.receipt]
+    return {
+      ...item,
+      tone: cancelled ? 'note' : 'stopped',
+      glyph: cancelled ? 'stop-circle' : 'warning-circle',
+      text: access || reason || label + (cancelled ? ' cancelled' : ' stopped'),
+      ...(access ? { access: true } : {}),
+    }
+  }
+  const code = event.receipt
+  const named = Object.hasOwn(names, event.name)
+  const known = named && typeof code === 'string' && Object.hasOwn(outcomes, code)
+  const note = !named || ['preview', 'generated', 'unconfirmed', 'indexed', 'blocked'].includes(code)
+  return {
+    ...item,
+    tone: note ? 'note' : 'success',
+    glyph: note ? 'eye' : 'check-circle',
+    firecrawl:
+      known &&
+      ((code === 'research' && event.name === 'research_with_firecrawl') ||
+        (code === 'indexed' && event.name === 'run_desktop_task')),
+    text: known ? outcomes[code] : named ? label + ' done' : 'Tool returned a result',
+  }
+}
+
+// Realtime transcripts can run a whole sentence ahead of playback.
+// If a caller takes the floor, mark that unfinished segment. Its late
+// final transcript must not look like another answer that played in full.
+export function finishSpeech(line, event) {
+  if (!line) return false
+  const interrupted = event === 'interrupt' && line.role === 'agent' && line.segment && !line.final
+  line.final = true
+  if (!interrupted) return false
+  line.interrupted = true
+  return true
+}
+
+// A phrase with a segment identifier is sent again whole as it is refined. A
+// receipt or the start of a new sentence can arrive before its last version.
+export function reviseSpeech(items, line, session) {
+  if (!line.segment || line.role === 'tool') return false
+  const prior = items.findLast(
+    (item) => item.segment === line.segment && item.session === session && item.role === line.role,
+  )
+  if (!prior) return false
+  // A tool or end-of-turn event may arrive before the caller's ASR.
+  if (!prior.final || (prior.role === 'user' && prior.text === '…' && line.final)) {
+    prior.text = line.text
+    prior.final = line.final
+  }
+  return true
+}

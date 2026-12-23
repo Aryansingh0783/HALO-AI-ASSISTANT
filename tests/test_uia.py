@@ -1,0 +1,315 @@
+"""Reading the controls of a window, against a stand-in for UI Automation."""
+
+import threading
+from _ctypes import COMError
+from collections.abc import Callable
+from types import SimpleNamespace
+from typing import Any
+
+import comtypes.client
+import pytest
+
+from jarvis.actions import uia, win32
+from jarvis.actions.uia import Control, ScreenReader
+
+BUTTON, EDIT, DOCUMENT, CHECK_BOX, TAB = 50000, 50004, 50030, 50002, 50019
+
+
+def rect(left: int, top: int, width: int, height: int) -> SimpleNamespace:
+    return SimpleNamespace(left=left, top=top, right=left + width, bottom=top + height)
+
+
+class FakeElement:
+    def __init__(
+        self,
+        kind: int,
+        name: str | None = "",
+        box: tuple[int, int, int, int] | None = None,
+        **properties: Any,
+    ) -> None:
+        self.box = box
+        self.value: str = properties.pop("text", "")
+        self.password = properties.pop("password", False)
+        self.live_reads: list[int] = []
+        self.done: list[object] = []
+        self.properties = {30003: kind, 30005: name, 30012: "", 30019: self.password}
+        names = {"invoke": 30031, "toggle": 30041, "select": 30036, "has_value": 30043}
+        names |= {"read_only": 30046, "has_text": 30040, "aria": 30102, "selected": 30079}
+        names |= {"toggled": 30086, "class_name": 30012}
+        self.properties |= {names[key]: value for key, value in properties.items()}
+
+    @property
+    def CachedBoundingRectangle(self) -> SimpleNamespace:  # noqa: N802
+        assert self.box
+        return rect(*self.box)
+
+    def GetCachedPropertyValue(self, number: int) -> Any:  # noqa: N802
+        assert number != 30045, "the text of every field would be fetched"
+        return self.properties.get(number, False)
+
+    def GetCurrentPropertyValue(self, number: int) -> Any:  # noqa: N802
+        self.live_reads.append(number)
+        return self.value
+
+    def GetCurrentPattern(self, number: int) -> Any:  # noqa: N802
+        def act(*args: object) -> None:
+            self.done.append((number, *args))
+            if number == 10002:
+                self.value = str(args[0])
+
+        pattern = SimpleNamespace(Invoke=act, Toggle=act, Select=act, SetValue=act)
+        return SimpleNamespace(QueryInterface=lambda _: pattern)
+
+    def SetFocus(self) -> None:  # noqa: N802
+        self.done.append("focus")
+
+
+class FakeClient:
+    def __init__(self) -> None:
+        self.elements: list[FakeElement] = []
+        self.class_name = "Notepad"
+        self.on_find: Callable[[], None] = lambda: None
+        self.finds = 0
+        self.focused: object = None
+        self.CurrentBoundingRectangle = rect(-100, 0, 1100, 800)
+
+    @property
+    def CurrentClassName(self) -> str:  # noqa: N802
+        return self.class_name
+
+    def ElementFromHandle(self, window: int) -> "FakeClient":  # noqa: N802
+        return self
+
+    def CreateCacheRequest(self) -> Any:  # noqa: N802
+        return SimpleNamespace(AddProperty=lambda _: None)
+
+    def CreatePropertyCondition(self, number: int, value: object) -> object:  # noqa: N802
+        return (number, value)
+
+    def CreateAndCondition(self, a: object, b: object) -> object:  # noqa: N802
+        return ("and", a, b)
+
+    def CreateOrCondition(self, a: object, b: object) -> object:  # noqa: N802
+        return ("or", a, b)
+
+    def FindAllBuildCache(self, scope: int, condition: object, request: object) -> Any:  # noqa: N802
+        assert scope == 4 and (30010, True) in str_free(condition)
+        self.finds += 1
+        self.on_find()
+        found = list(self.elements)
+        for index, element in enumerate(found):
+            element.box = element.box or (0, 30 * (index % 25), 100 + index, 20)
+        return SimpleNamespace(Length=len(found), GetElement=found.__getitem__)
+
+    def GetFocusedElement(self) -> object:  # noqa: N802
+        return self.focused
+
+    def CompareElements(self, a: object, b: object) -> bool:  # noqa: N802
+        return a is b
+
+
+def str_free(condition: Any) -> list[object]:
+    """Flatten a condition into its parts."""
+    if condition[0] in ("and", "or"):
+        return str_free(condition[1]) + str_free(condition[2])
+    return [condition]
+
+
+@pytest.fixture
+def client(monkeypatch: pytest.MonkeyPatch) -> FakeClient:
+    fake = FakeClient()
+    monkeypatch.setattr(uia, "_connect", lambda: fake)
+    monkeypatch.setattr(win32, "use_physical_pixels", lambda: None)
+    monkeypatch.setattr(uia, "_SHOWN_S", 0.05)
+
+    class AnyInterface:
+        def __getattr__(self, name: str) -> str:
+            return name
+
+    monkeypatch.setattr(comtypes.client, "GetModule", lambda _: AnyInterface())
+    return fake
+
+
+def read(client: FakeClient, *elements: FakeElement) -> list[Control]:
+    client.elements = list(elements)
+    return ScreenReader().read(1).controls
+
+
+def test_controls_are_described(client: FakeClient) -> None:
+    button, box, tab, field = read(
+        client,
+        FakeElement(BUTTON, " Save\r\n as ", (-90, 10, 80, 20)),
+        FakeElement(CHECK_BOX, "Wrap", toggle=True, toggled=1),
+        FakeElement(TAB, "News", select=True, selected=True),
+        FakeElement(EDIT, "Search", has_value=True, text="cats"),
+    )
+    assert (button.role, button.name, button.center) == ("button", "Save as", (-50, 20))
+    assert (box.state, tab.state) == ("on", "selected")
+    assert (field.value, field.editable, field.settable, field.filled) == ("cats", True, True, True)
+    assert not button.editable and not field.multiline
+
+
+def test_a_password_field_gives_nothing_away(client: FakeClient) -> None:
+    for flag in (True, None):
+        element = FakeElement(EDIT, "hunter2", has_value=True, text="hunter2", password=flag)
+        (control,) = read(client, element)
+        assert control.password and not control.editable and not control.settable
+        assert "hunter2" not in control.model_dump_json()
+        assert element.live_reads == []
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("Card number", "4111"),
+        ("API key", "abc"),
+        ("PIN", "1234"),
+        ("Notes", "4111 1111 1111 1111"),
+        ("Notes", "password: hunter2"),
+    ],
+)
+def test_private_looking_text_is_hidden(client: FakeClient, name: str, text: str) -> None:
+    (control,) = read(client, FakeElement(EDIT, name, has_value=True, text=text))
+    assert text not in control.model_dump_json() and "hidden" in control.value
+    assert control.filled
+
+
+def test_a_secret_in_a_name_is_hidden(client: FakeClient) -> None:
+    (control,) = read(client, FakeElement(BUTTON, "Copy password: hunter2"))
+    assert "hunter2" not in control.model_dump_json()
+
+
+def test_what_cannot_be_used_is_left_out(client: FakeClient) -> None:
+    assert (
+        read(
+            client,
+            FakeElement(BUTTON, ""),
+            FakeElement(BUTTON, "tiny", (5, 5, 3, 20)),
+            FakeElement(BUTTON, "outside", (2000, 5, 50, 20)),
+            FakeElement(99, "unknown kind"),
+            FakeElement(DOCUMENT, "A web page", has_value=True, read_only=True, has_text=True),
+        )
+        == []
+    )
+    same = (5, 5, 50, 20)
+    controls = read(client, FakeElement(BUTTON, "a", same), FakeElement(BUTTON, "b", same))
+    assert [c.name for c in controls] == ["a"]
+
+
+@pytest.mark.parametrize(
+    ("element", "editable", "multiline"),
+    [
+        (FakeElement(DOCUMENT, "Text", has_text=True), True, True),
+        (FakeElement(EDIT, "", has_value=True), True, False),
+        (FakeElement(EDIT, "Chat", has_value=True, aria="multiline=true;x=1"), True, True),
+        (FakeElement(EDIT, "Fixed", has_value=True, read_only=True), False, False),
+        (FakeElement(EDIT, "Terminal 1", has_value=True), False, False),
+        (FakeElement(EDIT, "x", has_value=True, class_name="xterm-helper"), False, False),
+    ],
+)
+def test_text_fields(
+    client: FakeClient, element: FakeElement, editable: bool, multiline: bool
+) -> None:
+    (control,) = read(client, element)
+    assert (control.editable, control.multiline) == (editable, multiline)
+    assert control.name
+
+
+def test_the_list_is_bounded(client: FakeClient) -> None:
+    client.elements = [FakeElement(BUTTON, f"b{i}" + "x" * 200) for i in range(100)]
+    reading = ScreenReader().read(1)
+    assert len(reading.controls) == uia.MAX_CONTROLS and reading.more
+    assert all(len(c.name) <= 80 for c in reading.controls)
+
+
+def test_a_browser_gets_time_to_describe_its_page(client: FakeClient) -> None:
+    client.class_name = "Chrome_WidgetWin_1"
+
+    def load() -> None:
+        if client.finds == 3:
+            client.elements = [
+                FakeElement(DOCUMENT, "Page", has_value=True, read_only=True),
+                FakeElement(BUTTON, "Buy"),
+            ]
+
+    client.on_find = load
+    assert [c.name for c in ScreenReader().read(1).controls] == ["Buy"]
+    assert client.finds == 3
+
+
+def test_a_hung_program_does_not_block_jarvis(
+    client: FakeClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(uia, "_READ_S", 0.05)
+    release = threading.Event()
+
+    def hang() -> None:
+        release.wait(5)
+
+    client.on_find = hang
+    reader = ScreenReader()
+    with pytest.raises(TimeoutError, match="too long"):
+        reader.read(1)
+    with pytest.raises(TimeoutError, match="still blocking"):
+        reader.read(1)
+    release.set()
+    monkeypatch.setattr(uia, "_READ_S", 1.5)
+    for _ in range(200):
+        if not reader._free.locked():
+            break
+        threading.Event().wait(0.01)
+    assert reader.read(1).controls == []
+
+
+@pytest.mark.parametrize("error", [COMError(-1, "x", (None,) * 5), OSError(), ValueError()])
+def test_an_error_becomes_an_os_error(client: FakeClient, error: Exception) -> None:
+    def fail() -> None:
+        raise error
+
+    client.on_find = fail
+    reader = ScreenReader()
+    with pytest.raises(OSError):
+        reader.read(1)
+    client.on_find = lambda: None
+    assert reader.read(1).controls == []
+
+
+@pytest.mark.parametrize(
+    ("properties", "pattern"),
+    [
+        ({"invoke": True, "toggle": True}, 10000),
+        ({"toggle": True, "select": True}, 10015),
+        ({"select": True}, 10010),
+        ({}, None),
+    ],
+)
+def test_pressing_uses_one_pattern(
+    client: FakeClient, properties: dict[str, Any], pattern: int | None
+) -> None:
+    element = FakeElement(BUTTON, "Go", **properties)
+    client.elements = [element]
+    reader = ScreenReader()
+    (control,) = reader.read(1).controls
+    assert reader.press(control) is (pattern is not None)
+    assert element.done == ([(pattern,)] if pattern else [])
+
+
+def test_an_old_control_cannot_be_used(client: FakeClient) -> None:
+    client.elements = [FakeElement(BUTTON, "Go", invoke=True)]
+    reader = ScreenReader()
+    (old,) = reader.read(1).controls
+    reader.read(1)
+    with pytest.raises(OSError, match="earlier reading"):
+        reader.press(old)
+    assert client.elements[0].done == []
+
+
+def test_text_and_cursor(client: FakeClient) -> None:
+    field = FakeElement(EDIT, "Search", has_value=True)
+    client.elements = [field]
+    reader = ScreenReader()
+    (control,) = reader.read(1).controls
+    assert reader.set_text(control, "cats") and field.value == "cats"
+    assert not reader.focus(control)
+    client.focused = field
+    assert reader.focus(control)

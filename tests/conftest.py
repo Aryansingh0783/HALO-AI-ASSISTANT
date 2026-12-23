@@ -1,10 +1,13 @@
+import gc
 import json
 import os
 import socket
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
+from importlib import import_module
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 
@@ -15,14 +18,16 @@ import mss
 import pyperclip
 import pytest
 import sounddevice
+from PySide6.QtCore import QCoreApplication, Qt
 from PySide6.QtWidgets import QApplication
 
 from jarvis import config, credentials
 from jarvis.actions import uia, win32
-from jarvis.actions.uia import FocusedField
+from jarvis.actions.uia import Control, FocusedField, Reading
 from jarvis.actions.windows import (
     BatteryStatus,
     MediaKey,
+    Shortcut,
     SystemStatus,
     Volume,
     WindowInfo,
@@ -67,6 +72,18 @@ class FakeBackend:
         self.launched: list[str] = []
         self.launch_error: OSError | None = None
         self.battery: BatteryStatus | None = None
+        # Stands for the window behind Jarvis when that differs from `foreground`.
+        self.behind_jarvis: int | None = None
+        self.elevated: set[int] = set()
+        self.covered_by: int | None = None
+        self.controls: list[Control] = []
+        self.more_controls = False
+        self.reads = 0
+        self.on_read: Callable[[], None] = lambda: None
+        self.read_error: OSError | None = None
+        self.can_press = True
+        self.on_press: Callable[[], None] = lambda: None
+        self.field_takes_text = True
 
     def now(self) -> datetime:
         return datetime(2026, 12, 23, 14, 5, tzinfo=UTC)
@@ -155,6 +172,49 @@ class FakeBackend:
         self.effects.append(("type", character))
         self.typed += character
         self.on_type()
+
+    def active_window(self) -> int | None:
+        return self.behind_jarvis or self.foreground
+
+    def is_elevated(self, window: int) -> bool:
+        return window in self.elevated
+
+    def window_center(self, window: int) -> tuple[int, int]:
+        return 640, 360
+
+    def window_at(self, x: int, y: int) -> int | None:
+        return self.covered_by or self.foreground
+
+    def read_controls(self, window: int) -> Reading:
+        self.reads += 1
+        self.on_read()
+        if self.read_error:
+            raise self.read_error
+        return Reading(controls=[c.model_copy() for c in self.controls], more=self.more_controls)
+
+    def press_control(self, control: Control) -> bool:
+        if self.can_press:
+            self.effects.append(("press", control.name))
+            self.on_press()
+        return self.can_press
+
+    def set_control_text(self, control: Control, text: str) -> bool:
+        self.effects.append(("fill", control.name, text))
+        return self.field_takes_text
+
+    def focus_control(self, control: Control) -> bool:
+        self.effects.append(("cursor", control.name))
+        return self.field_takes_text
+
+    def click(self, x: int, y: int) -> None:
+        self.effects.append(("click", x, y))
+        self.on_press()
+
+    def scroll(self, x: int, y: int, steps: int) -> None:
+        self.effects.append(("scroll", x, y, steps))
+
+    def press_shortcut(self, shortcut: Shortcut) -> None:
+        self.effects.append(("shortcut", shortcut))
 
     def is_clipboard_private(self) -> bool:
         return self.clipboard_private
@@ -267,6 +327,7 @@ def no_real_pc(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(win32, library, Untouchable())
     monkeypatch.setattr(win32, "mark_as_jarvis", lambda _: None)
     monkeypatch.setattr(uia, "_automation", refuse)
+    monkeypatch.setattr(uia, "_connect", refuse)
     monkeypatch.setattr(os, "startfile", refuse)
     monkeypatch.setattr(pyperclip, "copy", refuse)
     monkeypatch.setattr(pyperclip, "paste", refuse)
@@ -283,9 +344,25 @@ def vault(monkeypatch: pytest.MonkeyPatch) -> FakeVault:
 
 @pytest.fixture(scope="session")
 def qt() -> QApplication:
+    # Both must happen before the application exists, or the web pages cannot load.
+    if QApplication.instance() is None and find_spec("jarvis.ui.web.scheme"):
+        QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
+        import_module("jarvis.ui.web.scheme").register_scheme()
     app = QApplication.instance() or QApplication([])
     assert isinstance(app, QApplication)
     return app
+
+
+@pytest.fixture(autouse=True)
+def collect_garbage_here(request: pytest.FixtureRequest) -> Iterator[None]:
+    """As in the app: Qt objects of earlier tests must not die on a worker thread."""
+    if "qt" not in request.fixturenames:
+        yield
+        return
+    gc.disable()
+    yield
+    gc.collect()
+    gc.enable()
 
 
 @pytest.fixture

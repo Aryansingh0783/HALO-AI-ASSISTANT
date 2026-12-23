@@ -301,24 +301,27 @@ class Element:
 @pytest.mark.parametrize(
     ("element", "expected"),
     [
-        (Element(50004, value=True), (True, False)),
-        (Element(50004, 1, value=True), (True, True)),
-        (Element(50004, value=True, read_only=True), (False, False)),
-        (Element(50030, text=True), (True, False)),
-        (Element(50030, value=True, read_only=True, text=True), (False, False)),
-        (Element(50030), (False, False)),
-        (Element(50003, value=True), (True, False)),
-        (Element(50000, value=True), (False, False)),
-        (Element(50004, value=True, class_name="xterm-helper-textarea"), (False, False)),
-        (Element(50004, value=True, name="Terminal 1, pwsh"), (False, False)),
+        (Element(50004, value=True), (True, False, False)),
+        (Element(50004, 1, value=True), (True, True, False)),
+        (Element(50004, value=True, read_only=True), (False, False, False)),
+        (Element(50030, text=True), (True, False, False)),
+        (Element(50030, value=True, read_only=True, text=True), (False, False, False)),
+        (Element(50030), (False, False, False)),
+        (Element(50003, value=True), (True, False, False)),
+        (Element(50000, value=True), (False, False, False)),
+        (Element(50004, value=True, class_name="xterm-helper-textarea"), (False, False, True)),
+        (Element(50004, value=True, name="Terminal 1, pwsh"), (False, False, True)),
     ],
 )
 def test_focused_field(
-    monkeypatch: pytest.MonkeyPatch, element: Element, expected: tuple[bool, bool]
+    monkeypatch: pytest.MonkeyPatch, element: Element, expected: tuple[bool, bool, bool]
 ) -> None:
     client = SimpleNamespace(GetFocusedElement=lambda: element)
     monkeypatch.setattr(uia, "_automation", lambda: client)
-    assert uia.focused_field() == FocusedField(editable=expected[0], password=expected[1])
+    editable, password, terminal = expected
+    assert uia.focused_field() == FocusedField(
+        editable=editable, password=password, terminal=terminal
+    )
 
 
 @pytest.mark.parametrize("error", [COMError(-1, "x", (None,) * 5), OSError(), ValueError()])
@@ -474,3 +477,163 @@ def test_every_visible_window_but_jarvis_own_is_listed(monkeypatch: pytest.Monke
     monkeypatch.setattr(win32, "_process_id", owners.__getitem__)
     mark_as_jarvis(5)  # As another Jarvis process would.
     assert win32.list_windows() == [1, 3]
+
+
+class FakeMouse:
+    """Records mouse events. The desktop starts left of and above the main screen."""
+
+    def __init__(self) -> None:
+        self.metrics = {23: 0, 76: -1920, 77: -100, 78: 4480, 79: 1440}
+        self.sent: list[list[tuple[int, int, int, int]]] = []
+        self.accepts = 100
+        self.contexts: list[int] = []
+        self.under: int | None = 7
+
+    def GetSystemMetrics(self, index: int) -> int:  # noqa: N802
+        return self.metrics[index]
+
+    def SetThreadDpiAwarenessContext(self, context: int) -> int:  # noqa: N802
+        self.contexts.append(context)
+        return -1
+
+    def SendInput(self, count: int, batch: Any, size: int) -> int:  # noqa: N802
+        items = batch if hasattr(batch, "_length_") else [batch._obj]
+        assert all(item.type == 0 for item in items)
+        events = [(i.mi.dx, i.mi.dy, i.mi.dwFlags, i.mi.mouseData) for i in items]
+        accepted, self.accepts = min(count, self.accepts), 100
+        self.sent.append(events[:accepted])
+        return accepted
+
+    def WindowFromPoint(self, point: Any) -> int | None:  # noqa: N802
+        return self.under
+
+    def GetAncestor(self, window: int, kind: int) -> int:  # noqa: N802
+        assert kind == 2
+        return window * 10
+
+    def GetWindowRect(self, window: int, box: Any) -> bool:  # noqa: N802
+        box._obj.left, box._obj.top, box._obj.right, box._obj.bottom = -100, 0, 300, 200
+        return window == 1
+
+
+@pytest.fixture
+def mouse(monkeypatch: pytest.MonkeyPatch) -> FakeMouse:
+    fake = FakeMouse()
+    monkeypatch.setattr(win32, "user32", fake)
+    return fake
+
+
+@pytest.mark.parametrize(("swapped", "down", "up"), [(0, 0x2, 0x4), (1, 0x8, 0x10)])
+@pytest.mark.parametrize("place", [(-1920, -100), (0, 0), (1277, 719), (2559, 1339)])
+def test_a_click_lands_on_the_pixel_and_is_released(
+    mouse: FakeMouse, swapped: int, down: int, up: int, place: tuple[int, int]
+) -> None:
+    mouse.metrics[23] = swapped
+    win32.click(*place)
+    ((move, press, release),) = mouse.sent
+    assert (move[0] * 4480 // 65536 - 1920, move[1] * 1440 // 65536 - 100) == place
+    assert move[2] == 0x1 | 0x8000 | 0x4000
+    assert (press[2], release[2]) == (down, up)
+    assert mouse.contexts == [-4, -1]
+
+
+@pytest.mark.parametrize("accepted", [0, 1, 2])
+def test_a_half_accepted_click_is_released(mouse: FakeMouse, accepted: int) -> None:
+    mouse.accepts = accepted
+    with pytest.raises(OSError):
+        win32.click(5, 5)
+    assert len(mouse.sent) == 2 and mouse.sent[1] == [(0, 0, 0x4, 0)]
+
+
+@pytest.mark.parametrize(("steps", "data"), [(2, 120), (-3, 2**32 - 120)])
+def test_the_wheel_turns_in_steps(mouse: FakeMouse, steps: int, data: int) -> None:
+    win32.scroll(5, 5, steps)
+    ((_, *turns),) = mouse.sent
+    assert turns == [(0, 0, 0x800, data)] * abs(steps)
+
+
+def test_the_window_under_a_place(mouse: FakeMouse) -> None:
+    assert win32.window_at(1, 1) == 70
+    mouse.under = None
+    assert win32.window_at(1, 1) is None
+    assert win32.window_center(1) == (100, 100)
+    with pytest.raises(OSError):
+        win32.window_center(2)
+
+
+@pytest.mark.parametrize("shortcut", windows._SHORTCUTS)
+def test_a_shortcut_is_released_in_the_same_call(
+    user32: FakeUser32, shortcut: windows.Shortcut
+) -> None:
+    WindowsBackend().press_shortcut(shortcut)
+    (events,) = user32.batches
+    keys = windows._SHORTCUTS[shortcut]
+    assert [key for key, _, flags in events if not flags & KEY_UP] == list(keys)
+    assert len(events) == 2 * len(keys) and not user32.still_down()
+
+
+def test_no_shortcut_enters_deletes_or_closes() -> None:
+    enter, delete, backspace, windows_key, f4 = 0x0D, 0x2E, 0x08, 0x5B, 0x73
+    forbidden = {enter, delete, backspace, windows_key, f4, ord("W"), ord("V"), ord("X")}
+    assert not forbidden & {key for keys in windows._SHORTCUTS.values() for key in keys}
+
+
+@pytest.mark.parametrize(
+    ("front", "minimized", "topmost", "expected"),
+    [(3, set(), {1}, 3), (9, set(), {1}, 2), (9, {2}, {1}, 3), (None, {2, 3}, {1}, 1)],
+)
+def test_the_active_window_is_the_one_behind_jarvis(
+    monkeypatch: pytest.MonkeyPatch,
+    front: int | None,
+    minimized: set[int],
+    topmost: set[int],
+    expected: int,
+) -> None:
+    monkeypatch.setattr(win32, "list_windows", lambda: [1, 2, 3])
+    monkeypatch.setattr(win32, "foreground_window", lambda: front)
+    monkeypatch.setattr(win32, "is_minimized", lambda window: window in minimized)
+    style = SimpleNamespace(GetWindowLongW=lambda window, _: 8 if window in topmost else 0)
+    monkeypatch.setattr(win32, "user32", style)
+    assert win32.active_window() == expected
+
+
+@pytest.mark.parametrize(
+    ("process", "opens", "reads", "value", "expected"),
+    [
+        (5, True, True, 0, False),
+        (5, True, True, 1, True),
+        (5, True, False, 0, True),
+        (5, False, True, 0, True),
+        (0, True, True, 0, True),
+    ],
+)
+def test_a_program_that_cannot_be_checked_counts_as_elevated(
+    monkeypatch: pytest.MonkeyPatch,
+    process: int,
+    opens: bool,
+    reads: bool,
+    value: int,
+    expected: bool,
+) -> None:
+    closed: list[object] = []
+
+    def read(token: object, kind: int, answer: Any, *_: object) -> bool:
+        assert kind == 20
+        answer._obj.value = value
+        return reads
+
+    def open_token(_: int, access: int, token: Any) -> bool:
+        token._obj.value = 6 if opens else 0
+        return opens
+
+    monkeypatch.setattr(win32, "_process_id", lambda _: 1)
+    monkeypatch.setattr(
+        win32,
+        "kernel32",
+        SimpleNamespace(OpenProcess=lambda *_: process, CloseHandle=closed.append),
+    )
+    monkeypatch.setattr(
+        win32, "advapi32", SimpleNamespace(OpenProcessToken=open_token, GetTokenInformation=read)
+    )
+    assert win32.is_elevated(1) is expected
+    assert len(closed) == bool(process) + (bool(process) and opens)

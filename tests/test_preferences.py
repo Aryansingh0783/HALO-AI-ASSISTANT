@@ -5,7 +5,15 @@ import pytest
 
 from jarvis import config, credentials, preferences
 from jarvis.config import Settings
-from jarvis.credentials import CredentialError, delete_api_key, load_api_key, save_api_key
+from jarvis.credentials import (
+    CredentialError,
+    delete_api_key,
+    delete_key,
+    load_api_key,
+    load_key,
+    save_api_key,
+    save_key,
+)
 from tests.conftest import FakeVault
 
 
@@ -88,3 +96,50 @@ def test_vault_errors_do_not_repeat_the_key(monkeypatch: pytest.MonkeyPatch) -> 
         with pytest.raises(CredentialError) as error:
             call()
         assert "sk-ant" not in str(error.value)
+
+
+def test_every_service_has_its_own_key(vault: FakeVault) -> None:
+    services: tuple[credentials.Service, ...] = (
+        "anthropic",
+        "openai",
+        "compatible",
+        "local",
+        "google",
+        "firecrawl",
+    )
+    for service in services:
+        assert load_key(service) is None
+        save_key(service, f"key-{service}")
+    assert [load_key(service) for service in services] == [f"key-{name}" for name in services]
+    assert load_api_key() == "key-anthropic"
+    assert len(vault.passwords) == 6
+    delete_key("openai")
+    assert load_key("openai") is None and load_key("google") == "key-google"
+
+
+def test_a_key_is_only_for_the_address_it_was_entered_for(vault: FakeVault) -> None:
+    preferences.save({"compatible_url": "https://one.example.com/v1"})
+    save_key("compatible", "the-key")
+    assert load_key("compatible") == "the-key"
+    assert load_key("compatible", "https://one.example.com/other") == "the-key"
+    for url in ("https://two.example.com/v1", "https://one.example.com:8443/v1"):
+        assert load_key("compatible", url) is None
+    preferences.save({"compatible_url": "https://two.example.com/v1"})
+    assert load_key("compatible") is None
+    save_key("local", "local-key", "http://127.0.0.1:5000/v1")
+    assert load_key("local") is None
+    assert load_key("local", "http://127.0.0.1:5000/v1") == "local-key"
+
+
+@pytest.mark.parametrize("entry", ["plain-key", "[]", "{}", '{"key": "x"}', "5"])
+def test_a_key_without_its_address_is_not_used(vault: FakeVault, entry: str) -> None:
+    vault.passwords["Jarvis", "compatible-api-key"] = entry
+    assert load_key("compatible") is None
+
+
+def test_a_key_that_does_not_fit_is_refused(vault: FakeVault) -> None:
+    with pytest.raises(CredentialError, match="does not look like"):
+        save_key("openai", "x" * 901)
+    with pytest.raises(CredentialError, match="address"):
+        save_key("compatible", "key", "not an address")
+    assert vault.passwords == {}

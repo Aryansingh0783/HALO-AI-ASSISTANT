@@ -3,7 +3,8 @@
 import ctypes
 import os
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from ctypes import wintypes
 from pathlib import PureWindowsPath
 
@@ -12,6 +13,12 @@ from jarvis.actions.text import one_line
 _INPUT_MOUSE, _INPUT_KEYBOARD = 0, 1
 _EXTENDED, _KEY_UP, _UNICODE = 0x1, 0x2, 0x4
 _VK_PACKET = 0xE7
+# Page up and down, end, home and the arrows, which share their codes with the number pad.
+_NAVIGATION_KEYS = range(0x21, 0x29)
+_MOVE, _ABSOLUTE, _WHOLE_DESKTOP, _WHEEL = 0x1, 0x8000, 0x4000, 0x800
+_LEFT_BUTTON, _RIGHT_BUTTON = (0x2, 0x4), (0x8, 0x10)
+_WHEEL_STEP = 120
+_PER_MONITOR_AWARE_V2 = -4
 # SHTDN_REASON_FLAG_PLANNED: Windows logs it as intended, not as a crash.
 _PLANNED = 0x80000000
 _MAX_TITLE = 200
@@ -116,6 +123,21 @@ advapi32.AdjustTokenPrivileges.argtypes = [
     ctypes.c_void_p,
     ctypes.c_void_p,
 ]
+advapi32.GetTokenInformation.argtypes = [
+    wintypes.HANDLE,
+    ctypes.c_int,
+    ctypes.c_void_p,
+    wintypes.DWORD,
+    wintypes.LPDWORD,
+]
+user32.WindowFromPoint.argtypes = [wintypes.POINT]
+user32.WindowFromPoint.restype = wintypes.HWND
+user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+user32.GetAncestor.restype = wintypes.HWND
+user32.GetWindowRect.argtypes = [wintypes.HWND, wintypes.LPRECT]
+user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+user32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+user32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
 powrprof.SetSuspendState.argtypes = [wintypes.BOOLEAN] * 3
 powrprof.SetSuspendState.restype = wintypes.BOOLEAN
 dwmapi.DwmGetWindowAttribute.argtypes = [
@@ -213,6 +235,73 @@ def foreground_window() -> int | None:
     return window
 
 
+def active_window() -> int | None:
+    """Return the window that the user works in, which is the one behind Jarvis if that has focus.
+
+    Windows that always stay on top come last, because they can lie above it without being used.
+    """
+    windows = list_windows()
+    front = foreground_window()
+    if front in windows:
+        return front
+    usable = [window for window in windows if not is_minimized(window)]
+    # GWL_EXSTYLE, WS_EX_TOPMOST
+    normal = [window for window in usable if not user32.GetWindowLongW(window, -20) & 0x8]
+    return next(iter(normal or usable), None)
+
+
+def is_elevated(window: int) -> bool:
+    """Whether its program runs as administrator. One that cannot be checked counts as such."""
+    process = kernel32.OpenProcess(0x1000, False, _process_id(window))
+    if not process:
+        return True
+    token = wintypes.HANDLE()
+    try:
+        if not advapi32.OpenProcessToken(process, 0x8, ctypes.byref(token)):  # TOKEN_QUERY
+            return True
+        elevated, size = wintypes.DWORD(1), wintypes.DWORD()
+        read = advapi32.GetTokenInformation(  # TokenElevation
+            token, 20, ctypes.byref(elevated), ctypes.sizeof(elevated), ctypes.byref(size)
+        )
+        return not read or bool(elevated.value)
+    finally:
+        if token:
+            kernel32.CloseHandle(token)
+        kernel32.CloseHandle(process)
+
+
+def use_physical_pixels() -> int | None:
+    """Stop Windows from scaling screen positions for this thread. Returns what was set before."""
+    before: int | None = user32.SetThreadDpiAwarenessContext(_PER_MONITOR_AWARE_V2)
+    return before
+
+
+@contextmanager
+def _physical_pixels() -> Iterator[None]:
+    before = use_physical_pixels()
+    try:
+        yield
+    finally:
+        if before:
+            user32.SetThreadDpiAwarenessContext(before)
+
+
+def window_at(x: int, y: int) -> int | None:
+    """Return the top-level window that a click at this place would reach."""
+    with _physical_pixels():
+        window = user32.WindowFromPoint(wintypes.POINT(x, y))
+        root: int | None = user32.GetAncestor(window, 2) if window else None  # GA_ROOT
+        return root
+
+
+def window_center(window: int) -> tuple[int, int]:
+    box = wintypes.RECT()
+    with _physical_pixels():
+        if not user32.GetWindowRect(window, ctypes.byref(box)):
+            raise _error()
+    return (box.left + box.right) // 2, (box.top + box.bottom) // 2
+
+
 def focus_window(window: int) -> bool:
     if is_minimized(window):
         user32.ShowWindowAsync(window, 9)  # SW_RESTORE
@@ -272,6 +361,47 @@ def type_character(character: str) -> None:
 
 def press_key(key: int) -> None:
     _send([(key, 0, _EXTENDED), (key, 0, _EXTENDED | _KEY_UP)])
+
+
+def press_shortcut(keys: Sequence[int]) -> None:
+    """Press the keys together, the last one last, and release them in the same call."""
+    flags = [_EXTENDED if key in _NAVIGATION_KEYS else 0 for key in keys]
+    downs = [(key, 0, flag) for key, flag in zip(keys, flags, strict=True)]
+    _send(downs + [(key, 0, flag | _KEY_UP) for key, _, flag in reversed(downs)])
+
+
+def _send_mouse(x: int, y: int, events: Sequence[tuple[int, int]]) -> None:
+    """Move the pointer and insert events given as (flags, data), all in one call."""
+    with _physical_pixels():
+        left, top, width, height = (user32.GetSystemMetrics(index) for index in range(76, 80))
+        batch = (Input * (len(events) + 1))()
+        # Windows counts the whole desktop as 65536 units. This aims at the middle of the pixel.
+        batch[0].mi.dx = ((x - left) * 65536 + 32768) // width
+        batch[0].mi.dy = ((y - top) * 65536 + 32768) // height
+        batch[0].mi.dwFlags = _MOVE | _ABSOLUTE | _WHOLE_DESKTOP
+        for index, (flags, data) in enumerate(events, start=1):
+            batch[index].mi.dwFlags = flags
+            batch[index].mi.mouseData = data & 0xFFFFFFFF
+        if user32.SendInput(len(batch), batch, ctypes.sizeof(Input)) != len(batch):
+            raise _error()
+
+
+def click(x: int, y: int) -> None:
+    """Click once with the main button, also when the user has swapped the buttons."""
+    down, up = _RIGHT_BUTTON if user32.GetSystemMetrics(23) else _LEFT_BUTTON
+    try:
+        _send_mouse(x, y, [(down, 0), (up, 0)])
+    except OSError:
+        # The press may have been accepted without its release.
+        release = Input(type=_INPUT_MOUSE)
+        release.mi.dwFlags = up
+        user32.SendInput(1, ctypes.byref(release), ctypes.sizeof(Input))
+        raise
+
+
+def scroll(x: int, y: int, steps: int) -> None:
+    """Turn the mouse wheel over a place. A positive number scrolls up."""
+    _send_mouse(x, y, [(_WHEEL, _WHEEL_STEP if steps > 0 else -_WHEEL_STEP)] * abs(steps))
 
 
 def is_input_active() -> bool:

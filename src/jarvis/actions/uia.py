@@ -1,31 +1,133 @@
-"""What Windows UI Automation says about the control that would receive typed text."""
+"""What Windows UI Automation says about the controls of other programs, and using one of them."""
 
 import re
+import threading
+import time
 from _ctypes import COMError
-from functools import cache
+from collections.abc import Callable
+from concurrent.futures import Future
+from functools import cache, reduce
+from queue import SimpleQueue
 from typing import Any
 
+import comtypes
 import comtypes.client
 from pydantic import BaseModel
 
+from jarvis.actions import win32
+from jarvis.actions.text import one_line
+from jarvis.safety.audit import contains_secret
+
 _EDIT, _COMBO_BOX, _DOCUMENT = 50004, 50003, 50030
-_HAS_TEXT, _HAS_VALUE, _IS_READ_ONLY = 30040, 30043, 30046
-_CLASS_NAME, _CHILDREN = 30012, 2
+_TEXT_KINDS = (_EDIT, _COMBO_BOX, _DOCUMENT)
+_ROLES = {
+    50000: "button",
+    50002: "check box",
+    _COMBO_BOX: "drop-down list",
+    _EDIT: "text field",
+    50005: "link",
+    50007: "list item",
+    50011: "menu item",
+    50013: "option",
+    50015: "slider",
+    50019: "tab",
+    50024: "tree item",
+    50031: "button",
+    _DOCUMENT: "text area",
+}
+# Listed even without a name.
+_UNNAMED_ROLES = {"check box", "drop-down list", "text field", "text area"}
+_KIND, _NAME, _IS_ENABLED, _IS_PASSWORD, _IS_OFFSCREEN = 30003, 30005, 30010, 30019, 30022
+_HAS_TEXT, _HAS_VALUE, _VALUE, _IS_READ_ONLY = 30040, 30043, 30045, 30046
+_HAS_INVOKE, _HAS_SELECT, _HAS_TOGGLE = 30031, 30036, 30041
+_IS_SELECTED, _TOGGLE_STATE, _ARIA_PROPERTIES = 30079, 30086, 30102
+_CLASS_NAME, _BOUNDS = 30012, 30001
+_CHILDREN, _DESCENDANTS = 2, 4
+_CACHED = (
+    *(_KIND, _NAME, _IS_PASSWORD, _CLASS_NAME, _BOUNDS, _HAS_TEXT, _HAS_VALUE, _IS_READ_ONLY),
+    *(_HAS_INVOKE, _HAS_SELECT, _HAS_TOGGLE, _IS_SELECTED, _TOGGLE_STATE, _ARIA_PROPERTIES),
+)
+# How to press a control, best first: (is it possible, pattern, interface, method).
+_PRESSES = (
+    (_HAS_INVOKE, 10000, "IUIAutomationInvokePattern", "Invoke"),
+    (_HAS_TOGGLE, 10015, "IUIAutomationTogglePattern", "Toggle"),
+    (_HAS_SELECT, 10010, "IUIAutomationSelectionItemPattern", "Select"),
+)
+_VALUE_PATTERN = 10002
+_TOGGLE_STATES = {0: "off", 1: "on", 2: "partly on"}
+_TERMINAL = re.compile("xterm|terminal", re.I)
+_CHROMIUM_CLASS = re.compile("Chrome_WidgetWin")
+_PRIVATE_FIELD = re.compile(
+    r"passw|passphrase|passcode|\bpin\b|\bcv[cv]\d?\b|card number|security code|one.time"
+    r"|verification code|\biban\b|account number|social security|\bssn\b|api.?key|token|secret",
+    re.I,
+)
+_LONG_NUMBER = re.compile(r"(?:\d[ -]?){12,}")
 _TIMEOUT_MS = 1000
+
+MAX_CONTROLS = 80
+_MAX_ELEMENTS = 2000
+_MAX_TEXT = 80
+_MIN_SIZE_PX = 4
+_READ_S = 1.5
+_ACT_S = 2.5
+# Chromium describes a page only after somebody asked for it.
+_PAGE_READY_S = 0.7
+_POLL_S = 0.1
+_SHOWN_S = 0.5
 
 
 class FocusedField(BaseModel):
     editable: bool
     password: bool
+    terminal: bool = False
 
 
-@cache
-def _automation() -> Any:
+class Control(BaseModel):
+    """One control as it was when it was read. The rectangle is in physical screen pixels."""
+
+    # Only valid until the next reading.
+    handle: int
+    role: str
+    name: str
+    x: int
+    y: int
+    width: int
+    height: int
+    # What a text field holds, cut, or a note if it may be private.
+    value: str = ""
+    # Such as "on" for a check box or "selected" for a tab.
+    state: str = ""
+    editable: bool = False
+    multiline: bool = False
+    password: bool = False
+    # Whether its whole text can be set at once.
+    settable: bool = False
+    # Whether it holds text already. True if that is not known.
+    filled: bool = False
+
+    @property
+    def center(self) -> tuple[int, int]:
+        return self.x + self.width // 2, self.y + self.height // 2
+
+
+class Reading(BaseModel):
+    controls: list[Control]
+    # Whether the window has more controls than were read.
+    more: bool = False
+
+
+def _connect() -> Any:
     module = comtypes.client.GetModule("UIAutomationCore.dll")
     client = comtypes.client.CreateObject(module.CUIAutomation8, interface=module.IUIAutomation2)
     # The defaults would let a hung app block Jarvis for 20 seconds.
     client.ConnectionTimeout = client.TransactionTimeout = _TIMEOUT_MS
     return client
+
+
+@cache
+def _automation() -> Any:
+    return _connect()
 
 
 def focused_field() -> FocusedField | None:
@@ -37,14 +139,12 @@ def focused_field() -> FocusedField | None:
             writable = not element.GetCurrentPropertyValue(_IS_READ_ONLY)
         else:
             writable = bool(element.GetCurrentPropertyValue(_HAS_TEXT))
+        # A terminal inside an editor such as VS Code.
+        terminal = bool(_TERMINAL.search(f"{element.CurrentClassName} {element.CurrentName}"))
         return FocusedField(
-            editable=writable
-            and kind in (_EDIT, _COMBO_BOX, _DOCUMENT)
-            # A terminal inside an editor such as VS Code.
-            and not re.search(
-                "xterm|terminal", f"{element.CurrentClassName} {element.CurrentName}", re.I
-            ),
+            editable=writable and kind in _TEXT_KINDS and not terminal,
             password=bool(element.CurrentIsPassword),
+            terminal=terminal,
         )
     except (COMError, OSError, ValueError):
         return None
@@ -63,3 +163,227 @@ def chromium_name(window: int) -> str | None:
         return str(root.CurrentName or "") if root else None
     except (COMError, OSError, ValueError):
         return None
+
+
+def _short(text: object) -> str:
+    line = " ".join(one_line(str(text or "").replace("\r", " ").replace("\n", " ")).split())
+    return line if len(line) <= _MAX_TEXT else line[: _MAX_TEXT - 1] + "…"
+
+
+def _is_private(label: str, value: str) -> bool:
+    return bool(
+        _PRIVATE_FIELD.search(label) or _LONG_NUMBER.search(value) or contains_secret(value)
+    )
+
+
+class ScreenReader:
+    """Reads the controls of a window and uses one of them.
+
+    All of it runs on one thread of its own, because a hung program can block these calls and
+    they cannot be interrupted. Every method raises OSError if Windows refuses or takes too long.
+    After an error in a method that acts, it is unknown whether the program got the action.
+    """
+
+    def __init__(self) -> None:
+        self._jobs: SimpleQueue[tuple[Callable[[], Any], Future[Any]]] = SimpleQueue()
+        self._free = threading.Lock()
+        self._thread: threading.Thread | None = None
+        self._client: Any = None
+        self._elements: dict[int, Any] = {}
+        self._next_handle = 1
+
+    def read(self, window: int) -> Reading:
+        deadline = time.monotonic() + _READ_S
+        reading: Reading = self._run(lambda: self._read(window, deadline), _READ_S)
+        return reading
+
+    def press(self, control: Control) -> bool:
+        """Press it without the mouse. Returns False, having done nothing, if it has no way to."""
+        return bool(self._run(lambda: self._press(control), _ACT_S))
+
+    def set_text(self, control: Control, text: str) -> bool:
+        """Replace the text of a field. Returns whether it then holds exactly that."""
+        return bool(self._run(lambda: self._set_text(control, text), _ACT_S))
+
+    def focus(self, control: Control) -> bool:
+        """Put the cursor into a field. Returns whether it is there."""
+        return bool(self._run(lambda: self._focus(control), _ACT_S))
+
+    def _run(self, job: Callable[[], Any], seconds: float) -> Any:
+        if not self._free.acquire(blocking=False):
+            raise TimeoutError("a program is still blocking the last request")
+        if self._thread is None:
+            self._thread = threading.Thread(target=self._work, name="screen reader", daemon=True)
+            self._thread.start()
+        result: Future[Any] = Future()
+        self._jobs.put((job, result))
+        try:
+            return result.result(seconds)
+        except TimeoutError as exc:
+            raise TimeoutError("the program took too long to answer") from exc
+
+    def _work(self) -> None:
+        connected = False
+        while True:
+            job, result = self._jobs.get()
+            answer: Any = None
+            error: BaseException | None = None
+            try:
+                if not connected:
+                    comtypes.CoInitializeEx(  # type: ignore[no-untyped-call]
+                        comtypes.COINIT_MULTITHREADED
+                    )
+                    win32.use_physical_pixels()
+                    self._client = _connect()
+                    connected = True
+                answer = job()
+            except (COMError, ValueError) as exc:
+                error = OSError(f"UI Automation failed: {type(exc).__name__}")
+            except BaseException as exc:
+                error = exc
+            # First, or the next request could find this one still running.
+            self._free.release()
+            if error is None:
+                result.set_result(answer)
+            else:
+                result.set_exception(error)
+
+    def _read(self, window: int, deadline: float) -> Reading:
+        client = self._client
+        request = client.CreateCacheRequest()
+        for number in _CACHED:
+            request.AddProperty(number)
+        kinds = [client.CreatePropertyCondition(_KIND, kind) for kind in _ROLES]
+        condition = reduce(
+            client.CreateAndCondition,
+            [
+                reduce(client.CreateOrCondition, kinds),
+                client.CreatePropertyCondition(_IS_ENABLED, True),
+                client.CreatePropertyCondition(_IS_OFFSCREEN, False),
+            ],
+        )
+        root = client.ElementFromHandle(window)
+        is_chromium = bool(_CHROMIUM_CLASS.match(str(root.CurrentClassName or "")))
+        page_deadline = min(deadline, time.monotonic() + _PAGE_READY_S)
+        while True:
+            found = root.FindAllBuildCache(_DESCENDANTS, condition, request)
+            elements = [found.GetElement(i) for i in range(min(found.Length, _MAX_ELEMENTS))]
+            has_page = any(e.GetCachedPropertyValue(_KIND) == _DOCUMENT for e in elements)
+            if has_page or not is_chromium or time.monotonic() + _POLL_S > page_deadline:
+                break
+            time.sleep(_POLL_S)
+        bounds = root.CurrentBoundingRectangle
+        self._elements = {}
+        controls: list[Control] = []
+        seen: set[tuple[int, int, int, int]] = set()
+        more = found.Length > _MAX_ELEMENTS
+        for element in elements:
+            if len(controls) == MAX_CONTROLS or time.monotonic() > deadline:
+                more = True
+                break
+            control = self._describe(element, bounds)
+            if control is None:
+                continue
+            place = (control.x, control.y, control.width, control.height)
+            if place not in seen:
+                seen.add(place)
+                self._elements[control.handle] = element
+                controls.append(control)
+        return Reading(controls=controls, more=more)
+
+    def _describe(self, element: Any, bounds: Any) -> Control | None:
+        """Return None for what nobody can see or use."""
+        cached = element.GetCachedPropertyValue
+        kind = cached(_KIND)
+        role = _ROLES.get(kind)
+        box = element.CachedBoundingRectangle
+        width, height = box.right - box.left, box.bottom - box.top
+        x, y = box.left + width // 2, box.top + height // 2
+        if role is None or min(width, height) < _MIN_SIZE_PX:
+            return None
+        if not (bounds.left <= x < bounds.right and bounds.top <= y < bounds.bottom):
+            return None
+        place = {"x": box.left, "y": box.top, "width": width, "height": height}
+        self._next_handle += 1
+        handle = self._next_handle
+        # Also if Windows cannot tell. The name is not passed on, in case it holds the password.
+        if cached(_IS_PASSWORD) not in (False, 0):
+            return Control(
+                handle=handle, role="password field", name="Password", password=True, **place
+            )
+        full_name = str(cached(_NAME) or "")
+        name = _short(full_name)
+        if not name and role not in _UNNAMED_ROLES:
+            return None
+        if contains_secret(full_name):
+            name = "(hidden, because it may hold a secret)"
+        control = Control(handle=handle, role=role, name=name or f"unnamed {role}", **place)
+        if cached(_HAS_TOGGLE):
+            control.state = _TOGGLE_STATES.get(cached(_TOGGLE_STATE), "")
+        elif cached(_HAS_SELECT) and cached(_IS_SELECTED):
+            control.state = "selected"
+        if kind not in _TEXT_KINDS:
+            return control
+        has_value = bool(cached(_HAS_VALUE))
+        control.settable = has_value and not cached(_IS_READ_ONLY)
+        terminal = _TERMINAL.search(f"{cached(_CLASS_NAME)} {full_name}")
+        control.editable = not terminal and (
+            control.settable or (not has_value and bool(cached(_HAS_TEXT)))
+        )
+        # A whole web page or a text that cannot be changed is not a control.
+        if kind == _DOCUMENT and not control.editable:
+            return None
+        control.multiline = kind == _DOCUMENT or "multiline=true" in str(cached(_ARIA_PROPERTIES))
+        control.filled = True
+        if has_value:
+            # Not part of the cached request, which would fetch the text of password fields too.
+            value = str(element.GetCurrentPropertyValue(_VALUE) or "")
+            control.filled = bool(value)
+            private = value and _is_private(full_name, value)
+            control.value = "(hidden, because it may be private)" if private else _short(value)
+        return control
+
+    def _element(self, control: Control) -> Any:
+        if control.handle not in self._elements:
+            raise OSError("that control belongs to an earlier reading")
+        return self._elements[control.handle]
+
+    def _pattern(self, element: Any, number: int, interface: str) -> Any:
+        module = comtypes.client.GetModule("UIAutomationCore.dll")
+        return element.GetCurrentPattern(number).QueryInterface(getattr(module, interface))
+
+    def _press(self, control: Control) -> bool:
+        element = self._element(control)
+        for available, number, interface, method in _PRESSES:
+            if element.GetCachedPropertyValue(available):
+                getattr(self._pattern(element, number, interface), method)()
+                return True
+        return False
+
+    def _set_text(self, control: Control, text: str) -> bool:
+        element = self._element(control)
+        self._pattern(element, _VALUE_PATTERN, "IUIAutomationValuePattern").SetValue(text)
+
+        def holds_it() -> bool:
+            value = str(element.GetCurrentPropertyValue(_VALUE) or "")
+            return value.replace("\r\n", "\n").replace("\r", "\n") == text
+
+        return self._soon(holds_it)
+
+    def _focus(self, control: Control) -> bool:
+        element = self._element(control)
+        element.SetFocus()
+        return self._soon(
+            lambda: bool(self._client.CompareElements(element, self._client.GetFocusedElement()))
+        )
+
+    def _soon(self, check: Callable[[], bool]) -> bool:
+        deadline = time.monotonic() + _SHOWN_S
+        while not check():
+            if time.monotonic() > deadline:
+                return False
+            time.sleep(0.02)
+        return True
+
+
+screen_reader = ScreenReader()

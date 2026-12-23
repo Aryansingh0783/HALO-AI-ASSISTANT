@@ -61,12 +61,17 @@ def _source_of_problem() -> str:
     return f"{config.SAVED_PATH}, or remove that file"
 
 
-def check(changes: dict[str, Any]) -> dict[str, Any]:
-    """Return everything to save. Raises ValueError if it is not valid."""
+def candidate(changes: dict[str, Any]) -> Settings:
+    """Return the settings as `changes` would make them. Raises ValueError if they are not valid."""
     merged = {**read_saved(), **changes}
     fixed = fixed_by_environment()
-    _Candidate(**{name: value for name, value in merged.items() if name not in fixed})
-    return merged
+    return _Candidate(**{name: value for name, value in merged.items() if name not in fixed})
+
+
+def check(changes: dict[str, Any]) -> dict[str, Any]:
+    """Return everything to save. Raises ValueError if it is not valid."""
+    candidate(changes)
+    return {**read_saved(), **changes}
 
 
 def save(changes: dict[str, Any]) -> None:

@@ -2,10 +2,18 @@
 
 import ctypes
 import json
+import re
 from pathlib import Path, PureWindowsPath
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import AfterValidator, Field, SecretStr, field_validator
+from pydantic import (
+    AfterValidator,
+    Field,
+    SecretStr,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import (
     BaseSettings,
     InitSettingsSource,
@@ -14,15 +22,23 @@ from pydantic_settings import (
     SettingsError,
 )
 
+from jarvis.actions.text import is_plain_line
 from jarvis.audio.hotkey import PTT_KEYS
 from jarvis.safety.policy import Decision
 from jarvis.safety.sandbox import is_sensitive, parse_path
+from jarvis.services.addresses import loopback_base, public_base
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # Written by the settings window. The file tools cannot reach it.
 SAVED_PATH = PROJECT_ROOT / "data" / "settings.json"
 # An address can carry data out, so text that tricks the model must not be able to open one.
 _SHIPPED_OVERRIDES = {"open_app": Decision.ASK, "open_url": Decision.ASK}
+_MODEL_NAME = re.compile(r"[\w@][\w.:/+@-]{0,179}", re.ASCII)
+LOCAL_PROVIDERS = frozenset({"ollama", "local_server"})
+DEVICE_ONLY = (
+    "Device only is on, so the model has to run on this PC. "
+    "Choose a local model, or turn Device only off."
+)
 
 
 def system_directory() -> Path:
@@ -39,6 +55,10 @@ def normalize_alias(name: str) -> str:
 def is_cloud_name(model: str) -> bool:
     """Whether Ollama uses this kind of name for models that run on its own servers."""
     return model.strip().lower().endswith((":cloud", "-cloud"))
+
+
+def is_model_name(value: str) -> bool:
+    return _MODEL_NAME.fullmatch(value) is not None and ".." not in value
 
 
 def _check_executable(value: str) -> str:
@@ -82,11 +102,26 @@ class Settings(BaseSettings):
 
     anthropic_api_key: SecretStr | None = Field(default=None, validation_alias="ANTHROPIC_API_KEY")
     # Never switched automatically, because "ollama" promises that requests stay on this PC.
-    llm_provider: Literal["ollama", "anthropic"] = "ollama"
+    llm_provider: Literal["ollama", "local_server", "anthropic", "openai", "compatible"] = "ollama"
     ollama_model: str = Field(default="qwen3:8b", min_length=1)
     # How long the local model keeps its graphics memory after a request.
     ollama_keep_minutes: int = Field(default=15, ge=1, le=1440)
     llm_model: str = Field(default="claude-opus-5-6", min_length=1)
+    # Another server on this PC with the Chat Completions API, such as LM Studio.
+    local_server_url: Annotated[str, AfterValidator(loopback_base)] = "http://127.0.0.1:1234/v1"
+    local_server_model: str = ""
+    # What "on this PC" means while an online model is chosen.
+    local_kind: Literal["ollama", "local_server"] = "ollama"
+    openai_model: str = "gpt-4.1-mini"
+    # An online service with the Chat Completions API.
+    compatible_url: Annotated[str, AfterValidator(public_base)] = "https://openrouter.ai/api/v1"
+    compatible_model: str = "openai/gpt-4.1-mini"
+    # Refuses every model that does not run on this PC.
+    local_only: bool = False
+    # Offers the tools that read and use the controls of the window in front.
+    read_screen: bool = False
+    # Blocks every action that changes something.
+    read_only: bool = False
     data_dir: Path = PROJECT_ROOT / "data"
     allowed_apps: dict[str, Annotated[str, AfterValidator(_check_executable)]] = Field(
         default_factory=lambda: {"notepad": str(system_directory() / "notepad.exe")}
@@ -102,6 +137,12 @@ class Settings(BaseSettings):
     # Off means that the app window never opens the microphone.
     microphone: bool = True
     voice: Literal["john", "off"] = "john"
+    start_muted: bool = False
+    onboarded: bool = False
+    display_name: str = Field(default="", max_length=32)
+    # A name such as Europe/Paris, or "local" for the time zone of Windows.
+    timezone: str = Field(default="local", min_length=1, max_length=64)
+    theme: Literal["system", "light", "dark"] = "system"
 
     @classmethod
     def settings_customise_sources(
@@ -124,7 +165,7 @@ class Settings(BaseSettings):
 
     @property
     def model_is_local(self) -> bool:
-        return self.llm_provider == "ollama"
+        return self.llm_provider in LOCAL_PROVIDERS
 
     @property
     def audit_path(self) -> Path:
@@ -150,7 +191,35 @@ class Settings(BaseSettings):
     def hotwords(self) -> list[str]:
         return ["Jarvis", *self.allowed_apps]
 
-    @field_validator("ollama_model")
+    @model_validator(mode="after")
+    def _check_local_only(self) -> Self:
+        if self.local_only and not self.model_is_local:
+            raise ValueError(DEVICE_ONLY)
+        return self
+
+    @field_validator("local_server_model", "openai_model", "compatible_model")
+    @classmethod
+    def _check_model_name(cls, value: str, info: ValidationInfo) -> str:
+        # The server on this PC has no usual model, so its name may still be missing.
+        if not is_model_name(value) and (value or info.field_name != "local_server_model"):
+            raise ValueError("must be the name of a model")
+        return value
+
+    @field_validator("display_name", "timezone")
+    @classmethod
+    def _check_plain(cls, value: str) -> str:
+        if not is_plain_line(value):
+            raise ValueError("must be plain text")
+        return value.strip()
+
+    @field_validator("timezone")
+    @classmethod
+    def _check_timezone(cls, value: str) -> str:
+        if re.fullmatch(r"[A-Za-z0-9_+-]+(?:/[A-Za-z0-9_+-]+)*", value) is None:
+            raise ValueError("must be a time zone name")
+        return value
+
+    @field_validator("ollama_model", "local_server_model")
     @classmethod
     def _refuse_cloud_models(cls, value: str) -> str:
         if is_cloud_name(value):

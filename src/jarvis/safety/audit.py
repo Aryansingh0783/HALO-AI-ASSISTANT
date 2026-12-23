@@ -21,7 +21,7 @@ _MAX_TEXT = 500
 _SECRET_KEY = re.compile(
     r"api[_-]?key|passw(or)?d|pwd|passphrase|secret|token|authorization|credential|cookie", re.I
 )
-_SECRET_VALUE = re.compile(
+_KEY_SHAPE = (
     r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----.*?"
     r"(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|\Z)"
     r"|\b[sr]k[-_][\w-]{16,}|\bgh[pousr]_\w{20,}|\bAKIA[A-Z0-9]{16}\b"
@@ -30,9 +30,18 @@ _SECRET_VALUE = re.compile(
     r"|(?<![\w-])(?>[\w-]*?\beyJ)[\w-]+\.[\w-]+\.[\w-]+"
     r"|(?<=://)[^/\s:@]+:[^/\s@]+(?=@)"
     r"|(?i:\bbearer\s+)\S+"
+)
+_AFTER_NAME = (
     # A longer name such as client_secret_v2 counts only before ":" or "=", to spare plain speech.
-    r"|(?i:(?:password|passphrase|pwd|api[ _-]?key|secret|token)"
-    r"(?:[\w-]{0,40}[\"']?\s*[:=]|[\"']?\s*is\b\s*:?))[^\r\n]+",
+    r"(?i:(?:password|passphrase|pwd|api[ _-]?key|secret|token)"
+    r"(?:[\w-]{0,40}[\"']?\s*[:=]|[\"']?\s*is\b\s*:?))"
+)
+_SECRET_VALUE = re.compile(rf"{_KEY_SHAPE}|{_AFTER_NAME}[^\r\n]+", re.S)
+# For text that people read again. Only a word that looks like a password goes, so that plain
+# sentences and code such as "token = tokens[0]" stay whole.
+_SECRET_WORD = re.compile(
+    rf"{_KEY_SHAPE}|({_AFTER_NAME}[ \t\"'`]*)"
+    r"(?![A-Za-z_][\w.]*[(\[])(?=\S{0,200}[\d!@#%^&+])\S{6,}",
     re.S,
 )
 
@@ -40,6 +49,20 @@ _SECRET_VALUE = re.compile(
 def contains_secret(text: str) -> bool:
     """Whether the text seems to hold a password, key or token. Best effort."""
     return _SECRET_VALUE.search(text) is not None
+
+
+def redact(text: str, secrets: Iterable[str] = ()) -> str:
+    """Return the text without `secrets` and without what looks like a password, key or token."""
+    for secret in secrets:
+        text = text.replace(secret, REDACTED)
+    return _SECRET_VALUE.sub(REDACTED, text)
+
+
+def redact_words(text: str, secrets: Iterable[str] = ()) -> str:
+    """Like `redact`, but it spares the rest of the line."""
+    for secret in secrets:
+        text = text.replace(secret, REDACTED)
+    return _SECRET_WORD.sub(lambda found: (found[1] or "") + REDACTED, text)
 
 
 class AuditError(RuntimeError):
@@ -61,6 +84,9 @@ class AuditRecord(BaseModel):
 class AuditLogger:
     """`on_write` gets every record after it was written, with the same redaction."""
 
+    # Shared, because the windows and the voice loop write to the same file.
+    _lock = threading.Lock()
+
     def __init__(
         self,
         path: Path,
@@ -70,7 +96,6 @@ class AuditLogger:
         self._path = path
         self._on_write = on_write
         self._secrets = sorted((s for s in secrets if s), key=len, reverse=True)
-        self._lock = threading.Lock()
 
     def write(self, record: AuditRecord) -> None:
         try:
@@ -95,9 +120,7 @@ class AuditLogger:
 
     def _redact(self, value: object) -> object:
         if isinstance(value, str):
-            for secret in self._secrets:
-                value = value.replace(secret, REDACTED)
-            value = _SECRET_VALUE.sub(REDACTED, value)
+            value = redact(value, self._secrets)
             return value if len(value) <= _MAX_TEXT else value[:_MAX_TEXT] + "[truncated]"
         if isinstance(value, Mapping):
             return {

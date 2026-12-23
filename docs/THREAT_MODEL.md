@@ -29,6 +29,14 @@ Files, credentials, messages, money, and control of the user's desktop session.
 | A key left held down | Each press and its release go to Windows in one call |
 | Secret leakage | Env or Windows Credential Manager only; redacted audit log; the key is removed from the environment that opened apps inherit |
 | Runaway automation | Stop phrases, Esc, double-Esc, tray stop, pause on physical mouse movement; typing stops on any key, mouse button, or the pointer in a screen corner (the `pyautogui.FAILSAFE` rule) |
+| Another program or a page approving actions | The pages talk to Jarvis inside its process, without a port; remote debugging is turned off; only the card's window can approve, with a one-time number |
+| Hostile text shown in a page | Drawn as cleaned Markdown under a strict content policy; pages cannot load anything from outside, open windows, download or leave |
+| Approving something that was not shown | The card puts the arguments first, each apart from the others; Approve needs a scroll to the end if they do not fit |
+| Text that starts a program | No text into terminals, File Explorer, Run, Start, Task Manager or classic dialogs; no clicks in Run, Start, Task Manager or known launchers such as PowerToys Run. An unknown launcher is not recognised |
+| Clicking or filling in the wrong control | Off by default; approval names the window, the control and its state; both are looked up and compared again just before one single action; no second try |
+| Private text on the screen reaching an online model | "Share text" is off by default; private windows, password managers, credential dialogs and administrator windows are refused; password fields and values that look secret are hidden. Other visible names and values are sent. A chat with the AI on this PC is not passed on when an online one is chosen |
+| A key sent to the wrong server | A key for an address the user typed is kept with that address; redirects are refused |
+| Money spent or data sent by a model through research or images | Approval every time when the model picks them; not offered without a key or in device only |
 | Damage beyond the user's own rights | Runs as a standard user, never as administrator |
 | Typing into a password field or private window | Detected and blocked, best effort. Unknown text fields are refused. Private windows are recognised by English names only |
 | Clipboard secrets sent to the model | Reading needs approval every time; text marked by a password manager, or that looks like a secret, is refused |
@@ -44,6 +52,9 @@ Files, credentials, messages, money, and control of the user's desktop session.
 | 3 | delete, shell, uninstall, registry, network config, send messages/email, purchases, password managers | block |
 
 Every tier is audited. Configuration may make a tool stricter, never looser than its tier.
+
+A click on a control can have any effect that the program gives it, also one that tier 3 blocks elsewhere,
+such as sending or buying. Only the approval of that click stands before it.
 
 ## Out of scope
 Malware already running as the user, and physical access to an unlocked PC.

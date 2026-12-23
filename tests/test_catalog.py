@@ -6,11 +6,14 @@ from typing import Any
 
 import pytest
 
-from jarvis.actions.catalog import build_specs
+from jarvis.actions.catalog import OPTIONAL_TOOLS, build_specs
 from jarvis.actions.registry import ActionRegistry
+from jarvis.brain.mock import MockLLM
 from jarvis.config import PROJECT_ROOT, Settings
 from jarvis.safety.audit import AuditLogger
 from jarvis.safety.policy import Decision, PolicyConfigError, RiskTier, SafetyPolicy
+from jarvis.store import Store
+from jarvis.ui.web.panels import code_spec, export_spec, model_tools, windows_settings_spec
 from tests.conftest import NOTEPAD, FakeApprover, FakeBackend, Rows
 
 ALLOW, ASK = Decision.ALLOW, Decision.ASK
@@ -39,6 +42,14 @@ MATRIX: dict[str, tuple[int, Decision]] = {
     "sleep_pc": (2, ASK),
     "restart_pc": (2, ASK),
     "shut_down_pc": (2, ASK),
+}
+SCREEN = {
+    "read_screen": (0, ALLOW),
+    "scroll_window": (1, ALLOW),
+    "press_shortcut": (1, ALLOW),
+    "press_changing_shortcut": (2, ASK),
+    "click_control": (2, ASK),
+    "fill_control": (2, ASK),
 }
 ARGUMENTS: dict[str, dict[str, Any]] = {
     "open_app": {"name": "notepad"},
@@ -91,6 +102,32 @@ def test_every_tool_has_its_tier_and_default(backend: FakeBackend) -> None:
     actual = {s.name: (int(s.tier), policy.decide(s.name, s.tier)) for s in specs}
     assert actual == MATRIX
     assert not any(spec.tier is RiskTier.FORBIDDEN for spec in specs)
+
+
+def test_screen_tools_exist_only_when_switched_on(backend: FakeBackend) -> None:
+    settings = Settings().model_copy(update={"read_screen": True})
+    policy = SafetyPolicy(settings.tool_overrides)
+    specs = build_specs(backend, settings, lambda: False)
+    actual = {s.name: (int(s.tier), policy.decide(s.name, s.tier)) for s in specs}
+    assert actual == MATRIX | SCREEN
+    assert {s.name for s in specs if s.outside_text} >= SCREEN.keys()
+
+
+def test_memory_tools_exist_only_with_a_store(backend: FakeBackend, tmp_path: Path) -> None:
+    store = Store(tmp_path / "store.db")
+    specs = build_specs(backend, Settings(), lambda: False, store=store)
+    assert len({s.name for s in specs} - MATRIX.keys()) == 2
+    store.close()
+
+
+@pytest.mark.parametrize("tool", [name for name, (tier, _) in SCREEN.items() if tier == 2])
+def test_using_a_control_cannot_be_allowed_without_asking(
+    backend: FakeBackend, audit_path: Path, tool: str
+) -> None:
+    settings = Settings().model_copy(update={"read_screen": True})
+    specs = build_specs(backend, settings, lambda: False)
+    with pytest.raises(PolicyConfigError, match="looser"):
+        ActionRegistry(specs, SafetyPolicy({tool: ALLOW}), FakeApprover(), AuditLogger(audit_path))
 
 
 @pytest.mark.parametrize("tool", MATRIX)
@@ -269,3 +306,29 @@ def test_other_words_for_a_refused_action_do_not_ask_again(
     registry.new_request()
     registry.execute("close_app", {"window": "notepad"}, transcript="t")
     assert len(approver.requests) == 3
+
+
+def test_every_tool_that_can_be_missing_is_known(
+    backend: FakeBackend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An override for such a tool must not stop Jarvis from starting."""
+
+    def names(**changes: object) -> set[str]:
+        settings = Settings().model_copy(update=changes)
+        store = Store(tmp_path / "a.db") if changes else None
+        specs = build_specs(backend, settings, lambda: False, store=store)
+        if store:
+            store.close()
+        return {spec.name for spec in specs}
+
+    keys = {"firecrawl": "a", "google": "b"}
+    pages = {
+        spec.name
+        for spec in (
+            *model_tools(keys, lambda _: None, lambda *_: None, lambda: False),
+            code_spec(MockLLM([]), lambda _: None),
+            export_spec(b""),
+            windows_settings_spec(lambda _: None),
+        )
+    }
+    assert (names(read_screen=True) - names()) | pages == OPTIONAL_TOOLS

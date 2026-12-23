@@ -8,7 +8,14 @@ import pytest
 
 from jarvis.safety import approval
 from jarvis.safety.approval import ApprovalRequest, CliApprovalProvider, cancellable_input
-from jarvis.safety.audit import REDACTED, AuditError, AuditLogger, AuditRecord, contains_secret
+from jarvis.safety.audit import (
+    REDACTED,
+    AuditError,
+    AuditLogger,
+    AuditRecord,
+    contains_secret,
+    redact_words,
+)
 from jarvis.safety.policy import Decision, PolicyConfigError, RiskTier, SafetyPolicy
 from tests.conftest import FakeConsole
 
@@ -267,3 +274,51 @@ def test_ctrl_c_at_the_approval_prompt_interrupts(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(approval, "msvcrt", FakeConsole("y\x03"))
     with pytest.raises(KeyboardInterrupt):
         cancellable_input(lambda: False)("? ")
+
+
+@pytest.mark.parametrize("tier", list(RiskTier))
+@pytest.mark.parametrize("override", [None, Decision.ALLOW, Decision.ASK])
+def test_read_only_blocks_everything_that_changes_something(
+    tier: RiskTier, override: Decision | None
+) -> None:
+    policy = SafetyPolicy({} if override is None else {"t": override}, read_only=True)
+    decided = policy.decide("t", tier)
+    if tier is RiskTier.READ:
+        assert decided is (override or Decision.ALLOW)
+    else:
+        assert decided is Decision.BLOCK
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Your password is never sent to Jarvis. Then press Next and restart the PC in 5 minutes.",
+        "The secret is to rest the dough for 2 hours before you bake it.",
+        'api_key = os.environ["OPENAI_KEY_1"]',
+        "token = tokens[0]",
+        "def login(user, password: str) -> bool:  # version 2",
+        "Tokens: 512 used today, 3000 left",
+    ],
+)
+def test_sentences_and_code_stay_whole_in_a_chat(text: str) -> None:
+    assert redact_words(text) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "kept"),
+    [
+        ("My password is hunter2-abc and it works", "My password is [redacted] and it works"),
+        ('password="s3cret!word"', 'password="[redacted]'),
+        ("use sk-ant-api03-" + "a" * 30 + " here", "use [redacted] here"),
+        ("the saved one, abcXYZ, too", "the saved one, [redacted], too"),
+    ],
+)
+def test_only_the_secret_word_goes_from_a_chat(text: str, kept: str) -> None:
+    assert redact_words(text, ["abcXYZ"]) == kept
+
+
+def test_crafted_text_does_not_stall_the_chat_search() -> None:
+    start = time.monotonic()
+    for text in ("password:" * 20_000, "password is " * 20_000, "token" + "_" * 200_000):
+        redact_words(text)
+    assert time.monotonic() - start < 5

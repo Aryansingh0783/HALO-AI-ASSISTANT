@@ -5,8 +5,11 @@ from collections import deque
 from threading import Event, Lock
 from typing import Any, Self
 
+import numpy as np
+
 from jarvis.audio.devices import AudioDeviceError, stream_options
-from jarvis.audio.interfaces import Clip
+from jarvis.audio.interfaces import Clip, Samples
+from jarvis.audio.levels import WINDOW
 
 _STALL_S = 2.0
 
@@ -23,6 +26,7 @@ class SpeakerOutput:
         self._clips: deque[Clip] = deque()
         self._last_audible = 0.0
         self._last_callback = 0.0
+        self._played: Samples = np.zeros(0, dtype=np.int16)
 
     @property
     def last_audible(self) -> float:
@@ -74,6 +78,10 @@ class SpeakerOutput:
                 filled += count
             if filled:
                 self._last_audible = audible + filled / self._sample_rate
+            self._played = np.concatenate((self._played, outdata[:, 0]))[-WINDOW:]
+
+    def recent(self) -> Samples:
+        return self._played
 
     def write(self, clip: Clip) -> None:
         with self._lock:

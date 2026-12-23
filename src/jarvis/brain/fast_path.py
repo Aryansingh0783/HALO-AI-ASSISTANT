@@ -1,7 +1,7 @@
 """Common requests that need no model. They pass the same policy, approval and audit."""
 
 import re
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 
 from jarvis.actions.registry import NO_RETRY, ActionRegistry, ActionResult
 from jarvis.brain.provider import RequestCancelled, never_cancelled
@@ -78,23 +78,51 @@ class Assistant:
         app_names: Collection[str] = (),
         on_close: Callable[[], None] = lambda: None,
         cancelled: Callable[[], bool] = never_cancelled,
+        on_new_chat: Callable[[], None] = lambda: None,
     ) -> None:
         self._router = router
         self._registry = registry
         self._app_names = frozenset(app_names)
         self._on_close = on_close
         self._cancelled = cancelled
+        # Called on the thread that asks.
+        self.on_new_chat = on_new_chat
+        self._chat: Sequence[tuple[str, str]] | None = None
         self._done: list[DoneCall] = []
+        # Whether the last answer came from the model.
+        self.asked_model = False
+
+    def open_chat(self, turns: Sequence[tuple[str, str]]) -> None:
+        """Continue this chat from the next request on. May be called from any thread."""
+        self._chat = turns
+
+    def do(self, text: str, call: _Call) -> str:
+        """Run one tool that the user chose on the screen."""
+        self._change_chat()
+        self.asked_model = False
+        self._done = []
+        answer = _spoken(self._run(call, text))
+        self._router.remember(text, self._done, answer)
+        return answer
+
+    def _change_chat(self) -> None:
+        turns, self._chat = self._chat, None
+        if turns is not None:
+            self._router.recall(turns)
 
     def ask(self, text: str) -> str:
         """Raises what the router raises."""
+        self._change_chat()
+        self.asked_model = False
         words = _plain(text)
         if _NEW.fullmatch(words):
             self.reset()
+            self.on_new_chat()
             return "Started a new conversation."
         self._done = []
         answer = self._answer(words, text)
         if answer is None:
+            self.asked_model = True
             return self._router.ask(text)
         # So that "close it again" is understood later.
         self._router.remember(text, self._done, answer)
@@ -104,6 +132,9 @@ class Assistant:
 
     def reset(self) -> None:
         self._router.reset()
+
+    def set_read_only(self, read_only: bool) -> None:
+        self._registry.set_read_only(read_only)
 
     def close(self) -> None:
         self._on_close()

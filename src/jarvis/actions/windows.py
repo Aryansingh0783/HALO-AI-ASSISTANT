@@ -11,7 +11,14 @@ import pyperclip
 from pydantic import BaseModel
 
 from jarvis.actions import win32
-from jarvis.actions.uia import FocusedField, chromium_name, focused_field
+from jarvis.actions.uia import (
+    Control,
+    FocusedField,
+    Reading,
+    chromium_name,
+    focused_field,
+    screen_reader,
+)
 from jarvis.config import system_directory
 
 MediaKey = Literal["play_pause", "next", "previous", "stop"]
@@ -20,6 +27,41 @@ _MEDIA_KEYS: dict[MediaKey, int] = {
     "previous": 0xB1,
     "stop": 0xB2,
     "play_pause": 0xB3,
+}
+Shortcut = Literal[
+    "page_up",
+    "page_down",
+    "home",
+    "end",
+    "copy",
+    "find",
+    "undo",
+    "redo",
+    "escape",
+    "new_tab",
+    "next_tab",
+    "previous_tab",
+    "back",
+    "forward",
+    "refresh",
+]
+_SHIFT, _CTRL, _ALT = 0x10, 0x11, 0x12
+_SHORTCUTS: dict[Shortcut, tuple[int, ...]] = {
+    "page_up": (0x21,),
+    "page_down": (0x22,),
+    "home": (0x24,),
+    "end": (0x23,),
+    "copy": (_CTRL, ord("C")),
+    "find": (_CTRL, ord("F")),
+    "undo": (_CTRL, ord("Z")),
+    "redo": (_CTRL, ord("Y")),
+    "escape": (0x1B,),
+    "new_tab": (_CTRL, ord("T")),
+    "next_tab": (_CTRL, 0x09),
+    "previous_tab": (_CTRL, _SHIFT, 0x09),
+    "back": (_ALT, 0x25),
+    "forward": (_ALT, 0x27),
+    "refresh": (0x74,),
 }
 # Opera and Chrome mark a private window only in its name for screen readers, not in the title.
 _CHROMIUM_CLASS = "Chrome_WidgetWin_1"
@@ -113,6 +155,37 @@ class OSBackend(Protocol):
 
     def type_character(self, character: str) -> None:
         """Press and release in one step, so that no key can stay down."""
+
+    def active_window(self) -> int | None:
+        """Return the window the user works in, or the one behind Jarvis if Jarvis has the focus."""
+
+    def is_elevated(self, window: int) -> bool:
+        """Whether its program runs as administrator, or that cannot be checked."""
+
+    def window_center(self, window: int) -> tuple[int, int]: ...
+
+    def window_at(self, x: int, y: int) -> int | None:
+        """Return the window that a click at this place would reach. Physical pixels."""
+
+    def read_controls(self, window: int) -> Reading: ...
+
+    def press_control(self, control: Control) -> bool:
+        """Press a control of the last reading. Returns False, having done nothing, if it has no
+        way to be pressed without the mouse. After an OSError it may have been pressed."""
+
+    def set_control_text(self, control: Control, text: str) -> bool:
+        """Replace the text of a field. Returns whether it then holds exactly that."""
+
+    def focus_control(self, control: Control) -> bool:
+        """Put the cursor into a field. Returns whether it is there."""
+
+    def click(self, x: int, y: int) -> None:
+        """Move the pointer there and click once. Physical pixels."""
+
+    def scroll(self, x: int, y: int, steps: int) -> None:
+        """Turn the mouse wheel over a place. A positive number scrolls up."""
+
+    def press_shortcut(self, shortcut: Shortcut) -> None: ...
 
     def is_clipboard_private(self) -> bool: ...
 
@@ -245,6 +318,39 @@ class WindowsBackend:
 
     def type_character(self, character: str) -> None:
         win32.type_character(character)
+
+    def active_window(self) -> int | None:
+        return win32.active_window()
+
+    def is_elevated(self, window: int) -> bool:
+        return win32.is_elevated(window)
+
+    def window_center(self, window: int) -> tuple[int, int]:
+        return win32.window_center(window)
+
+    def window_at(self, x: int, y: int) -> int | None:
+        return win32.window_at(x, y)
+
+    def read_controls(self, window: int) -> Reading:
+        return screen_reader.read(window)
+
+    def press_control(self, control: Control) -> bool:
+        return screen_reader.press(control)
+
+    def set_control_text(self, control: Control, text: str) -> bool:
+        return screen_reader.set_text(control, text)
+
+    def focus_control(self, control: Control) -> bool:
+        return screen_reader.focus(control)
+
+    def click(self, x: int, y: int) -> None:
+        win32.click(x, y)
+
+    def scroll(self, x: int, y: int, steps: int) -> None:
+        win32.scroll(x, y, steps)
+
+    def press_shortcut(self, shortcut: Shortcut) -> None:
+        win32.press_shortcut(_SHORTCUTS[shortcut])
 
     def is_clipboard_private(self) -> bool:
         return win32.is_clipboard_private()

@@ -13,6 +13,7 @@ from jarvis.controller import (
     IllegalTransition,
     JarvisController,
     JarvisState,
+    ToolCall,
 )
 from jarvis.safety.audit import AuditError, AuditRecord, Event
 from jarvis.safety.policy import RiskTier
@@ -46,7 +47,7 @@ class StubConversation:
     def release(self, at: float) -> None:
         self.calls.append("release")
 
-    def submit(self, text: str) -> None:
+    def submit(self, text: str, request: str = "", call: ToolCall | None = None) -> None:
         self.calls.append(text)
 
     def cancel(self) -> None:

@@ -7,18 +7,25 @@ import sys
 import unicodedata
 from collections.abc import Callable, Sequence
 from contextlib import closing
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from jarvis import __version__
 from jarvis.audio.devices import AudioDevice, AudioDeviceError, list_devices
 
 if TYPE_CHECKING:
+    from jarvis.actions.registry import ToolSpec
+    from jarvis.actions.screen import Target
     from jarvis.audio.loop import VoiceLoop
     from jarvis.brain.fast_path import Assistant
+    from jarvis.brain.ollama_provider import OllamaProvider
     from jarvis.config import Settings
     from jarvis.controller import JarvisState
     from jarvis.safety.approval import ApprovalProvider
     from jarvis.safety.audit import AuditRecord
+    from jarvis.store import Store
+
+# Services whose keys must not reach the apps that Jarvis opens.
+_KEY_PREFIXES = ("ANTHROPIC_", "OPENAI_", "OPENROUTER_", "FIRECRAWL_", "GEMINI_", "GOOGLE_API_KEY")
 
 
 def _format_device(device: AudioDevice) -> str:
@@ -67,58 +74,57 @@ def _build_router(
     approver: "ApprovalProvider | None" = None,
     cancelled: Callable[[], bool] = lambda: False,
     on_write: "Callable[[AuditRecord], None]" = lambda _: None,
+    store: "Store | None" = None,
+    on_target: "Callable[[Target], None]" = lambda _: None,
+    extra: "Sequence[ToolSpec[Any]]" = (),
+    extra_secrets: Sequence[str] = (),
 ) -> "Assistant":
-    """Raises ValueError or SettingsError if the configuration is unusable."""
+    """Raises ValueError or SettingsError if the configuration is unusable.
+
+    `extra` holds tools that only the caller can offer, and `extra_secrets` the keys they use, which
+    are kept out of the audit log.
+    """
     # Imported here so that the other commands do not wait for the SDK to load.
-    from jarvis.actions.catalog import build_specs
+    from jarvis.actions.catalog import OPTIONAL_TOOLS, build_specs
     from jarvis.actions.registry import ActionRegistry
     from jarvis.actions.windows import WindowsBackend
-    from jarvis.brain.anthropic_provider import AnthropicProvider, build_client
     from jarvis.brain.fast_path import Assistant
     from jarvis.brain.mock import DemoLLM
-    from jarvis.brain.ollama_provider import MAX_CONVERSATION_TOKENS, OllamaProvider
-    from jarvis.brain.provider import LLMProvider
+    from jarvis.brain.ollama_provider import MAX_CONVERSATION_TOKENS
     from jarvis.brain.router import MAX_CONTEXT_TOKENS, LLMRouter
-    from jarvis.config import PROJECT_ROOT, Settings
-    from jarvis.credentials import load_api_key
+    from jarvis.config import Settings
     from jarvis.safety.approval import CliApprovalProvider
     from jarvis.safety.audit import AuditLogger
     from jarvis.safety.policy import SafetyPolicy
+    from jarvis.services.models import open_provider, provider_key
 
     settings = settings or Settings()
     # Read once, then dropped, because every app that Jarvis opens would inherit it.
-    for name in [name for name in os.environ if name.upper().startswith("ANTHROPIC_")]:
+    for name in [name for name in os.environ if name.upper().startswith(_KEY_PREFIXES)]:
         del os.environ[name]
-    if settings.anthropic_api_key:
-        key = settings.anthropic_api_key.get_secret_value()
-    else:
-        key = "" if mock or settings.model_is_local else load_api_key() or ""
-    provider: LLMProvider
-    local: OllamaProvider | None = None
-    if mock:
-        provider = DemoLLM()
-    elif settings.model_is_local:
-        provider = local = OllamaProvider(
-            settings.ollama_model,
-            keep_loaded_minutes=settings.ollama_keep_minutes,
-            cancelled=cancelled,
-        )
-    elif key:
-        provider = AnthropicProvider(build_client(key), settings.llm_model, cancelled)
-    else:
-        raise ValueError(
-            "No Anthropic API key. Add one in the settings window of `jarvis ui`, or set "
-            f"ANTHROPIC_API_KEY in {PROJECT_ROOT / '.env'}. "
-            "Or choose the free model on this PC there. To try Jarvis without a model, add --mock."
-        )
+    key = None if mock else provider_key(settings)
+    provider = DemoLLM() if mock else open_provider(settings, cancelled, key)
+    uses_ollama = not mock and settings.llm_provider == "ollama"
+    local = cast("OllamaProvider", provider) if uses_ollama else None
+    environment_key = settings.anthropic_api_key
+    known_key = environment_key.get_secret_value() if environment_key else ""
+    secrets = [key or "", known_key, *extra_secrets]
+    specs = [
+        *build_specs(WindowsBackend(), settings, cancelled, store=store, on_target=on_target),
+        *extra,
+    ]
+    missing = OPTIONAL_TOOLS - {spec.name for spec in specs}
+    overrides = {name: d for name, d in settings.tool_overrides.items() if name not in missing}
     registry = ActionRegistry(
-        build_specs(WindowsBackend(), settings, cancelled),
-        SafetyPolicy(settings.tool_overrides),
+        specs,
+        SafetyPolicy(overrides, read_only=settings.read_only),
         approver or CliApprovalProvider(),
-        AuditLogger(settings.audit_path, [key], on_write),
+        AuditLogger(settings.audit_path, secrets, on_write),
         cancelled,
     )
-    limit = MAX_CONVERSATION_TOKENS if local else MAX_CONTEXT_TOKENS
+    # Models on this PC have less room.
+    is_small = not mock and settings.model_is_local
+    limit = MAX_CONVERSATION_TOKENS if is_small else MAX_CONTEXT_TOKENS
     router = LLMRouter(provider, registry, cancelled, limit)
     if local is not None:
         local.preload()

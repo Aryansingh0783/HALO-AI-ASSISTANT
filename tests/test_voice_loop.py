@@ -3,6 +3,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -45,6 +46,9 @@ class StubAsker:
         if isinstance(self.answer, BaseException):
             raise self.answer
         return self.answer
+
+    def do(self, text: str, call: tuple[str, dict[str, object]]) -> str:
+        return self.ask(text)
 
 
 class Rig:
@@ -221,7 +225,7 @@ def test_voice_never_approves(
     replies = [make_reply("", ("open_app", {"name": "notepad"})), make_reply("Alright.")]
     router = rig.router(MockLLM(replies), backend, prompt, audit_path)
     rig.hold(router)
-    rig.loop.run_turn(rig.loop._presses.get_nowait(), router)
+    rig.loop.run_turn(rig.loop._presses.get_nowait(), cast(Any, router))
     assert backend.launched == []
     assert rig.shown[-2:] == [f"You: {words}", "Jarvis: Alright."]
 

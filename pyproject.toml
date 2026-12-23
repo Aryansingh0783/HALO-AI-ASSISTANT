@@ -20,6 +20,7 @@ dependencies = [
     "pydantic-settings>=2.16.4",
     "pyperclip>=1.11.0",
     "pyside6-essentials>=6.12.1",
+    "pyside6-webengine>=6.12.1",
     "sounddevice>=0.5.6",
 ]
 

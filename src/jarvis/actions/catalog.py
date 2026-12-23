@@ -26,7 +26,9 @@ from jarvis.actions.media import (
     set_mute_spec,
     set_volume_spec,
 )
+from jarvis.actions.memory import recall_memory_spec, save_memory_spec
 from jarvis.actions.registry import ToolSpec
+from jarvis.actions.screen import Target, screen_specs
 from jarvis.actions.system import (
     get_system_status_spec,
     get_time_spec,
@@ -38,15 +40,42 @@ from jarvis.actions.system import (
 from jarvis.actions.windows import OSBackend
 from jarvis.config import PROJECT_ROOT, Settings
 from jarvis.safety.sandbox import FileSandbox
+from jarvis.store import Store
+
+# These depend on the settings, the saved keys or the window, so they may be missing.
+OPTIONAL_TOOLS = frozenset(
+    {
+        "save_memory",
+        "recall_memory",
+        "read_screen",
+        "click_control",
+        "fill_control",
+        "scroll_window",
+        "press_shortcut",
+        "press_changing_shortcut",
+        "research_web",
+        "create_image",
+        "propose_code",
+        "save_export",
+        "open_windows_settings",
+    }
+)
 
 
 def build_specs(
-    backend: OSBackend, settings: Settings, cancelled: Callable[[], bool]
+    backend: OSBackend,
+    settings: Settings,
+    cancelled: Callable[[], bool],
+    *,
+    store: Store | None = None,
+    on_target: Callable[[Target], None] = lambda _: None,
 ) -> list[ToolSpec[Any]]:
     apps = settings.allowed_apps
     sandbox = FileSandbox(
         settings.workspace_dir, settings.file_roots, protected=[PROJECT_ROOT, settings.data_dir]
     )
+    memory = [save_memory_spec(store), recall_memory_spec(store)] if store else []
+    screen = screen_specs(backend, cancelled, on_target) if settings.read_screen else []
     return [
         get_time_spec(backend),
         get_system_status_spec(backend),
@@ -72,4 +101,6 @@ def build_specs(
         create_file_spec(sandbox),
         rename_file_spec(sandbox),
         open_url_spec(backend),
+        *memory,
+        *screen,
     ]

@@ -7,7 +7,7 @@ Early development: see [PROGRESS.md](PROGRESS.md).
 uv sync
 uv run jarvis --version
 uv run jarvis devices
-uv run jarvis ui --mock     # the app: window, tray icon, approval cards and settings
+uv run jarvis ui --mock     # the app: console, command bar, tray icon and approval cards
 uv run jarvis chat --mock   # offline demo; type help for its commands
 uv run jarvis ui            # uses the AI on this PC, see below
 uv run jarvis chat          # the same in a terminal
@@ -23,8 +23,8 @@ it, then get the model (about 5 GB; a graphics card with 8 GB or more of memory 
 ollama pull qwen3:8b
 ```
 
-The settings window can switch to Claude instead, which needs an Anthropic API key and sends your
-requests to Anthropic. Common commands such as "what time is it", "volume up", "open notepad" and
+The Connections page can switch to another local server, Claude, OpenAI or a compatible service instead.
+The online ones need an API key and receive your requests. Common commands such as "what time is it", "volume up", "open notepad" and
 "restart the PC" work at once, without the AI.
 
 Jarvis can start and close allowed apps, set the volume, press media keys, lock, restart or shut down
@@ -36,6 +36,12 @@ and find, open, create and rename files in `data/files` and the folders you list
 Without a microphone or speech models, `jarvis ui` still works by typing. Its settings are kept in
 `data/settings.json` and the API key in Windows Credential Manager. See `.env.example` for all
 settings and [the threat model](docs/THREAT_MODEL.md) for the rules.
+
+The interface is that of [Hover](THIRD_PARTY_NOTICES.md) 0.9.10 by Prompt Advisers (MIT), adapted.
+"Safety" asks before sensitive actions, and "Read only" blocks every change. With "Share text" on, Jarvis
+can read, click and fill in the controls of the window in front, one approved step at a time. Research
+needs a Firecrawl key and Studio a Google key. To change the pages, run `npm ci` and `npm run build` in
+`web`.
 
 Speech runs locally: [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by
 NVIDIA (CC BY 4.0, [ONNX conversion](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx)),

@@ -57,6 +57,9 @@ class FakeInput:
     def __exit__(self, *_: object) -> None:
         pass
 
+    def recent(self) -> Samples:
+        return np.zeros(0, dtype=np.int16)
+
     def stream(self, since: float) -> Iterator[Frame]:
         for frame in self.frames:
             if frame.end > since:
@@ -78,6 +81,9 @@ class FakeOutput:
 
     def __exit__(self, *_: object) -> None:
         pass
+
+    def recent(self) -> Samples:
+        return np.zeros(0, dtype=np.int16)
 
     def write(self, clip: Clip) -> None:
         clip.started = time.perf_counter()

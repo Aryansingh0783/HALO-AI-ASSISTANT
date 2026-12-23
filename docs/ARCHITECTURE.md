@@ -16,7 +16,10 @@ This is the target design. `PROGRESS.md` records which phases are built.
 | `actions` | Tool specs, registry, OS adapters | `safety`, config |
 | `safety` | Risk policy, approval, audit, file sandbox | config |
 | `controller` | State machine, and the worker thread that runs one session at a time | `audio` and `safety` interfaces |
-| `ui` | Overlay, approval card, tray, settings | controller, `audio`, `safety`, config, `actions/win32.py` |
+| `services` | Model lists, research, images, code proposals | `brain` providers, config |
+| `store.py` | Chats, activity and notes in `data/jarvis.db` | - |
+| `ui` | Plain windows, approval card, tray, settings | controller, `audio`, `safety`, config, `actions/win32.py` |
+| `ui/web` | The web windows, and `desk.py`, which answers them | `ui`, `services`, `store.py`, `actions` |
 
 - The LLM and the fast path both produce a tool name and arguments. Neither can call a handler.
 - The registry is the only caller of handlers, so policy and audit cannot be skipped.
@@ -44,6 +47,9 @@ This is the target design. `PROGRESS.md` records which phases are built.
 - The displayed state follows the audit log: an `intent` record means acting, its outcome ends it.
 - The approval card gets a `PendingApproval`. The first answer counts, none counts after 45 s or after
   a stop, and the worker enforces both, so a frozen window ends in a denial.
-- Saving settings ends the session, which cancels what is running, and opens a new one.
+- Saving audio settings ends the session, which cancels what is running, and opens a new one. Other
+  settings only replace the assistant before the next request (`Relay` in `ui/app.py`).
+- `desk.py` answers the pages. Work that takes long runs in its own small thread pool and reports back
+  through queued signals.
 - A turn starts at the key press minus 300 ms. Audio captured while Jarvis was audible is dropped.
 - Speech model files are pinned by revision and SHA-256 in `audio/models.py`.

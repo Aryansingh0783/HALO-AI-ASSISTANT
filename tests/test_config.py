@@ -158,3 +158,56 @@ def test_the_model_runs_on_this_pc_unless_chosen_otherwise(monkeypatch: pytest.M
     monkeypatch.setenv("JARVIS_OLLAMA_MODEL", "gpt-oss:120b-cloud")
     with pytest.raises(ValueError, match="runs on this PC"):
         Settings()
+
+
+def test_other_models_can_be_chosen(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = Settings()
+    assert settings.llm_provider == "ollama"
+    assert (settings.read_screen, settings.read_only, settings.local_only) == (False,) * 3
+    monkeypatch.setenv("JARVIS_LLM_PROVIDER", "local_server")
+    monkeypatch.setenv("JARVIS_LOCAL_SERVER_URL", "http://localhost:8080/v1/models")
+    settings = Settings()
+    assert settings.model_is_local and settings.local_server_url == "http://localhost:8080/v1"
+    for provider in ("openai", "compatible"):
+        monkeypatch.setenv("JARVIS_LLM_PROVIDER", provider)
+        assert not Settings().model_is_local
+
+
+@pytest.mark.parametrize("provider", ["anthropic", "openai", "compatible"])
+def test_device_only_refuses_online_models(monkeypatch: pytest.MonkeyPatch, provider: str) -> None:
+    monkeypatch.setenv("JARVIS_LOCAL_ONLY", "true")
+    assert Settings().local_only
+    monkeypatch.setenv("JARVIS_LLM_PROVIDER", provider)
+    with pytest.raises(ValidationError, match="Device only is on, so the model has to run on"):
+        Settings()
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("LLM_PROVIDER", "gemini"),
+        ("LOCAL_SERVER_URL", "http://192.168.1.5:1234/v1"),
+        ("LOCAL_SERVER_URL", "https://example.com/v1"),
+        ("LOCAL_SERVER_MODEL", "gpt-oss:120b-cloud"),
+        ("LOCAL_SERVER_MODEL", "two words"),
+        ("COMPATIBLE_URL", "http://openrouter.ai/api/v1"),
+        ("COMPATIBLE_URL", "https://127.0.0.1/v1"),
+        ("COMPATIBLE_URL", "https://me:pw@example.com/v1"),
+        ("COMPATIBLE_MODEL", "../x"),
+        ("OPENAI_MODEL", "-x"),
+        ("THEME", "omarchy"),
+        ("TIMEZONE", "../../x y"),
+        ("DISPLAY_NAME", "x" * 33),
+        ("DISPLAY_NAME", "a\x07b"),
+        ("DISPLAY_NAME", "a\u202eb"),
+    ],
+)
+def test_bad_new_values_fail(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
+    monkeypatch.setenv(f"JARVIS_{name}", value)
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+def test_a_name_may_use_any_script() -> None:
+    settings = Settings(display_name=" \u0646\u06cc\u200c\u0645\u0627 ", timezone="Europe/Paris")
+    assert settings.display_name == "\u0646\u06cc\u200c\u0645\u0627"
