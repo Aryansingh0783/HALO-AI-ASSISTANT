@@ -11,13 +11,16 @@ Files, credentials, messages, money, and control of the user's desktop session.
 |---|---|
 | Prompt injection from screen, web, files or tool output | Treated as data; every action still passes policy and approval |
 | Speech from TV, music or other people | Voice never approves Tier 2 or 3; pressing the talk key at an approval prompt denies it |
-| Always-open microphone while `jarvis listen` runs | Only the last 5 s are held, in memory; speech is recognised locally and only after a key press; the transcript goes to the LLM |
+| Always-open microphone while `jarvis listen` or `jarvis ui` runs | Only the last 5 s are held, in memory; speech is recognised locally and only after a key press; the transcript goes to the LLM; the settings window can keep it closed |
 | Global key monitoring | Polls only the talk key and Esc; no keyboard hook |
 | Tampered speech models | Pinned revision and SHA-256, checked on download |
 | Model picks a harmful or malformed action | Typed schemas, app allowlist, step limit, no shell tool |
 | Path traversal or access to sensitive folders | Real paths, with links resolved, inside configured roots; hidden and system items, `AppData`, browser profiles, credential stores and Jarvis's own code and logs blocked |
 | Opening or creating a file that runs code | Only documents, pictures, sound and video open; only `.txt`, `.md` and `.csv` are created; renaming keeps the type |
 | Data carried out in a web address | `open_url` ships set to ask, and the approval shows the exact address |
+| An accidental or early click or key on the approval card | Approve works 1 s after the card shows and clicks before that restart the delay; Cancel has the focus; Enter never approves; held keys are ignored; the card takes no focus from other programs |
+| Text that disguises what is being approved | The card shows every argument as plain text, with invisible and reordering characters spelled out |
+| Jarvis approving its own request or changing its settings | Its windows are hidden from the window tools of every running Jarvis; no tool changes settings; saved settings pass the same checks and cannot hold policy changes or the API key |
 | Typed text that acts as a command or message | One line, Enter never pressed, terminals refused |
 | Typing into the wrong place | Approval names the window; it is checked again, then the front window and the text field before every character |
 | A key left held down | Each press and its release go to Windows in one call |

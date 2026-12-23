@@ -1,6 +1,7 @@
 """The Windows calls themselves, against a stand-in for user32 that records key events."""
 
 import ctypes
+import os
 from _ctypes import COMError
 from collections.abc import Callable
 from pathlib import Path
@@ -15,6 +16,8 @@ from jarvis.actions.uia import FocusedField
 from jarvis.actions.windows import Volume, WindowInfo, WindowsBackend
 
 KEY_UP, UNICODE = 0x2, 0x4
+# Kept from before the fixtures replace it in every test.
+mark_as_jarvis = win32.mark_as_jarvis
 
 
 class FakeUser32:
@@ -426,21 +429,27 @@ def test_program_names_are_lower_case(monkeypatch: pytest.MonkeyPatch) -> None:
     assert win32.window_app(1) == "keepassxc.exe"
 
 
-def test_every_visible_window_is_listed(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_every_visible_window_but_jarvis_own_is_listed(monkeypatch: pytest.MonkeyPatch) -> None:
     def text(_: int, buffer: Any, __: int) -> int:
         buffer.value = "x"
         return 1
 
     def visit_all(visit: Callable[[int, int], bool], _: int) -> bool:
-        return all(visit(window, 0) for window in (1, 2, 3))
+        return all(visit(window, 0) for window in (1, 2, 3, 4, 5))
 
+    marks: set[tuple[int, str]] = set()
     desktop = SimpleNamespace(
         EnumWindows=visit_all,
         IsWindowVisible=lambda window: window != 2,
         GetWindowTextW=text,
         GetClassNameW=text,
         GetForegroundWindow=lambda: 1,
+        SetPropW=lambda window, name, value: marks.add((window, name)),
+        GetPropW=lambda window, name: (window, name) in marks,
     )
     monkeypatch.setattr(win32, "user32", desktop)
     monkeypatch.setattr(win32, "dwmapi", SimpleNamespace(DwmGetWindowAttribute=lambda *_: 0))
+    owners = {1: 1, 3: 1, 4: os.getpid(), 5: 9}
+    monkeypatch.setattr(win32, "_process_id", owners.__getitem__)
+    mark_as_jarvis(5)  # As another Jarvis process would.
     assert win32.list_windows() == [1, 3]

@@ -1,4 +1,6 @@
+import time
 from collections.abc import Callable
+from itertools import count
 from pathlib import Path
 from typing import Any
 
@@ -304,6 +306,58 @@ def test_typing_stops_if_the_window_does_not_come_to_the_front(
 ) -> None:
     backend.refuses_focus = True
     assert not runner.type().ok and backend.typed == ""
+
+
+@pytest.fixture
+def quick_pause(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(desktop, "_MOUSE_STILL_S", 0.02)
+    monkeypatch.setattr(desktop, "_MOUSE_PAUSE_S", 0.1)
+
+
+@pytest.mark.usefixtures("quick_pause")
+@pytest.mark.parametrize(("move", "pauses"), [((506, 500), False), ((507, 500), True)])
+def test_typing_pauses_while_the_mouse_moves(
+    runner: Runner, backend: FakeBackend, move: tuple[int, int], pauses: bool
+) -> None:
+    times: list[float] = []
+
+    def after_two() -> None:
+        times.append(time.monotonic())
+        if len(backend.typed) == 2:
+            backend.pointer = move
+
+    backend.on_type = after_two
+    assert runner.type().ok and backend.typed == "hello"
+    assert (times[2] - times[1] >= 0.02) is pauses
+
+
+@pytest.mark.usefixtures("quick_pause")
+def test_slow_mouse_movement_adds_up(
+    runner: Runner, backend: FakeBackend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The mouse creeps 2 px per character, then keeps moving."""
+    x = iter(count(500, 2))
+    monkeypatch.setattr(backend, "pointer_position", lambda: (next(x), 500))
+    result = runner.type("a longer text")
+    assert not result.ok and "the mouse kept moving" in result.message
+    assert 0 < len(backend.typed) < 6
+
+
+@pytest.mark.usefixtures("quick_pause")
+@pytest.mark.parametrize("interrupt", [_press_key, _move_to_corner, _cancel, _lose_focus])
+def test_typing_does_not_resume_after_an_interruption_during_the_pause(
+    runner: Runner,
+    backend: FakeBackend,
+    monkeypatch: pytest.MonkeyPatch,
+    interrupt: Callable[[Runner], None],
+) -> None:
+    def after_two() -> None:
+        if len(backend.typed) == 2:
+            backend.pointer = (900, 500)
+            monkeypatch.setattr(time, "sleep", lambda _: interrupt(runner))
+
+    backend.on_type = after_two
+    assert not runner.type().ok and backend.typed == "he"
 
 
 def test_screenshots_stay_on_this_pc(runner: Runner, backend: FakeBackend) -> None:

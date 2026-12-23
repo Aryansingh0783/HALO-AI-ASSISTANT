@@ -1,5 +1,9 @@
 """Audio device discovery."""
 
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from threading import Lock
 from typing import Any
 
 from pydantic import BaseModel
@@ -7,6 +11,10 @@ from pydantic import BaseModel
 
 class AudioDeviceError(RuntimeError):
     """The audio system could not be queried."""
+
+
+_users_lock = Lock()
+_users = 0
 
 
 class AudioDevice(BaseModel):
@@ -25,6 +33,31 @@ def _load_backend() -> Any:
     import sounddevice
 
     return sounddevice
+
+
+def _refresh() -> None:
+    """Look for devices again, because PortAudio does so only when it starts."""
+    if sd := sys.modules.get("sounddevice"):
+        sd._terminate()
+        sd._initialize()
+
+
+@contextmanager
+def devices_in_use() -> Iterator[None]:
+    """Notice devices that came or went, unless a stream is open, which that would break."""
+    global _users
+    with _users_lock:
+        if _users == 0:
+            try:
+                _refresh()
+            except Exception as exc:
+                raise AudioDeviceError(f"Could not look for audio devices: {exc}") from exc
+        _users += 1
+    try:
+        yield
+    finally:
+        with _users_lock:
+            _users -= 1
 
 
 def list_devices(backend: Any | None = None) -> list[AudioDevice]:

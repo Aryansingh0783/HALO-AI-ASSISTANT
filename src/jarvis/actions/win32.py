@@ -1,6 +1,7 @@
 """Windows calls for windows, keys and power. The rules for using them live in the tools."""
 
 import ctypes
+import os
 import time
 from collections.abc import Sequence
 from ctypes import wintypes
@@ -12,6 +13,7 @@ _INPUT_MOUSE, _INPUT_KEYBOARD = 0, 1
 _EXTENDED, _KEY_UP, _UNICODE = 0x1, 0x2, 0x4
 _VK_PACKET = 0xE7
 _MAX_TITLE = 200
+_JARVIS_MARK = "Jarvis.Window"
 
 
 class _MouseInput(ctypes.Structure):
@@ -67,6 +69,9 @@ user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
 user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, wintypes.LPDWORD]
 user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
 user32.ShowWindowAsync.argtypes = [wintypes.HWND, ctypes.c_int]
+user32.SetPropW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.HANDLE]
+user32.GetPropW.argtypes = [wintypes.HWND, wintypes.LPCWSTR]
+user32.GetPropW.restype = wintypes.HANDLE
 user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(Input), ctypes.c_int]
 user32.SendInput.restype = wintypes.UINT
 user32.GetAsyncKeyState.restype = ctypes.c_short
@@ -136,8 +141,16 @@ def _is_cloaked(window: int) -> bool:
     return bool(cloaked.value)
 
 
+def mark_as_jarvis(window: int) -> None:
+    """Hide a window from the tools of every Jarvis that runs, not only of this one."""
+    user32.SetPropW(window, _JARVIS_MARK, 1)
+
+
 def list_windows() -> list[int]:
-    """Return the visible windows with a title, topmost first."""
+    """Return the visible windows with a title, topmost first.
+
+    Jarvis's own are left out, so that no tool can reach its approval card or settings.
+    """
     found: list[int] = []
 
     def visit(window: int, _: int) -> bool:
@@ -150,6 +163,8 @@ def list_windows() -> list[int]:
         window
         for window in found
         if user32.IsWindowVisible(window)
+        and _process_id(window) != os.getpid()
+        and not user32.GetPropW(window, _JARVIS_MARK)
         and not _is_cloaked(window)
         and window_class(window) != "Progman"
         and window_title(window)
@@ -168,11 +183,16 @@ def is_minimized(window: int) -> bool:
     return bool(user32.IsIconic(window))
 
 
-def window_app(window: int) -> str:
-    """Return the file name of the window's program in lower case, or "" if it is not known."""
+def _process_id(window: int) -> int:
     pid = wintypes.DWORD()
     user32.GetWindowThreadProcessId(window, ctypes.byref(pid))
-    process = kernel32.OpenProcess(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
+    return pid.value
+
+
+def window_app(window: int) -> str:
+    """Return the file name of the window's program in lower case, or "" if it is not known."""
+    # PROCESS_QUERY_LIMITED_INFORMATION
+    process = kernel32.OpenProcess(0x1000, False, _process_id(window))
     if not process:
         return ""
     try:
@@ -261,12 +281,19 @@ def is_input_active() -> bool:
     return any(state & 0x8001 for state in states)
 
 
-def is_pointer_in_corner() -> bool:
+def pointer_position() -> tuple[int, int] | None:
+    """Return None while Windows hides the pointer, such as on the lock screen."""
     point = wintypes.POINT()
-    if not user32.GetCursorPos(ctypes.byref(point)):
+    return (point.x, point.y) if user32.GetCursorPos(ctypes.byref(point)) else None
+
+
+def is_pointer_in_corner() -> bool:
+    position = pointer_position()
+    if position is None:
         return False
+    x, y = position
     width, height = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
-    return point.x in (0, width - 1) and point.y in (0, height - 1)
+    return x in (0, width - 1) and y in (0, height - 1)
 
 
 def lock() -> None:

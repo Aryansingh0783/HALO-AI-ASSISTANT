@@ -1,17 +1,26 @@
-"""Settings from the environment and the project's .env file."""
+"""Settings from the environment, the project's .env file and the settings window."""
 
 import ctypes
+import json
 from pathlib import Path, PureWindowsPath
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, Field, SecretStr, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import (
+    BaseSettings,
+    InitSettingsSource,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+    SettingsError,
+)
 
 from jarvis.audio.hotkey import PTT_KEYS
 from jarvis.safety.policy import Decision
 from jarvis.safety.sandbox import is_sensitive, parse_path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+# Written by the settings window. The file tools cannot reach it.
+SAVED_PATH = PROJECT_ROOT / "data" / "settings.json"
 # An address can carry data out, so text that tricks the model must not be able to open one.
 _SHIPPED_OVERRIDES = {"open_app": Decision.ASK, "open_url": Decision.ASK}
 
@@ -36,6 +45,24 @@ def _check_executable(value: str) -> str:
     return str(path)
 
 
+def read_saved() -> dict[str, Any]:
+    """Return what the settings window saved. Raises SettingsError if it is damaged."""
+    path = SAVED_PATH
+    try:
+        saved = json.loads(path.read_text("utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as exc:
+        raise SettingsError(f"Could not read {path}. Repair or remove it.") from exc
+    if not isinstance(saved, dict):
+        raise SettingsError(f"Could not read {path}. Repair or remove it.")
+    # The window never writes these. A key does not belong in a file, and a policy change must not
+    # come from the one place that a mistake in the window could reach.
+    if misplaced := {"tool_overrides", "anthropic_api_key", "ANTHROPIC_API_KEY"} & saved.keys():
+        raise SettingsError(f"Remove {', '.join(sorted(misplaced))} from {path}. Use .env instead.")
+    return saved
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="JARVIS_",
@@ -49,7 +76,7 @@ class Settings(BaseSettings):
     )
 
     anthropic_api_key: SecretStr | None = Field(default=None, validation_alias="ANTHROPIC_API_KEY")
-    llm_model: str = "claude-opus-5-6"
+    llm_model: str = Field(default="claude-opus-5-6", min_length=1)
     data_dir: Path = PROJECT_ROOT / "data"
     allowed_apps: dict[str, Annotated[str, AfterValidator(_check_executable)]] = Field(
         default_factory=lambda: {"notepad": str(system_directory() / "notepad.exe")}
@@ -62,6 +89,28 @@ class Settings(BaseSettings):
     input_device: int | str | None = None
     output_device: int | str | None = None
     stt_engine: Literal["parakeet", "whisper"] = "parakeet"
+    # Off means that the app window never opens the microphone.
+    microphone: bool = True
+    voice: Literal["john", "off"] = "john"
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        # Left out rather than overridden, because pydantic would combine two app lists.
+        fixed = {*env_settings(), *dotenv_settings()}
+        saved = {name: value for name, value in read_saved().items() if name not in fixed}
+        return (
+            init_settings,
+            env_settings,
+            dotenv_settings,
+            InitSettingsSource(settings_cls, saved),
+        )
 
     @property
     def audit_path(self) -> Path:

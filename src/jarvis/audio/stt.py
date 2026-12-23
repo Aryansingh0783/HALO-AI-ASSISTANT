@@ -14,10 +14,10 @@ _WHISPER_FILES = ("model.bin", "config.json", "tokenizer.json", "vocabulary.txt"
 
 class ParakeetSTT:
     def __init__(self, models_dir: Path) -> None:
-        import onnx_asr
-
         require(models_dir, PARAKEET_DIR)
         try:
+            import onnx_asr
+
             self._model = onnx_asr.load_model(
                 "nemo-conformer-tdt",
                 models_dir / PARAKEET_DIR,

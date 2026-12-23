@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from jarvis.audio import devices
-from jarvis.audio.devices import AudioDeviceError, list_devices
+from jarvis.audio.devices import AudioDeviceError, devices_in_use, list_devices
 
 
 def _raw(name: str, inputs: int, outputs: int, host_api: int, rate: float) -> dict[str, object]:
@@ -77,3 +77,30 @@ def test_backend_load_failure_is_wrapped(monkeypatch: pytest.MonkeyPatch) -> Non
 def test_importing_cli_does_not_load_audio() -> None:
     code = "import sys, jarvis.cli; sys.exit('sounddevice' in sys.modules)"
     assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0  # noqa: S603
+
+
+def test_new_devices_are_looked_for_only_while_none_is_open(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    looked: list[bool] = []
+    monkeypatch.setattr(devices, "_refresh", lambda: looked.append(True))
+    with devices_in_use(), devices_in_use():
+        assert len(looked) == 1
+    with devices_in_use():
+        assert len(looked) == 2
+
+
+def test_a_failed_look_for_devices_is_reported_and_can_be_repeated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    looked: list[bool] = []
+
+    def fail() -> None:
+        looked.append(True)
+        raise RuntimeError("PortAudio")
+
+    monkeypatch.setattr(devices, "_refresh", fail)
+    for _ in range(2):
+        with pytest.raises(AudioDeviceError), devices_in_use():
+            pass
+    assert len(looked) == 2

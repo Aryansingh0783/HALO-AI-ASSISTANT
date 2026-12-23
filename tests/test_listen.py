@@ -16,10 +16,13 @@ from anthropic.types import Message
 from jarvis import cli
 from jarvis.actions.windows import WindowsBackend
 from jarvis.audio import capture, hotkey, playback, stt, tts, vad
+from jarvis.audio.interfaces import SpeechError
+from jarvis.audio.session import open_loop
 from jarvis.audio.stt import MockSTT
 from jarvis.brain import anthropic_provider
 from jarvis.brain.mock import DemoLLM, make_reply
 from jarvis.brain.provider import RequestCancelled
+from jarvis.config import Settings
 from jarvis.safety import approval
 from tests.conftest import FakeApprover, FakeConsole, Rows
 from tests.voice_fakes import EnergyVAD, FakeInput, FakeOutput, FakeTTS, load_wav, to_frames
@@ -183,6 +186,26 @@ def test_cancellation_reaches_the_provider_the_router_and_the_registry(
         cli._build_router(mock=False, approver=approver, cancelled=cancelled).ask("open notepad")
     assert given == [cancelled]
     assert [row["event"] for row in audit_rows()] == ["intent", "interrupted"]
+
+
+@pytest.mark.parametrize("microphone", [True, False])
+def test_nothing_is_opened_that_is_switched_off(
+    monkeypatch: pytest.MonkeyPatch, microphone: bool
+) -> None:
+    """No models are set up here, so opening either would also fail."""
+    monkeypatch.setattr(capture, "MicrophoneInput", lambda *_: pytest.fail("microphone opened"))
+    monkeypatch.setattr(playback, "SpeakerOutput", lambda *_: pytest.fail("speaker opened"))
+    settings = Settings().model_copy(update={"microphone": microphone, "voice": "off"})
+    shown: list[str] = []
+    session = open_loop(settings, show=shown.append, on_state=lambda _: None)
+    if microphone:
+        with pytest.raises(SpeechError), session:
+            pass
+        return
+    with session as loop:
+        loop.press(0)
+        loop.run_turn(loop._presses.get_nowait(), None)  # type: ignore[arg-type]
+    assert shown == ["The microphone is off. Type your request instead."]
 
 
 @pytest.mark.parametrize("command", [["listen", "--mock"], ["mic-test"]])

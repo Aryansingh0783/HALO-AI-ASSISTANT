@@ -36,12 +36,12 @@ def _frames(seconds: float) -> int:
 
 class SileroVAD:
     def __init__(self, models_dir: Path) -> None:
-        import onnxruntime
-
         require(models_dir, SILERO_FILE)
-        options = onnxruntime.SessionOptions()
-        options.intra_op_num_threads = 1
         try:
+            import onnxruntime
+
+            options = onnxruntime.SessionOptions()
+            options.intra_op_num_threads = 1
             self._session = onnxruntime.InferenceSession(
                 str(models_dir / SILERO_FILE), options, providers=["CPUExecutionProvider"]
             )

@@ -4,8 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from jarvis import cli
+from jarvis import cli, credentials
 from jarvis.actions.windows import WindowsBackend
+from jarvis.brain import anthropic_provider
 from jarvis.brain.provider import LLMError
 from jarvis.brain.router import LLMRouter
 from jarvis.safety import approval
@@ -77,6 +78,23 @@ def test_configured_key_never_reaches_the_audit_log(
     assert cli.main(["chat", "--mock"]) == 0
     log = audit_path.read_text("ascii")
     assert "[redacted]" in log and "plain-configured-key" not in log
+
+
+def test_the_saved_key_is_used_unless_the_environment_has_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    keys: list[str] = []
+
+    def client(key: str) -> object:
+        keys.append(key)
+        raise ValueError("no network in tests")
+
+    credentials.save_api_key("saved-key-1234")
+    monkeypatch.setattr(anthropic_provider, "build_client", client)
+    assert cli.main(["chat"]) == 1
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "environment-key")
+    assert cli.main(["chat"]) == 1
+    assert keys == ["saved-key-1234", "environment-key"]
 
 
 def test_undecodable_redirected_input_is_replaced(monkeypatch: pytest.MonkeyPatch) -> None:

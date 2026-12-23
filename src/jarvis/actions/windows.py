@@ -105,6 +105,8 @@ class OSBackend(Protocol):
 
     def is_pointer_in_corner(self) -> bool: ...
 
+    def pointer_position(self) -> tuple[int, int] | None: ...
+
     def type_character(self, character: str) -> None:
         """Press and release in one step, so that no key can stay down."""
 
@@ -227,6 +229,9 @@ class WindowsBackend:
 
     def is_pointer_in_corner(self) -> bool:
         return win32.is_pointer_in_corner()
+
+    def pointer_position(self) -> tuple[int, int] | None:
+        return win32.pointer_position()
 
     def type_character(self, character: str) -> None:
         win32.type_character(character)

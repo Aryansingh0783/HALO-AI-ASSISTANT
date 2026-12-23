@@ -15,7 +15,8 @@ This is the target design. `PROGRESS.md` records which phases are built.
 | `brain` | LLM providers, router, fast path, memory | `actions` registry |
 | `actions` | Tool specs, registry, OS adapters | `safety`, config |
 | `safety` | Risk policy, approval, audit, file sandbox | config |
-| `ui` | Overlay, approval card, tray, settings | controller |
+| `controller` | State machine, and the worker thread that runs one session at a time | `audio` and `safety` interfaces |
+| `ui` | Overlay, approval card, tray, settings | controller, `audio`, `safety`, config, `actions/win32.py` |
 
 - The LLM and the fast path both produce a tool name and arguments. Neither can call a handler.
 - The registry is the only caller of handlers, so policy and audit cannot be skipped.
@@ -35,7 +36,14 @@ This is the target design. `PROGRESS.md` records which phases are built.
 - A turn is limited to 5 model steps and 5 tool calls.
 - Hardware, LLM and OS access sit behind interfaces with fakes, so tests run headless.
 - Audio runs on its own thread and never waits on STT, the LLM or TTS.
-- The voice loop, like chat, runs turns and tools on the main thread. A key thread only marks a
-  turn as cancelled; playback, the model wait, tools and the approval prompt all watch that mark.
+- The voice loop, like chat, runs turns and tools on the main thread. In `jarvis ui` that is the
+  controller's worker thread, because Qt needs the main one. The windows hear from it only through
+  queued signals.
+- A key thread only marks a turn as cancelled; playback, the model wait, tools and the approval
+  prompt all watch that mark.
+- The displayed state follows the audit log: an `intent` record means acting, its outcome ends it.
+- The approval card gets a `PendingApproval`. The first answer counts, none counts after 45 s or after
+  a stop, and the worker enforces both, so a frozen window ends in a denial.
+- Saving settings ends the session, which cancels what is running, and opens a new one.
 - A turn starts at the key press minus 300 ms. Audio captured while Jarvis was audible is dropped.
 - Speech model files are pinned by revision and SHA-256 in `audio/models.py`.

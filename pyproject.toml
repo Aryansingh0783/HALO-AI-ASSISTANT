@@ -7,6 +7,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "anthropic>=2.25,<3",
     "comtypes>=1.5.0",
+    "keyring>=25.7.0",
     "mss>=10.2.0",
     "numpy>=2.5.5",
     "onnx-asr>=0.13.0",
@@ -17,6 +18,7 @@ dependencies = [
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
     "pyperclip>=1.11.0",
+    "pyside6-essentials>=6.12.1",
     "sounddevice>=0.5.6",
 ]
 

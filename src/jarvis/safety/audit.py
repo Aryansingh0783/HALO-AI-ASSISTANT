@@ -4,7 +4,7 @@ import json
 import os
 import re
 import threading
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -59,8 +59,16 @@ class AuditRecord(BaseModel):
 
 
 class AuditLogger:
-    def __init__(self, path: Path, secrets: Iterable[str] = ()) -> None:
+    """`on_write` gets every record after it was written, with the same redaction."""
+
+    def __init__(
+        self,
+        path: Path,
+        secrets: Iterable[str] = (),
+        on_write: Callable[[AuditRecord], None] = lambda _: None,
+    ) -> None:
         self._path = path
+        self._on_write = on_write
         self._secrets = sorted((s for s in secrets if s), key=len, reverse=True)
         self._lock = threading.Lock()
 
@@ -83,6 +91,7 @@ class AuditLogger:
                     os.fsync(file.fileno())
         except Exception as exc:
             raise AuditError(f"Audit write failed: {type(exc).__name__}") from exc
+        self._on_write(AuditRecord.model_validate(body))
 
     def _redact(self, value: object) -> object:
         if isinstance(value, str):

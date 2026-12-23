@@ -7,8 +7,10 @@ Early development: see [PROGRESS.md](PROGRESS.md).
 uv sync
 uv run jarvis --version
 uv run jarvis devices
+uv run jarvis ui --mock     # the app: window, tray icon, approval cards and settings
 uv run jarvis chat --mock   # offline demo; type help for its commands
-uv run jarvis chat          # needs ANTHROPIC_API_KEY in .env, see .env.example
+uv run jarvis ui            # needs an Anthropic API key, which its settings window can save
+uv run jarvis chat          # the same in a terminal
 uv run jarvis setup-voice   # asks, then downloads 726 MB of speech models into data/models
 uv run jarvis mic-test
 uv run jarvis listen --mock # hold Right Ctrl and speak; without --mock it needs the key too
@@ -17,7 +19,11 @@ uv run jarvis listen --mock # hold Right Ctrl and speak; without --mock it needs
 Jarvis can start and close allowed apps, set the volume, press media keys, lock the PC or put it to
 sleep, save screenshots, manage windows, type a line of text, use the clipboard, open web addresses,
 and find, open, create and rename files in `data/files` and the folders you list in
-`JARVIS_FILE_ROOTS`. Anything sensitive needs a typed yes each time. See `.env.example` for the
+`JARVIS_FILE_ROOTS`. Anything sensitive needs your approval each time: a click on a card in
+`jarvis ui`, or a typed yes in a terminal. Esc or the Stop button stops speech and actions at once.
+
+Without a microphone or speech models, `jarvis ui` still works by typing. Its settings are kept in
+`data/settings.json` and the API key in Windows Credential Manager. See `.env.example` for all
 settings and [the threat model](docs/THREAT_MODEL.md) for the rules.
 
 Speech runs locally: [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by

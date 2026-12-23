@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 
-from jarvis.safety.approval import ApprovalProvider, ApprovalRequest
+from jarvis.safety.approval import ApprovalProvider, ApprovalRequest, ApprovalTimeout
 from jarvis.safety.audit import AuditError, AuditLogger, AuditRecord, Event
 from jarvis.safety.policy import Decision, Refusal, RiskTier, SafetyPolicy
 
@@ -46,6 +46,8 @@ class ToolSpec[P: ToolParams]:
     handler: Callable[[P], ActionResult]
     # Arguments that hold the user's own text. Approval shows them, the audit log only their length.
     unlogged: frozenset[str] = frozenset()
+    # Shown on the approval card: what cannot be undone afterwards.
+    irreversible: str = ""
 
     def loggable(self, args: object) -> object:
         if not self.unlogged:
@@ -133,10 +135,16 @@ class ActionRegistry:
         approval = "not_required"
         if decision is not Decision.ALLOW:
             request = ApprovalRequest(
-                tool=spec.name, description=spec.description, tier=spec.tier, args_json=args_json
+                tool=spec.name,
+                description=spec.description,
+                tier=spec.tier,
+                args_json=args_json,
+                irreversible=spec.irreversible,
             )
             try:
                 approval = "approved" if self._approver.request(request) is True else "denied"
+            except ApprovalTimeout:
+                approval = "timed_out"
             except Exception as exc:
                 approval = f"error:{type(exc).__name__}"
             except BaseException:
@@ -146,8 +154,9 @@ class ActionRegistry:
             update={"args": spec.loggable(json.loads(args_json)), "approval": approval}
         )
         if approval not in {"approved", "not_required"}:
+            reason = "Not approved in time." if approval == "timed_out" else "Not approved."
             return self._finish(
-                record, "denied", "Not approved. Do not retry unless the user asks again."
+                record, "denied", f"{reason} Do not retry unless the user asks again."
             )
 
         self._audit.write(record)

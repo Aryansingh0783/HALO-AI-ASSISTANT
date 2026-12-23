@@ -1,5 +1,6 @@
 """Windows: listing, focusing, minimizing, closing, typing into one, and screenshots."""
 
+import math
 import re
 import time
 import unicodedata
@@ -31,6 +32,9 @@ _KEYS_RELEASED_S = 2.0
 _FIELD_READY_S = 1.0
 _KEY_GAP_S = 0.01
 _CLOSE_S = 2.0
+_MOUSE_SLACK_PX = 6
+_MOUSE_STILL_S = 0.5
+_MOUSE_PAUSE_S = 10.0
 _NO_FIELD = "no text field is selected"
 _WINDOW_HELP = (
     "Window id from list_windows, or part of the title or app name if only one window matches."
@@ -228,7 +232,42 @@ def close_app_spec(backend: OSBackend, apps: Mapping[str, str]) -> ToolSpec[Any]
         params=CloseAppParams,
         tier=RiskTier.SENSITIVE,
         handler=run,
+        irreversible="The window is gone, and unsaved work in it may be lost.",
     )
+
+
+class _MouseWatch:
+    """Notices when the user takes the mouse, which Jarvis itself never moves."""
+
+    def __init__(self, backend: OSBackend, cancelled: Callable[[], bool]) -> None:
+        self._backend = backend
+        self._cancelled = cancelled
+        self._anchor = backend.pointer_position()
+
+    def wait_until_still(self) -> str | None:
+        """Pause while the mouse moves. Returns why the action must stop, if it must."""
+        position = self._backend.pointer_position()
+        if position is None or self._anchor is None:
+            self._anchor = position
+            return None
+        if math.dist(position, self._anchor) <= _MOUSE_SLACK_PX:
+            return None
+        start = still_since = time.monotonic()
+        while time.monotonic() - still_since < _MOUSE_STILL_S:
+            time.sleep(_KEY_GAP_S)
+            if self._cancelled():
+                return "it was cancelled"
+            if self._backend.is_input_active():
+                return "a key or mouse button was pressed"
+            if self._backend.is_pointer_in_corner():
+                return "the mouse pointer is in a corner of the screen"
+            if time.monotonic() - start > _MOUSE_PAUSE_S:
+                return "the mouse kept moving"
+            now_at = self._backend.pointer_position()
+            if now_at != position:
+                position, still_since = now_at, time.monotonic()
+        self._anchor = position
+        return None
 
 
 def type_text_spec(
@@ -289,6 +328,7 @@ def type_text_spec(
             return ActionResult(
                 ok=False, message=f"Typed nothing. {window.title} did not come to the front."
             )
+        mouse = _MouseWatch(backend, cancelled)
         reason = obstacle(window.id)
         # An app needs a moment to put the cursor back in its text field.
         deadline = time.monotonic() + _FIELD_READY_S
@@ -308,7 +348,7 @@ def type_text_spec(
                     ok=True, message=f"Typed {typed} characters into {window.title}."
                 )
             time.sleep(_KEY_GAP_S)
-            reason = obstacle(window.id)
+            reason = mouse.wait_until_still() or obstacle(window.id)
         return ActionResult(
             ok=False,
             message=f"Typed {typed} of {len(params.text)} characters into {window.title}, "
@@ -324,5 +364,6 @@ def type_text_spec(
         params=TypeTextParams,
         tier=RiskTier.SENSITIVE,
         handler=run,
+        irreversible="Jarvis cannot take back what it has typed.",
         unlogged=frozenset({"text"}),
     )

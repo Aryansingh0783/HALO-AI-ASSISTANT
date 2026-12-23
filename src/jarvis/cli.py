@@ -12,9 +12,12 @@ from jarvis import __version__
 from jarvis.audio.devices import AudioDevice, AudioDeviceError, list_devices
 
 if TYPE_CHECKING:
-    from jarvis.audio.loop import VoiceState
+    from jarvis.audio.loop import VoiceLoop
     from jarvis.brain.router import LLMRouter
+    from jarvis.config import Settings
+    from jarvis.controller import JarvisState
     from jarvis.safety.approval import ApprovalProvider
+    from jarvis.safety.audit import AuditRecord
 
 
 def _format_device(device: AudioDevice) -> str:
@@ -59,8 +62,10 @@ def _printable(text: str) -> str:
 def _build_router(
     *,
     mock: bool,
+    settings: "Settings | None" = None,
     approver: "ApprovalProvider | None" = None,
     cancelled: Callable[[], bool] = lambda: False,
+    on_write: "Callable[[AuditRecord], None]" = lambda _: None,
 ) -> "LLMRouter":
     """Raises ValueError or SettingsError if the configuration is unusable."""
     # Imported here so that the other commands do not wait for the SDK to load.
@@ -72,15 +77,19 @@ def _build_router(
     from jarvis.brain.provider import LLMProvider
     from jarvis.brain.router import LLMRouter
     from jarvis.config import PROJECT_ROOT, Settings
+    from jarvis.credentials import load_api_key
     from jarvis.safety.approval import CliApprovalProvider
     from jarvis.safety.audit import AuditLogger
     from jarvis.safety.policy import SafetyPolicy
 
-    settings = Settings()
+    settings = settings or Settings()
     # Read once, then dropped, because every app that Jarvis opens would inherit it.
     for name in [name for name in os.environ if name.upper().startswith("ANTHROPIC_")]:
         del os.environ[name]
-    key = settings.anthropic_api_key.get_secret_value() if settings.anthropic_api_key else ""
+    if settings.anthropic_api_key:
+        key = settings.anthropic_api_key.get_secret_value()
+    else:
+        key = "" if mock else load_api_key() or ""
     provider: LLMProvider
     if mock:
         provider = DemoLLM()
@@ -88,14 +97,15 @@ def _build_router(
         provider = AnthropicProvider(build_client(key), settings.llm_model, cancelled)
     else:
         raise ValueError(
-            f"No Anthropic API key. Set ANTHROPIC_API_KEY in {PROJECT_ROOT / '.env'}, "
-            "or add --mock to try it without a model."
+            "No Anthropic API key. Add one in the settings window of `jarvis ui`, or set "
+            f"ANTHROPIC_API_KEY in {PROJECT_ROOT / '.env'}. "
+            "To try Jarvis without a model, add --mock."
         )
     registry = ActionRegistry(
         build_specs(WindowsBackend(), settings, cancelled),
         SafetyPolicy(settings.tool_overrides),
         approver or CliApprovalProvider(),
-        AuditLogger(settings.audit_path, secrets=[key]),
+        AuditLogger(settings.audit_path, [key], on_write),
         cancelled,
     )
     return LLMRouter(provider, registry, cancelled)
@@ -184,54 +194,29 @@ def _setup_voice(read_line: Callable[[str], str]) -> int:
 
 
 def _mic_test() -> int:
-    import time
-    from itertools import takewhile
-
-    import numpy as np
     from pydantic_settings import SettingsError
 
-    from jarvis.audio.capture import MicrophoneInput
-    from jarvis.audio.interfaces import Frame, SpeechError
-    from jarvis.audio.stt import load_stt
-    from jarvis.audio.vad import SileroVAD, UtteranceSegmenter
+    from jarvis.audio.interfaces import SpeechError
+    from jarvis.audio.mic_test import TEST_S, run_mic_test
     from jarvis.config import Settings
 
-    peak = 0
-
-    def measure(frame: Frame) -> bool:
-        nonlocal peak
-        peak = max(peak, int(np.abs(frame.samples.astype(np.int32)).max()))
-        return frame.end < deadline
-
     try:
-        settings = Settings()
-        segmenter = UtteranceSegmenter(SileroVAD(settings.models_dir))
-        stt = load_stt(settings.stt_engine, settings.models_dir, settings.hotwords)
-        with MicrophoneInput(settings.input_device) as microphone:
-            print("Say something, then pause. You have 10 seconds.")
-            start = time.perf_counter()
-            deadline = start + 10
-            utterance = segmenter.segment(takewhile(measure, microphone.stream(start)))
-        print(f"Peak level: {100 * peak / 32768:.0f}%")
-        if utterance is None:
-            print(
-                "The microphone sent only silence. Check that it is not muted, and that Windows "
-                "privacy settings allow desktop apps to use it."
-                if peak == 0
-                else "Sound arrived, but no speech was recognised in it.",
-                file=sys.stderr,
-            )
-            return 1
-        print(f"Heard: {_printable(stt.transcribe(utterance.samples)) or '(no words)'}")
+        result = run_mic_test(
+            Settings(),
+            on_ready=lambda: print(f"Say something, then pause. You have {TEST_S} seconds."),
+        )
     except KeyboardInterrupt:
         return 0
     except (AudioDeviceError, SpeechError, ValueError, SettingsError) as exc:
         print(exc, file=sys.stderr)
         return 1
-    return 0
+    print(f"Peak level: {result.peak_percent}%")
+    heard = result.text is not None
+    print(_printable(str(result)), file=sys.stdout if heard else sys.stderr)
+    return 0 if heard else 1
 
 
-def _show_state(state: "VoiceState") -> None:
+def _show_state(state: "JarvisState") -> None:
     if state != "idle":
         print(f"[{state}]")
 
@@ -239,51 +224,39 @@ def _show_state(state: "VoiceState") -> None:
 def _listen(*, mock: bool) -> int:
     from pydantic_settings import SettingsError
 
-    from jarvis.audio.capture import MicrophoneInput
     from jarvis.audio.hotkey import HotkeyMonitor
     from jarvis.audio.interfaces import SpeechError
-    from jarvis.audio.loop import AnnouncedApproval, VoiceLoop, summarize
-    from jarvis.audio.playback import SpeakerOutput
-    from jarvis.audio.stt import load_stt
-    from jarvis.audio.tts import PiperTTS
-    from jarvis.audio.vad import SileroVAD, UtteranceSegmenter
+    from jarvis.audio.loop import AnnouncedApproval, summarize
+    from jarvis.audio.session import open_loop
     from jarvis.config import Settings
     from jarvis.safety import approval
     from jarvis.safety.audit import AuditError
 
     loop: VoiceLoop | None = None
     try:
-        settings = Settings()
+        settings = Settings().model_copy(update={"microphone": True})
         print("Loading the speech models...")
-        tts = PiperTTS(settings.models_dir)
-        microphone = MicrophoneInput(settings.input_device)
-        speaker = SpeakerOutput(tts.sample_rate, settings.output_device)
-        loop = VoiceLoop(
-            microphone,
-            speaker,
-            UtteranceSegmenter(SileroVAD(settings.models_dir)),
-            load_stt(settings.stt_engine, settings.models_dir, settings.hotwords),
-            tts,
-            show=lambda text: print(_printable(text)),
-            on_state=_show_state,
-            latency_path=settings.latency_path,
-        )
-        prompt = approval.CliApprovalProvider(approval.cancellable_input(loop.cancelled))
-        router = _build_router(
-            mock=mock, approver=AnnouncedApproval(loop, prompt), cancelled=loop.cancelled
-        )
-        keys = HotkeyMonitor(
-            settings.ptt_key,
-            on_press=loop.press,
-            on_release=loop.release,
-            on_escape=loop.cancel,
-        )
-        with microphone, speaker, keys:
-            print(
-                f"Hold {settings.ptt_key} and speak. Press it again or Esc to interrupt. "
-                "Ctrl+C quits."
+        with open_loop(
+            settings, show=lambda text: print(_printable(text)), on_state=_show_state
+        ) as loop:
+            prompt = approval.CliApprovalProvider(approval.cancellable_input(loop.cancelled))
+            router = _build_router(
+                mock=mock,
+                settings=settings,
+                approver=AnnouncedApproval(loop, prompt),
+                cancelled=loop.cancelled,
             )
-            loop.run(router)
+            with HotkeyMonitor(
+                settings.ptt_key,
+                on_press=loop.press,
+                on_release=loop.release,
+                on_escape=loop.cancel,
+            ):
+                print(
+                    f"Hold {settings.ptt_key} and speak. Press it again or Esc to interrupt. "
+                    "Ctrl+C quits."
+                )
+                loop.run(router)
         return 0
     except KeyboardInterrupt:
         print("Stopped.")
@@ -299,6 +272,20 @@ def _listen(*, mock: bool) -> int:
             print(summarize(loop.timings))
 
 
+def _ui(*, mock: bool) -> int:
+    from functools import partial
+
+    from pydantic_settings import SettingsError
+
+    from jarvis.ui.app import run_ui
+
+    try:
+        return run_ui(partial(_build_router, mock=mock))
+    except (ValueError, SettingsError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="jarvis", description="Windows voice assistant.")
     parser.add_argument("--version", action="version", version=f"jarvis {__version__}")
@@ -308,6 +295,8 @@ def _build_parser() -> argparse.ArgumentParser:
     chat.add_argument("--mock", action="store_true", help="use a keyword demo instead of a model")
     listen = commands.add_parser("listen", help="talk to Jarvis by voice, holding a key")
     listen.add_argument("--mock", action="store_true", help="use a keyword demo instead of a model")
+    ui = commands.add_parser("ui", help="open the Jarvis window, with voice and approval cards")
+    ui.add_argument("--mock", action="store_true", help="use a keyword demo instead of a model")
     commands.add_parser("mic-test", help="check the microphone and speech recognition")
     commands.add_parser("setup-voice", help="download the speech models, after asking")
     return parser
@@ -336,6 +325,8 @@ def _run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         return _chat(mock=args.mock)
     if args.command == "listen":
         return _listen(mock=args.mock)
+    if args.command == "ui":
+        return _ui(mock=args.mock)
     if args.command == "mic-test":
         return _mic_test()
     if args.command == "setup-voice":

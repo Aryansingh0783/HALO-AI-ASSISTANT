@@ -4,7 +4,7 @@
 - [x] Phase 1: Text brain, registry, safety skeleton
 - [x] Phase 2: Voice I/O with push-to-talk
 - [x] Phase 3: Core PC actions and policy matrix (demo by hand still to do, see below)
-- [ ] Phase 4: Overlay HUD and approval cards
+- [x] Phase 4: Overlay HUD and approval cards
 - [ ] Phase 5: Wake word and hands-free
 - [ ] Phase 6: Computer use / vision (optional)
 - [ ] Phase 7: Memory, routines, fast path
@@ -61,6 +61,29 @@ Phase 3. Where the spec disagrees with itself, the stricter reading was taken:
 - New dependencies: `pycaw` (volume), `comtypes` (UI Automation; `pycaw` needs it anyway), `mss`
   (screenshots) and `pyperclip` (clipboard). All are MIT or BSD.
 
+Phase 4:
+- One Esc is already the emergency stop, so double-Esc works too.
+- Mouse movement over 6 px pauses typing until the mouse is still for 0.5 s, and ends it after 10 s.
+  No other action lasts long enough to pause.
+- Approve works 1 s after the card shows, and Enter never approves. The card does not take the focus
+  from other programs, so its keys work only after a click on it. Esc works everywhere.
+- `awaiting_approval` can also lead back to `thinking`, and every state to `idle` or `error`.
+- The overlay has a text box, so Jarvis works without a microphone. It starts without the microphone
+  or voice if either is missing, and says why.
+- Settings are saved in `data/settings.json`. The environment and `.env` win, and lock the field.
+- The API key is stored through keyring's Windows backend, named directly, because keyring could
+  otherwise be configured to use a plain text file.
+- Jarvis's windows are left out of every window tool, also in a second Jarvis process, through a mark
+  on the window. File choosers and the start error message carry no mark.
+- `data/settings.json` may not hold `tool_overrides` or the API key. If the file is damaged, Jarvis
+  says so and does not start, because defaults could switch the microphone back on.
+- After an error that ends the session, the next typed request starts a new one.
+- Devices are looked for again whenever a session opens, but not while a stream is open. So a device
+  plugged in later appears in the settings window only after the next start or saved change.
+- The talk key is shown in the settings window but changed only through `JARVIS_PTT_KEY`.
+- New dependencies: `pyside6-essentials` (LGPL; the smaller package without the web engine) and
+  `keyring` (MIT).
+
 ## Phase 2 measurements
 Real microphone and speaker timing, key polling and models, with a recorded question fed into the
 microphone stream and the offline demo model. 7 turns, from key release:
@@ -71,7 +94,24 @@ microphone stream and the offline demo model. 7 turns, from key release:
 - `jarvis listen` writes every turn to `data/latency.jsonl` and prints the medians on exit.
 
 ## Next
-Phase 4: Overlay HUD and approval cards.
+Phase 5: wake word and hands-free. For whoever changes the brain or the windows:
+- `controller.py` has no widget code. A second window can use its callbacks through `_Bridge` in
+  `ui/app.py`, as the overlay does.
+- The model setting is tied to Anthropic: `MODELS` in `ui/settings_dialog.py` lists only Claude
+  models, `_build_router` in `cli.py` always builds the Anthropic client, and there is no setting for
+  the provider.
+
+## Phase 4 live checks
+Done on this PC in `jarvis ui --mock`, with simulated clicks and keys in Jarvis's own windows and a test
+window:
+- Overlay, typed question, activity log and audit log.
+- Approval card: a click 0.3 s after it appeared did not count and a later one approved; Cancel, Enter
+  and Esc denied; it closed by itself after 45.0 s and was logged as `timed_out`.
+- After approval the text arrived in the test window. Esc stopped typing at 78 of 120 characters.
+  Moving the mouse paused typing, which then finished.
+- Tray menu: hide, show, stop, settings and quit. Stop silenced speech about 20 ms after the click.
+- Settings: all four tabs, saving a setting, and saving, using and removing a test key. The microphone
+  test opened the microphone, showed its level and ended with the window.
 
 ## Phase 3 live checks
 Done on this PC: window list, focus, minimize and close, and typing into a test window with accents
@@ -88,6 +128,12 @@ The demo for the user, in `jarvis chat --mock` in Windows Terminal, answering `y
 `stop`.
 
 ## Not yet checked
+- Phase 4 with a real person: the microphone test in the settings window and the talk key with your own
+  voice, and reading the card at other display scales or with a screen reader.
+- Phase 4 with a real API key and model.
+- Unplugging and reconnecting a headset or microphone while `jarvis ui` runs.
+- The final card layout and the file choosers by hand. After the reviews they were checked only by tests
+  and one drawn card.
 - Phase 3 by hand: the demo above, above all `lock` and typing into Notepad itself. Notepad reopens
   its last file, so open a new tab before `type hello`. Also `sleep`, and a player's reaction to `play`.
 - Typing into a program that runs as administrator. Windows may drop the text without saying so.

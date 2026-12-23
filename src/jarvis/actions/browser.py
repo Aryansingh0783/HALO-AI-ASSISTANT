@@ -31,4 +31,5 @@ def open_url_spec(backend: OSBackend) -> ToolSpec[Any]:
         params=OpenUrlParams,
         tier=RiskTier.LOW,
         handler=run,
+        irreversible="The website learns this address, which cannot be taken back.",
     )

@@ -17,10 +17,10 @@ def speakable(text: str) -> str:
 
 class PiperTTS:
     def __init__(self, models_dir: Path) -> None:
-        from piper_tts import PiperVoice
-
         require(models_dir, VOICE_FILE)
         try:
+            from piper_tts import PiperVoice
+
             self._voice = PiperVoice.load(models_dir / VOICE_FILE)
         except Exception as exc:
             raise SpeechError(f"Could not load the voice: {exc}") from exc

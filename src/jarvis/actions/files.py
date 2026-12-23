@@ -118,6 +118,7 @@ def create_file_spec(sandbox: FileSandbox) -> ToolSpec[Any]:
         params=CreateFileParams,
         tier=RiskTier.SENSITIVE,
         handler=run,
+        irreversible="Jarvis cannot delete the file again.",
         unlogged=frozenset({"content"}),
     )
 

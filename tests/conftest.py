@@ -8,11 +8,16 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+# Set before Qt is loaded, so that no test can open a real window.
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+
 import mss
 import pyperclip
 import pytest
 import sounddevice
+from PySide6.QtWidgets import QApplication
 
+from jarvis import config, credentials
 from jarvis.actions import uia, win32
 from jarvis.actions.uia import FocusedField
 from jarvis.actions.windows import (
@@ -23,6 +28,7 @@ from jarvis.actions.windows import (
     WindowInfo,
     WindowsBackend,
 )
+from jarvis.audio import devices
 from jarvis.config import Settings
 from jarvis.safety.approval import ApprovalRequest
 
@@ -52,6 +58,7 @@ class FakeBackend:
         self.on_type: Callable[[], None] = lambda: None
         self.input_held = False
         self.pointer_in_corner = False
+        self.pointer: tuple[int, int] | None = (500, 500)
         self.refuses_focus = False
         self.refuses_to_close = False
         self.current_volume = Volume(percent=40, muted=False)
@@ -135,6 +142,9 @@ class FakeBackend:
     def is_pointer_in_corner(self) -> bool:
         return self.pointer_in_corner
 
+    def pointer_position(self) -> tuple[int, int] | None:
+        return self.pointer
+
     def type_character(self, character: str) -> None:
         self.effects.append(("type", character))
         self.typed += character
@@ -188,6 +198,22 @@ class FakeConsole:
         self._half = char
 
 
+class FakeVault:
+    """Stands in for Windows Credential Manager."""
+
+    def __init__(self) -> None:
+        self.passwords: dict[tuple[str, str], str] = {}
+
+    def get_password(self, service: str, user: str) -> str | None:
+        return self.passwords.get((service, user))
+
+    def set_password(self, service: str, user: str, password: str) -> None:
+        self.passwords[service, user] = password
+
+    def delete_password(self, service: str, user: str) -> None:
+        del self.passwords[service, user]
+
+
 class FakeApprover:
     """Answers with a fixed value, or raises it if it is an exception."""
 
@@ -210,6 +236,7 @@ def isolated_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
             monkeypatch.delenv(name)
     monkeypatch.setitem(Settings.model_config, "env_file", None)
     monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(config, "SAVED_PATH", tmp_path / "settings.json")
 
 
 @pytest.fixture(autouse=True)
@@ -226,17 +253,33 @@ def no_real_pc(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(subprocess, "Popen", start_only_python)
     monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.setattr(devices, "_refresh", lambda: None)
     for name in ("InputStream", "OutputStream", "RawInputStream", "RawOutputStream"):
         monkeypatch.setattr(sounddevice, name, refuse)
     monkeypatch.setattr(sounddevice, "query_devices", refuse)
     for library in ("user32", "kernel32", "advapi32", "powrprof", "dwmapi"):
         monkeypatch.setattr(win32, library, Untouchable())
+    monkeypatch.setattr(win32, "mark_as_jarvis", lambda _: None)
     monkeypatch.setattr(uia, "_automation", refuse)
     monkeypatch.setattr(os, "startfile", refuse)
     monkeypatch.setattr(pyperclip, "copy", refuse)
     monkeypatch.setattr(pyperclip, "paste", refuse)
     monkeypatch.setattr(mss, "MSS", refuse)
     monkeypatch.setattr(WindowsBackend, "_speakers", refuse)
+
+
+@pytest.fixture(autouse=True)
+def vault(monkeypatch: pytest.MonkeyPatch) -> FakeVault:
+    vault = FakeVault()
+    monkeypatch.setattr(credentials, "_vault", lambda: vault)
+    return vault
+
+
+@pytest.fixture(scope="session")
+def qt() -> QApplication:
+    app = QApplication.instance() or QApplication([])
+    assert isinstance(app, QApplication)
+    return app
 
 
 @pytest.fixture

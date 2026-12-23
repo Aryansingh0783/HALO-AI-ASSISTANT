@@ -215,6 +215,16 @@ def test_torn_line_and_concurrent_writes_keep_rows_intact(tmp_path: Path) -> Non
     assert [json.loads(line)["event"] for line in lines[1:]] == ["ok"] * 40
 
 
+def test_listeners_get_only_what_was_written_and_redacted(tmp_path: Path) -> None:
+    seen: list[AuditRecord] = []
+    record = AuditRecord(call_id="1", event="ok", tool="t", transcript="my key is hunter2hunter2")
+    AuditLogger(tmp_path / "log.jsonl", ["hunter2hunter2"], seen.append).write(record)
+    (tmp_path / "file").write_text("")
+    with pytest.raises(AuditError):
+        AuditLogger(tmp_path / "file" / "log.jsonl", on_write=seen.append).write(record)
+    assert len(seen) == 1 and "hunter2" not in seen[0].model_dump_json()
+
+
 def test_unwritable_log_raises(tmp_path: Path) -> None:
     (tmp_path / "file").write_text("not a folder")
     with pytest.raises(AuditError):

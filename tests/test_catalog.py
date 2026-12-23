@@ -145,6 +145,27 @@ def test_approval_shows_the_exact_window(
     assert shown["window"] == {"id": NOTEPAD.id, "app": "notepad.exe", "title": NOTEPAD.title}
 
 
+def test_what_cannot_be_undone_is_marked(backend: FakeBackend) -> None:
+    marked = {
+        spec.name for spec in build_specs(backend, Settings(), lambda: False) if spec.irreversible
+    }
+    assert marked == {
+        "close_app",
+        "create_file",
+        "open_url",
+        "read_clipboard",
+        "type_text",
+        "write_clipboard",
+    }
+
+
+def test_the_approval_request_carries_the_warning(
+    registry: ActionRegistry, approver: FakeApprover
+) -> None:
+    registry.execute("close_app", {"window": "notepad"}, transcript="t")
+    assert "unsaved work" in approver.requests[0].irreversible
+
+
 def test_jarvis_cannot_touch_its_own_data_through_a_wider_folder(
     backend: FakeBackend, audit_path: Path, tmp_path: Path
 ) -> None:

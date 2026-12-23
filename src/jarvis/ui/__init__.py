@@ -1,1 +1,1 @@
-"""Overlay, approval card, tray and settings."""
+"""Overlay, approval card, tray icon and settings window."""

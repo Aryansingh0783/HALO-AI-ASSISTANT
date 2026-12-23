@@ -6,12 +6,10 @@ import time
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from enum import StrEnum
 from pathlib import Path
 from queue import Empty, SimpleQueue
 from statistics import median
 from threading import Event, Lock, Timer
-from typing import Protocol
 
 from pydantic import BaseModel
 
@@ -28,6 +26,7 @@ from jarvis.audio.interfaces import (
 )
 from jarvis.audio.vad import PRE_ROLL_S, UtteranceSegmenter
 from jarvis.brain.provider import LLMError, RequestCancelled
+from jarvis.controller import Asker, JarvisState
 from jarvis.safety.approval import ApprovalProvider, ApprovalRequest
 
 STOP_PHRASES = frozenset({"stop", "cancel", "never mind", "nevermind", "quiet"})
@@ -38,20 +37,15 @@ _ACK_TEXT = "One moment."
 _APPROVAL_TEXT = "Please check the screen to approve this."
 
 
-class VoiceState(StrEnum):
-    IDLE = "idle"
-    LISTENING = "listening"
-    TRANSCRIBING = "transcribing"
-    THINKING = "thinking"
-    AWAITING_APPROVAL = "awaiting approval"
-    SPEAKING = "speaking"
-
-
 @dataclass(eq=False, slots=True)
 class Turn:
-    """One hold of the talk key. Pressing it again, or Escape, cancels everything it started."""
+    """One hold of the talk key, or one typed request.
+
+    The next one, or Escape, cancels everything it started.
+    """
 
     pressed: float
+    text: str | None = None
     released: float | None = None
     cancelled: Event = field(default_factory=Event)
     ack_wanted: bool = True
@@ -74,10 +68,6 @@ class TurnTimings(BaseModel):
     playback_start: float | None = None
     first_audio: float | None = None
     answer_audio: float | None = None
-
-
-class Asker(Protocol):
-    def ask(self, text: str) -> str: ...
 
 
 def is_stop_phrase(text: str) -> bool:
@@ -110,7 +100,7 @@ class VoiceLoop:
         tts: TTS,
         *,
         show: Callable[[str], None],
-        on_state: Callable[[VoiceState], None] = lambda _: None,
+        on_state: Callable[[JarvisState], None] = lambda _: None,
         latency_path: Path | None = None,
         ack_delay: float = _ACK_DELAY_S,
     ) -> None:
@@ -126,21 +116,37 @@ class VoiceLoop:
         self._presses: SimpleQueue[Turn] = SimpleQueue()
         self._latest: Turn | None = None
         self._turn: Turn | None = None
+        self._latest_lock = Lock()
+        self._closing = Event()
         self._ack_lock = Lock()
         self._ack = list(tts.synthesize(_ACK_TEXT))
         self._approval = list(tts.synthesize(_APPROVAL_TEXT))
         self.timings: list[TurnTimings] = []
 
     def press(self, at: float) -> None:
-        self.cancel()
-        self._latest = Turn(at)
-        self._presses.put(self._latest)
+        self._start(Turn(at))
+
+    def submit(self, text: str) -> None:
+        """Answer a typed request, as if it had been spoken."""
+        self._start(Turn(time.perf_counter(), text))
+
+    def _start(self, turn: Turn) -> None:
+        # Locked, so that only the newest turn can ever be running without being cancelled.
+        with self._latest_lock:
+            self._cancel_latest()
+            self._latest = turn
+            if not self._closing.is_set():
+                self._presses.put(turn)
 
     def release(self, at: float) -> None:
         if self._latest is not None:
             self._latest.released = at
 
     def cancel(self) -> None:
+        with self._latest_lock:
+            self._cancel_latest()
+
+    def _cancel_latest(self) -> None:
         if self._latest is not None:
             self._latest.cancelled.set()
 
@@ -148,10 +154,18 @@ class VoiceLoop:
         """Whether the request being answered was stopped."""
         return self._turn is not None and self._turn.cancelled.is_set()
 
+    def close(self) -> None:
+        """Cancel everything and make `run` return."""
+        self._closing.set()
+        self.cancel()
+
     def run(self, router: Asker) -> None:
-        """Answer until Ctrl+C. Raises AudioDeviceError or AuditError if it cannot go on."""
-        self._on_state(VoiceState.IDLE)
-        while True:
+        """Answer until Ctrl+C or `close`.
+
+        Raises AudioDeviceError or AuditError if it cannot go on.
+        """
+        self._on_state(JarvisState.IDLE)
+        while not self._closing.is_set():
             try:
                 # Windows delivers Ctrl+C only between waits.
                 turn = self._presses.get(timeout=0.1)
@@ -162,16 +176,20 @@ class VoiceLoop:
     def run_turn(self, turn: Turn, router: Asker) -> None:
         self._turn = turn
         try:
-            if not turn.cancelled.is_set():
+            if turn.cancelled.is_set():
+                return
+            if turn.text is None:
                 self._run_turn(turn, router)
+            else:
+                self._run_typed(turn, turn.text, router)
         except SpeechError as exc:
             self._show(str(exc))
         finally:
             turn.ack_wanted = False
-            self._on_state(VoiceState.IDLE)
+            self._on_state(JarvisState.IDLE)
 
     def _run_turn(self, turn: Turn, router: Asker) -> None:
-        self._on_state(VoiceState.LISTENING)
+        self._on_state(JarvisState.LISTENING)
         utterance = self._segmenter.segment(self._listen(turn), lambda: turn.released)
         heard = time.perf_counter()
         if turn.cancelled.is_set():
@@ -180,7 +198,7 @@ class VoiceLoop:
             self._show("I did not hear any speech.")
             return
 
-        self._on_state(VoiceState.TRANSCRIBING)
+        self._on_state(JarvisState.TRANSCRIBING)
         text = self._stt.transcribe(utterance.samples)
         transcribed = time.perf_counter()
         if turn.cancelled.is_set():
@@ -204,6 +222,14 @@ class VoiceLoop:
         finally:
             self._record(timings)
 
+    def _run_typed(self, turn: Turn, text: str, router: Asker) -> None:
+        self._show(f"You: {text}")
+        if not is_stop_phrase(text):
+            now = time.perf_counter()
+            # Not recorded, because the measured delays are those of speech.
+            timings = TurnTimings(release_lag=0, endpoint=0, stt=0)
+            self._answer(turn, router, text, timings, now, now)
+
     def _listen(self, turn: Turn) -> Iterator[Frame]:
         for frame in self._source.stream(turn.pressed - PRE_ROLL_S):
             if turn.cancelled.is_set():
@@ -220,7 +246,7 @@ class VoiceLoop:
         transcribed: float,
         endpoint: float,
     ) -> None:
-        self._on_state(VoiceState.THINKING)
+        self._on_state(JarvisState.THINKING)
         timer = Timer(self._ack_delay, self._play_ack, [turn])
         timer.daemon = True
         timer.start()
@@ -241,7 +267,7 @@ class VoiceLoop:
             return
 
         self._show(f"Jarvis: {answer}")
-        self._on_state(VoiceState.SPEAKING)
+        self._on_state(JarvisState.SPEAKING)
         first: Clip | None = None
         try:
             for samples in self._tts.synthesize(answer):
@@ -277,7 +303,7 @@ class VoiceLoop:
                     self._write(turn, samples)
 
     def announce_approval(self) -> None:
-        self._on_state(VoiceState.AWAITING_APPROVAL)
+        self._on_state(JarvisState.AWAITING_APPROVAL)
         turn = self._turn
         if turn is not None:
             with self._ack_lock:
@@ -288,7 +314,7 @@ class VoiceLoop:
     def resume_thinking(self, waited: float) -> None:
         if self._turn is not None:
             self._turn.approval_wait += waited
-        self._on_state(VoiceState.THINKING)
+        self._on_state(JarvisState.THINKING)
 
     def _record(self, timings: TurnTimings) -> None:
         self.timings.append(timings)

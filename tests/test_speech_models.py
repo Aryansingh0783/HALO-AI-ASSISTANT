@@ -1,5 +1,6 @@
 import hashlib
 import io
+import sys
 import urllib.request
 from collections.abc import Iterator
 from http.client import IncompleteRead
@@ -11,7 +12,7 @@ import numpy as np
 import pytest
 
 from jarvis import cli
-from jarvis.audio import models
+from jarvis.audio import models, stt, tts, vad
 from jarvis.audio.interfaces import SpeechError
 from jarvis.audio.models import MODEL_FILES, ModelFile, download, missing_files
 from jarvis.audio.stt import WHISPER_DIR, ParakeetSTT, WhisperSTT
@@ -113,6 +114,20 @@ def test_a_truncated_model_counts_as_missing(
 @pytest.mark.parametrize("load", [ParakeetSTT, SileroVAD, PiperTTS])
 def test_missing_models_say_how_to_get_them(load: Any, tmp_path: Path) -> None:
     with pytest.raises(SpeechError, match="jarvis setup-voice"):
+        load(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("load", "library"),
+    [(ParakeetSTT, "onnx_asr"), (SileroVAD, "onnxruntime"), (PiperTTS, "piper_tts")],
+)
+def test_a_library_that_cannot_load_is_a_speech_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, load: Any, library: str
+) -> None:
+    for module in (stt, vad, tts):
+        monkeypatch.setattr(module, "require", lambda *_: None)
+    monkeypatch.setitem(sys.modules, library, None)
+    with pytest.raises(SpeechError, match="Could not load"):
         load(tmp_path)
 
 

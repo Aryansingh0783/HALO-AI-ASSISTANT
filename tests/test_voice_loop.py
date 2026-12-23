@@ -15,7 +15,6 @@ from jarvis.audio.loop import (
     Turn,
     TurnTimings,
     VoiceLoop,
-    VoiceState,
     is_stop_phrase,
     summarize,
 )
@@ -24,6 +23,7 @@ from jarvis.audio.vad import UtteranceSegmenter
 from jarvis.brain.mock import DemoLLM, MockLLM, make_reply
 from jarvis.brain.provider import LLMError, RequestCancelled
 from jarvis.brain.router import LLMRouter
+from jarvis.controller import JarvisState
 from jarvis.safety.approval import ApprovalRequest, CliApprovalProvider
 from jarvis.safety.audit import AuditError, AuditLogger
 from jarvis.safety.policy import Decision, SafetyPolicy
@@ -60,7 +60,7 @@ class Rig:
         self.tts = FakeTTS()
         self.stt = MockSTT(replies or ["What time is it?"])
         self.shown: list[str] = []
-        self.states: list[VoiceState] = []
+        self.states: list[JarvisState] = []
         self.loop = VoiceLoop(
             self.source,
             self.output,
@@ -234,7 +234,7 @@ def test_approval_is_announced_and_decided_by_the_inner_provider(
     rig.hold(rig.router(DemoLLM(), backend, FakeApprover(approved), audit_path))
     assert rig.said()[0] == "Please check the screen to approve this."
     assert backend.launched == (["n.exe"] if approved else [])
-    assert VoiceState.AWAITING_APPROVAL in rig.states
+    assert JarvisState.AWAITING_APPROVAL in rig.states
 
 
 def test_waiting_for_approval_does_not_count_as_a_slow_answer(
@@ -378,6 +378,44 @@ def test_run_answers_presses_from_another_thread() -> None:
     with pytest.raises(KeyboardInterrupt):
         rig.loop.run(router)
     assert router.asked == ["What time is it?"]
+
+
+def test_a_typed_request_is_answered_like_a_spoken_one(tmp_path: Path) -> None:
+    latency = tmp_path / "latency.jsonl"
+    rig = Rig(latency_path=latency)
+    router = StubAsker("Hello.")
+    rig.loop.submit("hi")
+    rig.loop.run_turn(rig.loop._presses.get_nowait(), router)
+    assert router.asked == ["hi"] and rig.said() == ["Hello."]
+    assert rig.shown == ["You: hi", "Jarvis: Hello."] and rig.stt.heard == []
+    assert rig.states == ["thinking", "speaking", "idle"]
+    assert not latency.exists() and rig.loop.timings == []
+
+
+def test_a_typed_request_replaces_the_one_before_it() -> None:
+    rig = Rig()
+    rig.loop.submit("first")
+    rig.loop.submit("second")
+    first, second = rig.loop._presses.get_nowait(), rig.loop._presses.get_nowait()
+    assert first.cancelled.is_set() and not second.cancelled.is_set()
+
+
+def test_a_typed_stop_never_reaches_the_model() -> None:
+    rig = Rig()
+    router = StubAsker()
+    rig.loop.submit("stop")
+    rig.loop.run_turn(rig.loop._presses.get_nowait(), router)
+    assert router.asked == []
+
+
+def test_close_cancels_the_answer_and_ends_the_loop() -> None:
+    rig = Rig()
+    router = StubAsker("Too late.")
+    router.on_ask = rig.loop.close
+    rig.loop.submit("hi")
+    rig.loop.run(router)
+    rig.loop.submit("after closing")
+    assert rig.said() == [] and rig.loop._presses.empty()
 
 
 def test_clip_starts_unplayed() -> None:
