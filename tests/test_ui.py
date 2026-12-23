@@ -13,8 +13,10 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QTableWidgetItem
 
 from jarvis import config, credentials, preferences
+from jarvis.actions.apps import AppList
 from jarvis.actions.catalog import build_specs
 from jarvis.actions.registry import ActionRegistry
+from jarvis.actions.windows import InstalledApp, WindowsBackend
 from jarvis.audio.devices import AudioDevice, AudioDeviceError
 from jarvis.audio.interfaces import SpeechError
 from jarvis.audio.loop import VoiceLoop
@@ -37,6 +39,8 @@ from jarvis.ui.overlay import Overlay
 from jarvis.ui.settings_dialog import SettingsDialog
 from tests.conftest import FakeBackend, FakeVault, Rows
 from tests.voice_fakes import FakeOutput, FakeTTS
+
+pytestmark = pytest.mark.usefixtures("opening_asks")
 
 
 def pump() -> None:
@@ -84,7 +88,7 @@ class Rig:
         return Assistant(
             LLMRouter(DemoLLM(), registry, cancelled),
             registry,
-            settings.allowed_apps,
+            AppList(self.backend, settings.allowed_apps),
             on_close=lambda: self.router_closes.append(True),
             cancelled=cancelled,
         )
@@ -629,3 +633,24 @@ def test_the_settings_open_and_save_whichever_ai_is_chosen(
     assert dialog.message.text() == ""
     assert (Settings().llm_provider, Settings().voice) == (provider, "off")
     dialog.deleteLater()
+
+
+def test_a_voice_from_voicestudio_can_be_chosen(
+    qt: QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings_dialog, "list_devices", lambda: [MIC])
+    monkeypatch.setattr(settings_dialog, "list_voices", lambda _: {"abc": "Mine"})
+    installed = [InstalledApp(name="Paint", id="paint")]
+    monkeypatch.setattr(WindowsBackend, "installed_apps", lambda _: installed)
+    for _ in range(2):
+        # The second time it is already the saved one.
+        dialog = SettingsDialog()
+        deadline = time.monotonic() + 5
+        while dialog.voice.findText("VoiceStudio: Mine") < 0 and time.monotonic() < deadline:
+            pump()
+        assert dialog.found.item(0).text() == "Paint"
+        assert "without asking" in dialog.found_label.text()
+        dialog.voice.setCurrentIndex(dialog.voice.findText("VoiceStudio: Mine"))
+        dialog._save()
+        settings = Settings()
+        assert (settings.voice, settings.voicestudio_voice) == ("voicestudio", "abc")

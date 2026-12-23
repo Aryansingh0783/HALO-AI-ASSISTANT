@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from jarvis.actions import desktop
+from jarvis.actions.apps import AppList
 from jarvis.actions.desktop import (
     close_app_spec,
     focus_window_spec,
@@ -47,7 +48,7 @@ class Runner:
         return registry.execute(spec.name, args, transcript="said")
 
     def type(self, text: str = "hello", window: object = "notepad") -> ActionResult:
-        spec = type_text_spec(self.backend, APPS, lambda: self.cancelled())
+        spec = type_text_spec(self.backend, AppList(self.backend, APPS), lambda: self.cancelled())
         return self.run(spec, {"window": window, "text": text})
 
 
@@ -85,7 +86,7 @@ def test_a_window_is_found_by_id_app_or_title(
     # The browser title must not make "notepad" ambiguous.
     tutorial = BROWSER.model_copy(update={"id": 23, "title": "Notepad tips", "app": "edge.exe"})
     backend.open_windows += [CODE, tutorial]
-    assert runner.run(focus_window_spec(backend, APPS), {"window": query}).ok
+    assert runner.run(focus_window_spec(backend, AppList(backend, APPS)), {"window": query}).ok
     assert backend.effects == [("focus", found.id)]
 
 
@@ -94,7 +95,9 @@ def test_hidden_characters_in_a_title_do_not_hide_the_window(
 ) -> None:
     edge = WindowInfo(id=77, app="msedge.exe", title="News - Microsoft\u200b Edge")
     backend.open_windows.append(edge)
-    assert runner.run(focus_window_spec(backend, APPS), {"window": "microsoft edge"}).ok
+    assert runner.run(
+        focus_window_spec(backend, AppList(backend, APPS)), {"window": "microsoft edge"}
+    ).ok
     assert backend.effects == [("focus", 77)]
 
 
@@ -122,7 +125,10 @@ def test_an_unclear_or_private_window_is_refused(
         KEEPASS,
         NOTEPAD.model_copy(update={"id": 12, "title": "b"}),
     ]
-    for spec in (focus_window_spec(backend, APPS), minimize_window_spec(backend, APPS)):
+    for spec in (
+        focus_window_spec(backend, AppList(backend, APPS)),
+        minimize_window_spec(backend, AppList(backend, APPS)),
+    ):
         result = runner.run(spec, {"window": query})
         assert not result.ok and reason in result.message
     assert backend.effects == []
@@ -139,25 +145,27 @@ def test_private_titles_are_recognised(runner: Runner, backend: FakeBackend, tit
 
 def test_focus_failure_is_reported(runner: Runner, backend: FakeBackend) -> None:
     backend.refuses_focus = True
-    assert not runner.run(focus_window_spec(backend, APPS), {"window": "notepad"}).ok
+    assert not runner.run(
+        focus_window_spec(backend, AppList(backend, APPS)), {"window": "notepad"}
+    ).ok
 
 
 def test_close_asks_the_window_and_checks_that_it_went(
     runner: Runner, backend: FakeBackend
 ) -> None:
-    result = runner.run(close_app_spec(backend, APPS), {"window": "notepad"})
+    result = runner.run(close_app_spec(backend, AppList(backend, APPS)), {"window": "notepad"})
     assert result.ok and backend.effects == [("close", NOTEPAD.id)]
 
 
 def test_close_says_when_the_window_stays(runner: Runner, backend: FakeBackend) -> None:
     backend.refuses_to_close = True
-    result = runner.run(close_app_spec(backend, APPS), {"window": "notepad"})
+    result = runner.run(close_app_spec(backend, AppList(backend, APPS)), {"window": "notepad"})
     assert not result.ok and "still open" in result.message
     assert backend.effects == [("close", NOTEPAD.id)]
 
 
 def test_close_is_limited_to_allowed_apps(runner: Runner, backend: FakeBackend) -> None:
-    assert not runner.run(close_app_spec(backend, APPS), {"window": "chrome"}).ok
+    assert not runner.run(close_app_spec(backend, AppList(backend, APPS)), {"window": "chrome"}).ok
     assert backend.effects == [] and not runner.approver.requests
 
 
@@ -175,7 +183,10 @@ def test_a_window_that_changes_during_approval_is_left_alone(
         return True
 
     monkeypatch.setattr(runner.approver, "request", swap)
-    for spec in (make(backend, APPS), type_text_spec(backend, APPS, lambda: False)):
+    for spec in (
+        make(backend, AppList(backend, APPS)),
+        type_text_spec(backend, AppList(backend, APPS), lambda: False),
+    ):
         backend.open_windows = [NOTEPAD]
         args = {"window": "notepad"} | ({"text": "hi"} if spec.name == "type_text" else {})
         policy = SafetyPolicy({spec.name: Decision.ASK})

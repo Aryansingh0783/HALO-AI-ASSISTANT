@@ -22,10 +22,11 @@ from PySide6.QtCore import QCoreApplication, Qt
 from PySide6.QtWidgets import QApplication
 
 from jarvis import config, credentials
-from jarvis.actions import uia, win32
+from jarvis.actions import start_menu, uia, win32
 from jarvis.actions.uia import Control, FocusedField, Reading
 from jarvis.actions.windows import (
     BatteryStatus,
+    InstalledApp,
     MediaKey,
     Shortcut,
     SystemStatus,
@@ -36,6 +37,7 @@ from jarvis.actions.windows import (
 from jarvis.audio import devices
 from jarvis.config import Settings
 from jarvis.safety.approval import ApprovalRequest
+from jarvis.ui import settings_dialog
 
 Rows = Callable[[], list[dict[str, Any]]]
 
@@ -70,6 +72,8 @@ class FakeBackend:
         self.clipboard = "copied text"
         self.clipboard_private = False
         self.launched: list[str] = []
+        self.installed: list[InstalledApp] = []
+        self.scans = 0
         self.launch_error: OSError | None = None
         self.battery: BatteryStatus | None = None
         # Stands for the window behind Jarvis when that differs from `foreground`.
@@ -103,6 +107,15 @@ class FakeBackend:
             raise self.launch_error
         self.launched.append(executable)
         self.effects.append(("launch", executable))
+
+    def installed_apps(self) -> list[InstalledApp]:
+        self.scans += 1
+        return self.installed
+
+    def open_installed(self, app_id: str) -> None:
+        if self.launch_error:
+            raise self.launch_error
+        self.effects.append(("open installed", app_id))
 
     def open_with_default_app(self, target: str) -> None:
         self.effects.append(("open", target))
@@ -305,6 +318,12 @@ def isolated_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(config, "SAVED_PATH", tmp_path / "settings.json")
 
 
+@pytest.fixture
+def opening_asks(isolated_settings: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Opening an app asks here, which makes it a simple example of an action that needs a yes."""
+    monkeypatch.setenv("JARVIS_TOOL_OVERRIDES", '{"open_app": "ask"}')
+
+
 @pytest.fixture(autouse=True)
 def no_real_pc(monkeypatch: pytest.MonkeyPatch) -> None:
     """Fail any test that would reach the keyboard, windows, sound, screen, network or an app."""
@@ -333,6 +352,9 @@ def no_real_pc(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(pyperclip, "paste", refuse)
     monkeypatch.setattr(mss, "MSS", refuse)
     monkeypatch.setattr(WindowsBackend, "_speakers", refuse)
+    monkeypatch.setattr(WindowsBackend, "installed_apps", lambda _: [])
+    monkeypatch.setattr(start_menu, "read_start_menu", refuse)
+    monkeypatch.setattr(settings_dialog, "list_voices", lambda _: {})
 
 
 @pytest.fixture(autouse=True)

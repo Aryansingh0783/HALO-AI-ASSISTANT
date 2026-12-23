@@ -4,7 +4,7 @@ from typing import Any
 import pytest
 from anthropic.types import Message, StopReason, ThinkingBlock
 
-from jarvis.actions.apps import open_app_spec
+from jarvis.actions.apps import AppList, open_app_spec
 from jarvis.actions.registry import ActionRegistry, ActionResult, ToolParams, ToolSpec
 from jarvis.actions.system import get_time_spec
 from jarvis.brain.mock import MockLLM, make_reply
@@ -28,7 +28,10 @@ class Rig:
     def router(self, *replies: Message | BaseException) -> LLMRouter:
         self.llm = MockLLM(replies)
         registry = ActionRegistry(
-            [get_time_spec(self.backend), open_app_spec(self.backend, {"notepad": r"C:\n.exe"})],
+            [
+                get_time_spec(self.backend),
+                open_app_spec(self.backend, AppList(self.backend, {"notepad": r"C:\n.exe"})),
+            ],
             SafetyPolicy({"open_app": Decision.ASK}),
             self.approver,
             AuditLogger(self.audit_path),
@@ -166,7 +169,7 @@ def test_calls_run_only_when_the_model_stopped_for_tools(rig: Rig, stop: StopRea
 def test_completed_actions_survive_a_failed_ending(rig: Rig, stop: StopReason) -> None:
     router = rig.router(make_reply("", NOTEPAD), make_reply("partial", stop=stop))
     notice = router.ask("open notepad")
-    assert _results(router)[0]["content"] == "Asked Windows to start notepad."
+    assert _results(router)[0]["content"] == "Opening notepad."
     assert router.history[-1] == {"role": "assistant", "content": notice}
     _assert_valid(router)
 

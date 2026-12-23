@@ -85,6 +85,7 @@ def _build_router(
     are kept out of the audit log.
     """
     # Imported here so that the other commands do not wait for the SDK to load.
+    from jarvis.actions.apps import AppList
     from jarvis.actions.catalog import OPTIONAL_TOOLS, build_specs
     from jarvis.actions.registry import ActionRegistry
     from jarvis.actions.windows import WindowsBackend
@@ -109,8 +110,10 @@ def _build_router(
     environment_key = settings.anthropic_api_key
     known_key = environment_key.get_secret_value() if environment_key else ""
     secrets = [key or "", known_key, *extra_secrets]
+    backend = WindowsBackend()
+    apps = AppList(backend, settings.allowed_apps)
     specs = [
-        *build_specs(WindowsBackend(), settings, cancelled, store=store, on_target=on_target),
+        *build_specs(backend, settings, cancelled, apps=apps, store=store, on_target=on_target),
         *extra,
     ]
     missing = OPTIONAL_TOOLS - {spec.name for spec in specs}
@@ -131,7 +134,7 @@ def _build_router(
     return Assistant(
         router,
         registry,
-        settings.allowed_apps,
+        apps,
         on_close=local.close if local else lambda: None,
         cancelled=cancelled,
     )

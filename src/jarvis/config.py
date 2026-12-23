@@ -32,7 +32,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # Written by the settings window. The file tools cannot reach it.
 SAVED_PATH = PROJECT_ROOT / "data" / "settings.json"
 # An address can carry data out, so text that tricks the model must not be able to open one.
-_SHIPPED_OVERRIDES = {"open_app": Decision.ASK, "open_url": Decision.ASK}
+_SHIPPED_OVERRIDES = {"open_url": Decision.ASK}
 _MODEL_NAME = re.compile(r"[\w@][\w.:/+@-]{0,179}", re.ASCII)
 LOCAL_PROVIDERS = frozenset({"ollama", "local_server"})
 DEVICE_ONLY = (
@@ -123,6 +123,8 @@ class Settings(BaseSettings):
     # Blocks every action that changes something.
     read_only: bool = False
     data_dir: Path = PROJECT_ROOT / "data"
+    # Programs that are not in the Start menu, or that need another name. Installed apps are found
+    # without it.
     allowed_apps: dict[str, Annotated[str, AfterValidator(_check_executable)]] = Field(
         default_factory=lambda: {"notepad": str(system_directory() / "notepad.exe")}
     )
@@ -136,7 +138,11 @@ class Settings(BaseSettings):
     stt_engine: Literal["parakeet", "whisper"] = "parakeet"
     # Off means that the app window never opens the microphone.
     microphone: bool = True
-    voice: Literal["john", "off"] = "john"
+    # "voicestudio" uses the VoiceStudio app on this PC, and "john" while that is not running.
+    voice: Literal["voicestudio", "john", "off"] = "john"
+    voicestudio_url: Annotated[str, AfterValidator(loopback_base)] = "http://127.0.0.1:3900/v1"
+    # The id or name of a voice in VoiceStudio. Empty means a calm British man.
+    voicestudio_voice: str = Field(default="", max_length=100)
     start_muted: bool = False
     onboarded: bool = False
     display_name: str = Field(default="", max_length=32)
@@ -205,7 +211,7 @@ class Settings(BaseSettings):
             raise ValueError("must be the name of a model")
         return value
 
-    @field_validator("display_name", "timezone")
+    @field_validator("display_name", "timezone", "voicestudio_voice")
     @classmethod
     def _check_plain(cls, value: str) -> str:
         if not is_plain_line(value):

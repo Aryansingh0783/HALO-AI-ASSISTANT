@@ -33,9 +33,12 @@ from PySide6.QtWidgets import (
 
 from jarvis import credentials, preferences
 from jarvis.actions import win32
+from jarvis.actions.apps import AppList
+from jarvis.actions.windows import WindowsBackend
 from jarvis.audio.devices import AudioDevice, AudioDeviceError, devices_in_use, list_devices
 from jarvis.audio.interfaces import SpeechError
 from jarvis.audio.mic_test import run_mic_test
+from jarvis.audio.voicestudio import list_voices
 from jarvis.config import Settings
 from jarvis.ui.theme import visible
 
@@ -48,7 +51,12 @@ _OTHER_PROVIDERS = {
     "openai": "OpenAI, over the internet",
     "compatible": "Compatible service, over the internet",
 }
-_VOICES = {"John (US English)": "john", "Off, show text only": "off"}
+# The value is the voice, and after a slash the id of one that the user made in VoiceStudio.
+_VOICES = {
+    "VoiceStudio: British man": "voicestudio/",
+    "John (US English), basic": "john",
+    "Off, show text only": "off",
+}
 _DESTINATIONS = {
     "ollama": "the AI model on this PC, and do not leave it",
     "anthropic": "Anthropic over the internet",
@@ -78,6 +86,8 @@ class SettingsDialog(QDialog):
     _level = Signal(int)
     _test_ready = Signal()
     _test_done = Signal(str)
+    _voices_found = Signal(object)
+    _apps_found = Signal(object)
 
     def __init__(self, *, key_is_fixed: bool = False) -> None:
         super().__init__(None, Qt.WindowType.Dialog | Qt.WindowType.WindowStaysOnTopHint)
@@ -119,6 +129,9 @@ class SettingsDialog(QDialog):
         self._level.connect(self.level.setValue, queued)
         self._test_ready.connect(self._on_test_ready, queued)
         self._test_done.connect(self._on_test_done, queued)
+        self._voices_found.connect(self._add_voices, queued)
+        self._apps_found.connect(self._show_apps, queued)
+        Thread(target=self._look_around, name="settings", daemon=True).start()
         self.finished.connect(self._test_cancelled.set)
 
     def _lock_if_fixed(self, field: str, *widgets: QWidget) -> None:
@@ -211,10 +224,17 @@ class SettingsDialog(QDialog):
         self.voice = QComboBox()
         for label, value in _VOICES.items():
             self.voice.addItem(label, value)
-        self.voice.setCurrentIndex(self.voice.findData(self._settings.voice))
+        current: str = self._settings.voice
+        if current == "voicestudio":
+            own = self._settings.voicestudio_voice
+            current = f"voicestudio/{own}"
+            if own:
+                self.voice.insertItem(0, f"VoiceStudio: {own}", current)
+        self.voice.setCurrentIndex(self.voice.findData(current))
         self._lock_if_fixed("input_device", self.microphone)
         self._lock_if_fixed("output_device", self.speaker)
         self._lock_if_fixed("voice", self.voice)
+        self._lock_if_fixed("voicestudio_voice", self.voice)
         self.test = QPushButton("Test the microphone")
         self.test.setAutoDefault(False)
         self.test.clicked.connect(self._start_test)
@@ -259,9 +279,46 @@ class SettingsDialog(QDialog):
         remove = QPushButton("Remove")
         remove.clicked.connect(self._remove_apps)
         self._lock_if_fixed("allowed_apps", self.apps, add, remove)
-        return self._page_with_list(
-            "Jarvis can open and close only these programs.", self.apps, add, remove
+        page = self._page_with_list(
+            "Other programs, or other names for them:", self.apps, add, remove
         )
+        self.found = QListWidget()
+        self.found.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.found_label = QLabel("Looking for the apps on this PC...")
+        self.found_label.setWordWrap(True)
+        layout = page.layout()
+        if isinstance(layout, QVBoxLayout):
+            layout.insertWidget(0, self.found_label)
+            layout.insertWidget(1, self.found, 2)
+        return page
+
+    def _look_around(self) -> None:
+        """Find the apps and voices without holding up the window."""
+        apps = AppList(WindowsBackend(), {}).names()
+        voices = list_voices(self._settings.voicestudio_url)
+        # The window may be gone by now.
+        with suppress(RuntimeError):
+            self._apps_found.emit(apps)
+            self._voices_found.emit(voices)
+
+    @Slot(object)
+    def _show_apps(self, names: list[str]) -> None:
+        self.found.addItems(names)
+        self.found_label.setText(
+            f"Jarvis found {len(names)} apps on this PC. It opens them without asking, and asks "
+            "before it closes one."
+            if names
+            else "The apps on this PC could not be listed."
+        )
+
+    @Slot(object)
+    def _add_voices(self, voices: dict[str, str]) -> None:
+        for place, (identity, name) in enumerate(voices.items(), start=1):
+            value = f"voicestudio/{identity}"
+            if (index := self.voice.findData(value)) >= 0:
+                self.voice.setItemText(index, f"VoiceStudio: {name}")
+            else:
+                self.voice.insertItem(place, f"VoiceStudio: {name}", value)
 
     def _build_privacy_tab(self) -> QWidget:
         self.listen = QCheckBox("Keep the microphone ready for the talk key")
@@ -372,6 +429,7 @@ class SettingsDialog(QDialog):
             if name in apps:
                 raise ValueError(f'Two programs are called "{name}".')
             apps[name] = path
+        voice, _, own = str(self.voice.currentData()).partition("/")
         provider = self.provider.currentData()
         # A mistake in a hidden field could not be found.
         model: dict[str, Any] = {}
@@ -388,7 +446,10 @@ class SettingsDialog(QDialog):
             **model,
             "input_device": self.microphone.currentData(),
             "output_device": self.speaker.currentData(),
-            "voice": self.voice.currentData(),
+            "voice": voice,
+            "voicestudio_voice": (
+                own if voice == "voicestudio" else self._settings.voicestudio_voice
+            ),
             "microphone": self.listen.isChecked(),
             "allowed_apps": apps,
             "file_roots": [self.folders.item(row).text() for row in range(self.folders.count())],

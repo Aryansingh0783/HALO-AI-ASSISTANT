@@ -114,6 +114,7 @@ class VoiceLoop:
         levels: Callable[[], Levels] = Levels,
         latency_path: Path | None = None,
         ack_delay: float = _ACK_DELAY_S,
+        phrases_later: bool = False,
     ) -> None:
         self._source = source
         self._output = output
@@ -136,9 +137,17 @@ class VoiceLoop:
         self._latest_lock = Lock()
         self._closing = Event()
         self._ack_lock = Lock()
-        self._ack = list(tts.synthesize(_ACK_TEXT))
-        self._approval = list(tts.synthesize(_APPROVAL_TEXT))
+        # Empty means that nothing is said in their place.
+        self._ack: list[Samples] = []
+        self._approval: list[Samples] = []
+        if not phrases_later:
+            self.prepare_phrases()
         self.timings: list[TurnTimings] = []
+
+    def prepare_phrases(self) -> None:
+        """Speak the fixed phrases ahead of time, so that they play at once."""
+        self._ack = [clip for clip in self._tts.synthesize(_ACK_TEXT) if clip.size]
+        self._approval = [clip for clip in self._tts.synthesize(_APPROVAL_TEXT) if clip.size]
 
     def press(self, at: float) -> None:
         self._start(Turn(at))
@@ -356,6 +365,8 @@ class VoiceLoop:
             for samples in self._tts.synthesize(answer):
                 if turn.cancelled.is_set():
                     break
+                if not samples.size:
+                    continue
                 clip = self._write(turn, samples)
                 if first is None:
                     first = clip

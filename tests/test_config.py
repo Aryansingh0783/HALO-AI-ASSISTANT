@@ -9,7 +9,7 @@ from pydantic_settings import SettingsError
 from jarvis.config import PROJECT_ROOT, Settings, system_directory
 from jarvis.safety.policy import Decision
 
-SHIPPED = {"open_app": Decision.ASK, "open_url": Decision.ASK}
+SHIPPED = {"open_url": Decision.ASK}
 
 
 def _use_env_file(monkeypatch: pytest.MonkeyPatch, path: Path, text: str) -> None:

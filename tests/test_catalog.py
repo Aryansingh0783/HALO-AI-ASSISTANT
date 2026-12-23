@@ -22,7 +22,8 @@ MATRIX: dict[str, tuple[int, Decision]] = {
     "get_system_status": (0, ALLOW),
     "get_volume": (0, ALLOW),
     "list_windows": (0, ALLOW),
-    "open_app": (1, ASK),
+    "list_apps": (0, ALLOW),
+    "open_app": (1, ALLOW),
     "open_url": (1, ASK),
     "open_file": (1, ALLOW),
     "search_files": (1, ALLOW),
@@ -248,6 +249,7 @@ def test_restart_and_shutdown_cannot_be_allowed_without_asking(
 
 
 OUTSIDE_TEXT = {
+    "list_apps",
     "list_windows",
     "search_files",
     "read_clipboard",

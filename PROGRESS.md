@@ -16,12 +16,19 @@ The user then asked for a complete overhaul. Its stages replace phases 5 to 8; s
 
 ## Decisions
 These may make the safety invariants in `docs/BUILD_PROMPT.md` stricter, never looser. Only the user can
-loosen one, as with restart and shutdown.
+loosen one, as with restart, shutdown and opening apps.
 
 - `sounddevice` was added in Phase 0 because its acceptance criteria require listing audio devices.
 - `open_app` is Tier 1, which is allowed without approval, but the Phase 1 acceptance criteria send
   "open notepad" through approval. Resolution: policy supports a per-tool override that can only
-  make a tool stricter (allow -> ask -> block), and Phase 1 ships with `open_app` set to ask.
+  make a tool stricter (allow -> ask -> block), and Phase 1 shipped with `open_app` set to ask.
+- Replaced on 2026-12-23 by the user: opening an app never asks, not even after the model has read text
+  from outside, and every installed app is allowed. The app must be in the Start menu list or the
+  settings, and never gets arguments, so such text could at most open one of the user's own apps.
+  Read only and a stricter override still win. Closing an app asks every time, and websites still ask.
+- Uninstallers, installers, documents and web links in the Start menu are left out of the app list.
+- The VoiceStudio voice uses its local speech API, only on a loopback address. While VoiceStudio is
+  closed or loads its model, Piper speaks. The default stays Piper, because VoiceStudio is a separate app.
 - The audit log lives in the project's `data` folder, not `%LOCALAPPDATA%`, because the user wants the
   project kept on E:. Revisit when packaging in Phase 8.
 - The SDK never retries and always gets the key and API address explicitly. Anthropic credentials,
@@ -49,8 +56,8 @@ loosen one, as with restart and shutdown.
 Phase 3. Where the spec disagrees with itself, the stricter reading was taken:
 - All typing is Tier 2. Submitting and multi-line text are not offered, even with approval, because
   Enter can send a message or run a command, and both are Tier 3.
-- `open_url` is Tier 1 but ships set to ask, like `open_app`, because an address can carry data out.
-  `JARVIS_TOOL_OVERRIDES` can set either to allow.
+- `open_url` is Tier 1 but ships set to ask, because an address can carry data out.
+  `JARVIS_TOOL_OVERRIDES` can set it to allow.
 - Delete and shell have no code at all, so asking for them is logged as an unknown tool.
 - "Block private windows" covers every window tool and screenshots, not only typing.
 - Listing windows is Tier 0 and sends their titles to the model. Private ones are left out.

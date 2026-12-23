@@ -2,8 +2,10 @@ from pathlib import Path
 
 import pytest
 
+from jarvis.actions.apps import AppList
 from jarvis.actions.catalog import build_specs
 from jarvis.actions.registry import ActionRegistry
+from jarvis.actions.windows import InstalledApp
 from jarvis.brain.fast_path import Assistant
 from jarvis.brain.mock import MockLLM, make_reply
 from jarvis.brain.provider import RequestCancelled
@@ -28,7 +30,10 @@ class Rig:
         )
         self.router = LLMRouter(self.llm, registry)
         self.assistant = Assistant(
-            self.router, registry, settings.allowed_apps, cancelled=lambda: self.stopped
+            self.router,
+            registry,
+            AppList(backend, settings.allowed_apps),
+            cancelled=lambda: self.stopped,
         )
 
     def ask(self, text: str) -> str:
@@ -66,6 +71,7 @@ def test_questions_and_volume(rig: Rig, text: str, answer: str | None) -> None:
         ("Set the volume to 30 percent.", ("volume", 30)),
         ("Could you turn the volume down to 20%?", ("volume", 20)),
         ("Mute.", ("muted", True)),
+        ("Hey Quinn, mute.", ("muted", True)),
         ("Unmute the speakers", ("muted", False)),
         ("Pause the music", ("media", "play_pause")),
         ("Next song", ("media", "next")),
@@ -116,12 +122,46 @@ def test_anything_unclear_goes_to_the_model(rig: Rig, backend: FakeBackend, text
 
 
 @pytest.mark.parametrize(
-    "text", ["Open notepad", "Close notepad", "Restart the PC", "Shut down the PC", "Lock the PC"]
+    "text", ["Close notepad", "Restart the PC", "Shut down the PC", "Lock the PC"]
 )
 def test_a_fast_command_still_needs_approval(rig: Rig, backend: FakeBackend, text: str) -> None:
     rig.approver.answer = False
     assert rig.ask(text) == "Not approved."
     assert len(rig.approver.requests) == 1 and backend.effects == []
+
+
+@pytest.mark.parametrize(
+    ("text", "app"),
+    [
+        ("Open the file manager.", "Microsoft.Windows.Explorer"),
+        ("Hey Jarvis, please open Discord", "discord"),
+        ("launch cord", "discord"),
+        ("start Discord", "discord"),
+    ],
+)
+def test_an_installed_app_opens_at_once(
+    rig: Rig, backend: FakeBackend, text: str, app: str
+) -> None:
+    backend.installed = [
+        InstalledApp(name="File Explorer", id="Microsoft.Windows.Explorer"),
+        InstalledApp(name="Discord Cord", id="discord"),
+    ]
+    if "iscord" in text:
+        backend.installed[1] = InstalledApp(name="Discord", id="discord")
+    assert rig.ask(text).startswith("Opening ")
+    assert backend.effects == [("open installed", app)] and not rig.approver.requests
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["start call", "close call", "open the file", "open call", "open notepad and type hi"],
+)
+def test_a_loose_match_is_left_to_the_model(rig: Rig, backend: FakeBackend, text: str) -> None:
+    backend.installed = [
+        InstalledApp(name="Call of Duty", id="game"),
+        InstalledApp(name="File Explorer", id="files"),
+    ]
+    assert rig.ask(text) == "From the model." and backend.effects == []
 
 
 def test_the_model_sorts_out_which_window_to_close(rig: Rig, backend: FakeBackend) -> None:
@@ -173,3 +213,10 @@ def test_a_stopped_command_gives_no_answer(rig: Rig) -> None:
     rig.stopped = True
     with pytest.raises(RequestCancelled):
         rig.ask("what time is it")
+
+
+@pytest.mark.parametrize(
+    "text", ["Hey Quinn mute", "Hey no, mute", "Okay never, mute", "Tell Quinn, mute"]
+)
+def test_only_a_name_is_dropped_from_the_start(rig: Rig, text: str) -> None:
+    assert rig.ask(text) == "From the model."

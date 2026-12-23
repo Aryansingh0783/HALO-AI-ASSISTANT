@@ -49,7 +49,7 @@ def test_the_eight_demo_commands(
     shown = capsys.readouterr().out
     for reply in (
         "It is 14:05.",
-        "Asked Windows to start notepad.",
+        "Opening notepad.",
         "Typed 5 characters into Untitled - Notepad.",
         "The volume is 40%.",
         "Saved a screenshot as ",
@@ -61,7 +61,6 @@ def test_the_eight_demo_commands(
     assert backend.typed == "Hello"
     # A window title came back from typing, so the demo model must ask for the screenshot too.
     assert [r.tool for r in approver.requests] == [
-        "open_app",
         "type_text",
         "take_screenshot",
         "lock_pc",

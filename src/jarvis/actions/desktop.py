@@ -4,12 +4,13 @@ import math
 import re
 import time
 import unicodedata
-from collections.abc import Callable, Mapping, Sequence
-from pathlib import Path, PureWindowsPath
+from collections.abc import Callable, Sequence
+from pathlib import Path
 from typing import Annotated, Any
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
 
+from jarvis.actions.apps import AppList
 from jarvis.actions.registry import ActionResult, ToolParams, ToolSpec
 from jarvis.actions.system import NoParams
 from jarvis.actions.text import is_plain_line
@@ -94,17 +95,17 @@ def _spoken(text: str) -> str:
     return normalize_alias("".join(c for c in text if unicodedata.category(c) != "Cf"))
 
 
-def _search(windows: Sequence[WindowInfo], query: str, apps: Mapping[str, str]) -> list[WindowInfo]:
+def _search(windows: Sequence[WindowInfo], query: str, apps: AppList) -> list[WindowInfo]:
     text = _spoken(query)
     if by_id := [w for w in windows if str(w.id) == text]:
         return by_id
-    program = PureWindowsPath(apps[text]).name.lower() if text in apps else text
-    if by_app := [w for w in windows if w.app in (program, f"{program}.exe")]:
+    programs = apps.programs(text) or {text, f"{text}.exe"}
+    if by_app := [w for w in windows if w.app in programs]:
         return by_app
     return [w for w in windows if text and (text in w.app or text in _spoken(w.title))]
 
 
-def _find(windows: Sequence[WindowInfo], query: str, apps: Mapping[str, str]) -> WindowRef:
+def _find(windows: Sequence[WindowInfo], query: str, apps: AppList) -> WindowRef:
     matches = _search([w for w in windows if not is_off_limits(w)], query, apps)
     if len(matches) == 1:
         return WindowRef(id=matches[0].id, app=matches[0].app, title=matches[0].title)
@@ -126,7 +127,7 @@ def _window_of(backend: OSBackend, ref: WindowRef) -> WindowInfo:
     raise Refusal("that window has changed or closed")
 
 
-def _resolver(backend: OSBackend, apps: Mapping[str, str]) -> BeforeValidator:
+def _resolver(backend: OSBackend, apps: AppList) -> BeforeValidator:
     def resolve(value: object) -> WindowRef:
         if isinstance(value, dict):
             ref = WindowRef.model_validate(value)
@@ -182,7 +183,7 @@ def take_screenshot_spec(backend: OSBackend, folder: Path) -> ToolSpec[Any]:
     )
 
 
-def focus_window_spec(backend: OSBackend, apps: Mapping[str, str]) -> ToolSpec[Any]:
+def focus_window_spec(backend: OSBackend, apps: AppList) -> ToolSpec[Any]:
     class FocusWindowParams(ToolParams):
         window: Annotated[WindowRef, _resolver(backend, apps)] = Field(description=_WINDOW_HELP)
 
@@ -202,7 +203,7 @@ def focus_window_spec(backend: OSBackend, apps: Mapping[str, str]) -> ToolSpec[A
     )
 
 
-def minimize_window_spec(backend: OSBackend, apps: Mapping[str, str]) -> ToolSpec[Any]:
+def minimize_window_spec(backend: OSBackend, apps: AppList) -> ToolSpec[Any]:
     class MinimizeWindowParams(ToolParams):
         window: Annotated[WindowRef, _resolver(backend, apps)] = Field(description=_WINDOW_HELP)
 
@@ -221,20 +222,17 @@ def minimize_window_spec(backend: OSBackend, apps: Mapping[str, str]) -> ToolSpe
     )
 
 
-def close_app_spec(backend: OSBackend, apps: Mapping[str, str]) -> ToolSpec[Any]:
-    choices = ", ".join(sorted(apps)) or "none"
-    # Compared by file name, because Windows starts some apps, such as Notepad, through a stub
-    # that lives in another folder than the app itself.
-    programs = {PureWindowsPath(path).name.lower() for path in apps.values()}
-
+def close_app_spec(backend: OSBackend, apps: AppList) -> ToolSpec[Any]:
     class CloseAppParams(ToolParams):
         window: Annotated[WindowRef, _resolver(backend, apps)] = Field(description=_WINDOW_HELP)
 
         @field_validator("window")
         @classmethod
         def _require_allowed(cls, value: WindowRef) -> WindowRef:
-            if value.app not in programs:
-                raise ValueError(f"not a window of an allowed app; allowed apps: {choices}")
+            # Compared by file name, because Windows starts some apps, such as Notepad, through a
+            # stub that lives in another folder than the app itself.
+            if not apps.owns(value.app):
+                raise ValueError("it is not known which installed app this window belongs to")
             return value
 
     def run(params: CloseAppParams) -> ActionResult:
@@ -254,8 +252,7 @@ def close_app_spec(backend: OSBackend, apps: Mapping[str, str]) -> ToolSpec[Any]
     return ToolSpec(
         name="close_app",
         description=(
-            "Close one window of an allowed app, as its X button does. It is never forced. "
-            f"Allowed apps: {choices}."
+            "Close one window of an installed app, as its X button does. It is never forced."
         ),
         params=CloseAppParams,
         tier=RiskTier.SENSITIVE,
@@ -300,7 +297,7 @@ class _MouseWatch:
 
 
 def type_text_spec(
-    backend: OSBackend, apps: Mapping[str, str], cancelled: Callable[[], bool]
+    backend: OSBackend, apps: AppList, cancelled: Callable[[], bool]
 ) -> ToolSpec[Any]:
     class TypeTextParams(ToolParams):
         window: Annotated[WindowRef, _resolver(backend, apps)] = Field(description=_WINDOW_HELP)

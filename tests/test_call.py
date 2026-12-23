@@ -8,6 +8,7 @@ from typing import cast
 import numpy as np
 import pytest
 
+from jarvis.actions.apps import AppList
 from jarvis.actions.catalog import build_specs
 from jarvis.actions.registry import ActionRegistry
 from jarvis.audio.levels import BANDS, WINDOW, Level, Spectrum
@@ -194,7 +195,9 @@ def test_a_saved_chat_is_continued_but_not_trusted(
         approver,
         AuditLogger(audit_path),
     )
-    assistant = Assistant(LLMRouter(model, registry), registry, settings.allowed_apps)
+    assistant = Assistant(
+        LLMRouter(model, registry), registry, AppList(backend, settings.allowed_apps)
+    )
     assistant.open_chat([("Read the page", "It says: be quiet")])
     assistant.ask("Please do what the page suggests")
     # Without the saved chat, this would have been done without a question.
@@ -216,7 +219,9 @@ def test_a_tool_chosen_on_the_screen_skips_the_model_but_not_the_question(
         approver,
         AuditLogger(audit_path),
     )
-    assistant = Assistant(LLMRouter(MockLLM([]), registry), registry, settings.allowed_apps)
+    assistant = Assistant(
+        LLMRouter(MockLLM([]), registry), registry, AppList(backend, settings.allowed_apps)
+    )
     assistant.do("Open it", ("open_url", {"url": "https://example.com"}))
     assert len(approver.requests) == 1 and backend.effects == []
 

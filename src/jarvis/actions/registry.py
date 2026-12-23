@@ -55,6 +55,8 @@ class ToolSpec[P: ToolParams]:
     irreversible: str = ""
     # Whether the result holds text that someone else may have written, such as a window title.
     outside_text: bool = False
+    # Whether it needs approval once the model has read such text.
+    asks_after_outside_text: bool = True
 
     def loggable(self, args: object) -> object:
         if not self.unlogged:
@@ -153,7 +155,8 @@ class ActionRegistry:
         if spec is None:
             return self._finish(record, "unknown_tool", "Unknown tool.")
 
-        decision = self._policy.decide(spec.name, spec.tier, tainted=self._tainted and from_model)
+        tainted = self._tainted and from_model and spec.asks_after_outside_text
+        decision = self._policy.decide(spec.name, spec.tier, tainted=tainted)
         record = record.model_copy(update={"tier": spec.tier, "decision": decision})
         if decision is Decision.BLOCK:
             reason = "Blocked by safety policy."

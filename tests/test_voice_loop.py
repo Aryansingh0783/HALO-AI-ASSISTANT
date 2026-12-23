@@ -7,7 +7,7 @@ from typing import Any, cast
 
 import pytest
 
-from jarvis.actions.apps import open_app_spec
+from jarvis.actions.apps import AppList, open_app_spec
 from jarvis.actions.registry import ActionRegistry
 from jarvis.actions.system import get_time_spec
 from jarvis.audio.interfaces import Clip, SpeechError
@@ -95,7 +95,10 @@ class Rig:
         audit_path: Path,
     ) -> LLMRouter:
         registry = ActionRegistry(
-            [get_time_spec(backend), open_app_spec(backend, {"notepad": "n.exe"})],
+            [
+                get_time_spec(backend),
+                open_app_spec(backend, AppList(backend, {"notepad": "n.exe"})),
+            ],
             SafetyPolicy({"open_app": Decision.ASK}),
             AnnouncedApproval(self.loop, approver),
             AuditLogger(audit_path),

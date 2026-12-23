@@ -17,7 +17,8 @@ Files, credentials, messages, money, and control of the user's desktop session.
 | Always-open microphone while `jarvis listen` or `jarvis ui` runs | Only the last 5 s are held, in memory; speech is recognised locally and only after a key press; the transcript goes to the chosen AI, by default on this PC; the settings window can keep it closed |
 | Global key monitoring | Polls only the talk key and Esc; no keyboard hook |
 | Tampered speech models | Pinned revision and SHA-256, checked on download |
-| Model picks a harmful or malformed action | Typed schemas, app allowlist, step limit, no shell tool |
+| Model picks a harmful or malformed action | Typed schemas, only installed or listed apps, step limit, no shell tool |
+| Text from outside opens an app, which never asks | Only an app from the Start menu or the settings, by name, without arguments; uninstallers, installers, documents and web links are left out |
 | Path traversal or access to sensitive folders | Real paths, with links resolved, inside configured roots; hidden and system items, `AppData`, browser profiles, credential stores and Jarvis's own code and logs blocked |
 | Opening or creating a file that runs code | Only documents, pictures, sound and video open; only `.txt`, `.md` and `.csv` are created; renaming keeps the type |
 | Data carried out in a web address | `open_url` ships set to ask, and the approval shows the exact address |
@@ -47,7 +48,7 @@ Files, credentials, messages, money, and control of the user's desktop session.
 | Tier | Examples | Default |
 |---|---|---|
 | 0 | time, battery, list windows | allow |
-| 1 | open allowlisted app or http(s) URL, volume, media keys, focus window, write clipboard, open/search sandboxed files, screenshot to local disk | allow |
+| 1 | open an installed app without arguments (never asks), or http(s) URL, volume, media keys, focus window, write clipboard, open/search sandboxed files, screenshot to local disk | allow |
 | 2 | type text, close app, create/rename file, read clipboard, lock/sleep, restart/shutdown, settings changes, computer-use click/type, screenshot sent to a cloud model | approval every time |
 | 3 | delete, shell, uninstall, registry, network config, send messages/email, purchases, password managers | block |
 

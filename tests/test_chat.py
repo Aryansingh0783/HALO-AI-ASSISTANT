@@ -49,10 +49,11 @@ class StubRouter(Assistant):
         self.resets += 1
 
 
+@pytest.mark.usefixtures("opening_asks")
 @pytest.mark.parametrize(
     ("approved", "launches", "events", "reply"),
     [
-        (True, 1, ["intent", "ok"], "Asked Windows to start notepad."),
+        (True, 1, ["intent", "ok"], "Opening notepad."),
         (False, 0, ["denied"], "Not approved."),
     ],
 )

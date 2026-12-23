@@ -9,13 +9,14 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, ClassVar, Self
 
+import httpx2
 import numpy as np
 import pytest
 from anthropic.types import Message
 
 from jarvis import cli
 from jarvis.actions.windows import WindowsBackend
-from jarvis.audio import capture, hotkey, playback, stt, tts, vad
+from jarvis.audio import capture, hotkey, playback, stt, tts, vad, voicestudio
 from jarvis.audio.interfaces import SpeechError
 from jarvis.audio.session import open_loop
 from jarvis.audio.stt import MockSTT
@@ -26,6 +27,8 @@ from jarvis.config import Settings
 from jarvis.safety import approval
 from tests.conftest import FakeApprover, FakeConsole, Rows
 from tests.voice_fakes import EnergyVAD, FakeInput, FakeOutput, FakeTTS, load_wav, to_frames
+
+pytestmark = pytest.mark.usefixtures("opening_asks")
 
 
 class FakeKeys:
@@ -305,3 +308,20 @@ def test_ctrl_c_while_a_command_loads_exits_cleanly(
     monkeypatch.setattr(cli, "_listen", interrupt)
     assert cli.main(["listen"]) == 0
     assert "Stopped." in capsys.readouterr().out
+
+
+def test_voicestudio_speaks_when_chosen(
+    output: FakeOutput, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sound = np.full(9_000, 5, dtype=np.int16).tobytes()
+    transport = httpx2.MockTransport(
+        lambda _: httpx2.Response(200, headers={"content-type": "audio/pcm"}, content=sound)
+    )
+    connect = voicestudio._connect
+    monkeypatch.setattr(voicestudio, "_connect", lambda url, _: connect(url, transport))
+    settings = Settings().model_copy(update={"voice": "voicestudio", "microphone": False})
+    with open_loop(settings, show=lambda _: None, on_state=lambda _: None) as loop:
+        deadline = time.perf_counter() + 5
+        while not loop._approval and time.perf_counter() < deadline:
+            time.sleep(0.01)
+        assert loop._approval[0].tolist() == [5] * 9_000

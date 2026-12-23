@@ -36,6 +36,8 @@ from tests.conftest import FakeBackend, FakeVault, Rows
 from tests.test_ui import Rig as PlainRig
 from tests.test_ui import pump
 
+pytestmark = pytest.mark.usefixtures("opening_asks")
+
 
 class FakeHost(QObject):
     called = Signal(str, int, str, str)

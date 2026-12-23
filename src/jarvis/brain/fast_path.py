@@ -1,8 +1,9 @@
 """Common requests that need no model. They pass the same policy, approval and audit."""
 
 import re
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Sequence
 
+from jarvis.actions.apps import AppList
 from jarvis.actions.registry import NO_RETRY, ActionRegistry, ActionResult
 from jarvis.brain.provider import RequestCancelled, never_cancelled
 from jarvis.brain.router import DoneCall, LLMRouter
@@ -55,17 +56,61 @@ _LOUDER = re.compile(
     r"|(louder|quieter)"
 )
 _POLITE_START = re.compile(r"(?:(?:hey |ok |okay )?jarvis|please|(?:can|could|would) you) ")
+# People say the name of the model, and speech recognition gets names wrong, as in "Hey Quinn, open
+# Notepad". The comma shows that it is a name. Words that would turn the request around are kept.
+_OTHER_NAME = re.compile(
+    r"^\s*(?:hey|hi|hello|ok|okay) (?!(?:no|not|never|stop|wait|cancel)\b)\w+, ", re.I
+)
 _POLITE_END = re.compile(r" (?:jarvis|please|now|right now|for me|sir)")
 
 
 def _plain(text: str) -> str:
     """Drop what speech recognition and politeness add, but keep every word that has a meaning."""
+    text = _OTHER_NAME.sub("", text)
     words = " ".join(re.sub(r"[.,!?]+(?=\s|$)", "", text.casefold().replace("’", "'")).split())
     while match := _POLITE_START.match(words):
         words = words[match.end() :]
     while (match := _POLITE_END.search(words)) and match.end() == len(words):
         words = words[: match.start()]
     return words
+
+
+# Words that stand in the names of apps but rarely mean one.
+_VAGUE = {
+    # fmt: off
+    "the",
+    "my",
+    "a",
+    "an",
+    "it",
+    "this",
+    "that",
+    "file",
+    "code",
+    "editor",
+    "map",
+    "google",
+    "call",
+    "chat",
+    "page",
+    "window",
+    "game",
+    "app",
+    "music",
+    "video",
+    "picture",
+    "project",
+    "command",
+    "system",
+    "drive",
+    "tools",
+    "link",
+    "website",
+    "folder",
+    "document",
+    "report",
+    # fmt: on
+}
 
 
 class Assistant:
@@ -75,14 +120,14 @@ class Assistant:
         self,
         router: LLMRouter,
         registry: ActionRegistry,
-        app_names: Collection[str] = (),
+        apps: AppList | None = None,
         on_close: Callable[[], None] = lambda: None,
         cancelled: Callable[[], bool] = never_cancelled,
         on_new_chat: Callable[[], None] = lambda: None,
     ) -> None:
         self._router = router
         self._registry = registry
-        self._app_names = frozenset(app_names)
+        self._apps = apps
         self._on_close = on_close
         self._cancelled = cancelled
         # Called on the thread that asks.
@@ -164,11 +209,18 @@ class Assistant:
             if match := re.fullmatch(pattern, words):
                 return make(match)
         match = re.fullmatch(r"(open|launch|start|close|quit) (.+)", words)
-        if match and match[2] in self._app_names:
-            if match[1] in {"close", "quit"}:
-                return "close_app", {"window": match[2]}
-            return "open_app", {"name": match[2]}
-        return None
+        if match is None or self._apps is None:
+            return None
+        # "Open" is nearly always about an app. The other words need its full name.
+        # "Open the file" is about something that the model knows from the conversation.
+        vague = set(match[2].split()) <= _VAGUE
+        by_part = match[1] in {"open", "launch"} and not vague
+        look = self._apps.search if by_part else self._apps.exact
+        if (app := look(match[2])) is None:
+            return None
+        if match[1] in {"close", "quit"}:
+            return "close_app", {"window": match[2]}
+        return "open_app", {"name": app.name}
 
     def _change_volume(self, *, up: bool, text: str) -> str:
         now = self._run(("get_volume", {}), text)

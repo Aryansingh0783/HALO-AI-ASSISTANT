@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from typing import Any
 
-from jarvis.actions.apps import open_app_spec
+from jarvis.actions.apps import AppList, list_apps_spec, open_app_spec
 from jarvis.actions.browser import open_url_spec
 from jarvis.actions.clipboard import read_clipboard_spec, write_clipboard_spec
 from jarvis.actions.desktop import (
@@ -67,10 +67,11 @@ def build_specs(
     settings: Settings,
     cancelled: Callable[[], bool],
     *,
+    apps: AppList | None = None,
     store: Store | None = None,
     on_target: Callable[[Target], None] = lambda _: None,
 ) -> list[ToolSpec[Any]]:
-    apps = settings.allowed_apps
+    apps = apps or AppList(backend, settings.allowed_apps)
     sandbox = FileSandbox(
         settings.workspace_dir, settings.file_roots, protected=[PROJECT_ROOT, settings.data_dir]
     )
@@ -80,6 +81,7 @@ def build_specs(
         get_time_spec(backend),
         get_system_status_spec(backend),
         open_app_spec(backend, apps),
+        list_apps_spec(apps),
         close_app_spec(backend, apps),
         get_volume_spec(backend),
         set_volume_spec(backend),

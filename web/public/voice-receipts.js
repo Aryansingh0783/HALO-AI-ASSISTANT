@@ -33,6 +33,7 @@ const names = {
   press_changing_shortcut: 'Press a shortcut',
   type_text: 'Type text',
   list_windows: 'List windows',
+  list_apps: 'List apps',
   focus_window: 'Switch window',
   minimize_window: 'Minimize window',
   open_app: 'Open app',

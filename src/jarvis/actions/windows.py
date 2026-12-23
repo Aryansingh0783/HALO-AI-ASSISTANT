@@ -98,6 +98,18 @@ class WindowInfo(BaseModel):
     minimized: bool = False
 
 
+class InstalledApp(BaseModel):
+    """An entry of the Start menu, which can also be a document or a web link."""
+
+    name: str
+    # What Windows calls it, for `open_installed`.
+    id: str
+    # The file or address that it opens, if Windows says so.
+    target: str = ""
+    # File names of its programs.
+    programs: tuple[str, ...] = ()
+
+
 class OSBackend(Protocol):
     """Methods raise OSError, or an error of the library they use, if Windows refuses."""
 
@@ -107,6 +119,12 @@ class OSBackend(Protocol):
 
     def launch(self, executable: str) -> None:
         """Start the program, or raise OSError."""
+
+    def installed_apps(self) -> list[InstalledApp]:
+        """Return what the Start menu lists, or raise OSError."""
+
+    def open_installed(self, app_id: str) -> None:
+        """Open an app by an id from `installed_apps`, or raise OSError."""
 
     def open_with_default_app(self, target: str) -> None:
         """Open a checked document path or web address."""
@@ -225,6 +243,14 @@ class WindowsBackend:
             stderr=subprocess.DEVNULL,
             creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP,
         )
+
+    def installed_apps(self) -> list[InstalledApp]:
+        from jarvis.actions.start_menu import read_start_menu
+
+        return read_start_menu()
+
+    def open_installed(self, app_id: str) -> None:
+        os.startfile(f"shell:AppsFolder\\{app_id}")  # noqa: S606
 
     def open_with_default_app(self, target: str) -> None:
         os.startfile(target)  # noqa: S606

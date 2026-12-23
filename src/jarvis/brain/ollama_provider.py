@@ -243,10 +243,7 @@ class OllamaProvider:
         try:
             yield
         except (httpx2.ConnectError, httpx2.ConnectTimeout) as exc:
-            raise LLMError(
-                "Ollama is not running. Start it from the Start menu, or choose another AI in the "
-                "settings, then try again."
-            ) from exc
+            raise LLMError("Ollama is not running. Start it, or choose another AI.") from exc
         except httpx2.TimeoutException as exc:
             raise LLMError("The model on this PC took too long to answer.") from exc
         except httpx2.HTTPError as exc:

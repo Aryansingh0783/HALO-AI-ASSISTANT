@@ -27,7 +27,7 @@ The Connections page can switch to another local server, Claude, OpenAI or a com
 The online ones need an API key and receive your requests. Common commands such as "what time is it", "volume up", "open notepad" and
 "restart the PC" work at once, without the AI.
 
-Jarvis can start and close allowed apps, set the volume, press media keys, lock, restart or shut down
+Jarvis finds the apps installed on this PC and opens them without asking. It can also close them, set the volume, press media keys, lock, restart or shut down
 the PC or put it to sleep, save screenshots, manage windows, type a line of text, use the clipboard, open web addresses,
 and find, open, create and rename files in `data/files` and the folders you list in
 `JARVIS_FILE_ROOTS`. Anything sensitive needs your approval each time: a click on a card in
@@ -47,4 +47,5 @@ Speech runs locally: [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parake
 NVIDIA (CC BY 4.0, [ONNX conversion](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx)),
 [Silero VAD](https://github.com/snakers4/silero-vad) (MIT) and
 [Piper](https://github.com/OHF-Voice/piper1-gpl) (GPL-3.0-or-later) with its public domain voice
-`en_US-john`.
+`en_US-john`. If the VoiceStudio app runs on this PC, choose one of its voices under Settings > Voice for
+a more natural sound.
