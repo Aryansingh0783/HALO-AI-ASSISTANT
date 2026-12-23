@@ -1,0 +1,158 @@
+import io
+from collections.abc import Callable, Iterable
+from pathlib import Path
+
+import pytest
+
+from jarvis import cli
+from jarvis.actions.windows import WindowsBackend
+from jarvis.brain.provider import LLMError
+from jarvis.brain.router import LLMRouter
+from jarvis.safety import approval
+from jarvis.safety.audit import AuditError
+from tests.conftest import FakeApprover, FakeBackend, Rows
+
+
+def _lines(lines: Iterable[str | BaseException]) -> Callable[[str], str]:
+    source = iter(lines)
+
+    def read(_: str) -> str:
+        line = next(source, EOFError())
+        if isinstance(line, BaseException):
+            raise line
+        return line
+
+    return read
+
+
+class StubRouter(LLMRouter):
+    def __init__(self, *outcomes: str | BaseException) -> None:
+        self.outcomes = list(outcomes)
+        self.asked: list[str] = []
+        self.resets = 0
+
+    def ask(self, text: str) -> str:
+        self.asked.append(text)
+        outcome = self.outcomes.pop(0)
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+    def reset(self) -> None:
+        self.resets += 1
+
+
+@pytest.mark.parametrize(
+    ("approved", "launches", "events", "reply"),
+    [
+        (True, 1, ["intent", "ok"], "Asked Windows to start notepad."),
+        (False, 0, ["denied"], "Not approved."),
+    ],
+)
+def test_open_notepad_end_to_end(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    audit_rows: Rows,
+    approved: bool,
+    launches: int,
+    events: list[str],
+    reply: str,
+) -> None:
+    launched: list[str] = []
+    monkeypatch.setenv("JARVIS_ALLOWED_APPS", '{"notepad": "C:/distinct/n.exe"}')
+    monkeypatch.setattr(WindowsBackend, "launch", lambda self, path: launched.append(path))
+    monkeypatch.setattr(approval, "CliApprovalProvider", lambda: FakeApprover(approved))
+    monkeypatch.setattr("builtins.input", _lines(["open notepad", "exit"]))
+    assert cli.main(["chat", "--mock"]) == 0
+    assert launched == [r"C:\distinct\n.exe"] * launches
+    assert [row["event"] for row in audit_rows()] == events
+    assert reply in capsys.readouterr().out
+
+
+def test_configured_key_never_reaches_the_audit_log(
+    monkeypatch: pytest.MonkeyPatch, audit_path: Path
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "plain-configured-key")
+    monkeypatch.setattr("builtins.input", _lines(["time plain-configured-key"]))
+    assert cli.main(["chat", "--mock"]) == 0
+    log = audit_path.read_text("ascii")
+    assert "[redacted]" in log and "plain-configured-key" not in log
+
+
+def test_undecodable_redirected_input_is_replaced(monkeypatch: pytest.MonkeyPatch) -> None:
+    raw = io.BytesIO("say \u201chi\u201d".encode())
+    stdin = io.TextIOWrapper(raw, encoding="cp1252", errors="surrogateescape")
+    monkeypatch.setattr("sys.stdin", stdin)
+    cli.main([])
+    assert stdin.read().encode("utf-8")
+
+
+def test_block_from_the_environment_reaches_the_registry(
+    monkeypatch: pytest.MonkeyPatch, audit_rows: Rows
+) -> None:
+    approver = FakeApprover()
+    monkeypatch.setenv("JARVIS_TOOL_OVERRIDES", '{"open_app": "block"}')
+    monkeypatch.setattr(WindowsBackend, "launch", FakeBackend.launch)
+    monkeypatch.setattr(approval, "CliApprovalProvider", lambda: approver)
+    monkeypatch.setattr("builtins.input", _lines(["open notepad"]))
+    assert cli.main(["chat", "--mock"]) == 0
+    assert not approver.requests
+    assert [row["event"] for row in audit_rows()] == ["blocked"]
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "message"),
+    [
+        ("ANTHROPIC_AUTH_TOKEN", "token-for-another-tool", "No Anthropic API key"),
+        ("JARVIS_TOOL_OVERRIDES", '{"open_ap": "block"}', "unknown tool"),
+        ("JARVIS_ALLOWED_APPS", "not json", "allowed_apps"),
+    ],
+)
+def test_unusable_setup_exits_with_a_reason(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+    value: str,
+    message: str,
+) -> None:
+    monkeypatch.setenv(name, value)
+    if "TOKEN" not in name:
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    assert cli.main(["chat"]) == 1
+    assert message in capsys.readouterr().err
+
+
+def test_repl_commands_do_not_reach_the_model() -> None:
+    router = StubRouter()
+    assert cli._repl(router, _lines(["", "  ", "/new", "EXIT"])) == 0
+    assert router.asked == [] and router.resets == 1
+
+
+@pytest.mark.parametrize("end", [EOFError(), KeyboardInterrupt()])
+def test_repl_ends_cleanly(end: BaseException) -> None:
+    assert cli._repl(StubRouter(), _lines([end])) == 0
+
+
+def test_repl_survives_cancel_and_model_errors(capsys: pytest.CaptureFixture[str]) -> None:
+    router = StubRouter(KeyboardInterrupt(), LLMError("offline"), "Hello.")
+    assert cli._repl(router, _lines(["a", "b", "c"])) == 0
+    output = capsys.readouterr()
+    assert "Cancelled." in output.out and "Hello." in output.out and "offline" in output.err
+
+
+def test_repl_stops_when_actions_cannot_be_recorded(capsys: pytest.CaptureFixture[str]) -> None:
+    router = StubRouter(AuditError("disk full"), "unreachable")
+    assert cli._repl(router, _lines(["a", "b"])) == 1
+    assert router.asked == ["a"] and "disk full" in capsys.readouterr().err
+
+
+def test_model_text_cannot_control_the_terminal(capsys: pytest.CaptureFixture[str]) -> None:
+    cli._repl(StubRouter("a\x1b[2J\rb\u202ec\nd"), _lines(["x"]))
+    assert "a[2Jbc\nd" in capsys.readouterr().out
+
+
+def test_tests_do_not_touch_the_project_data_folder(audit_path: Path) -> None:
+    from jarvis.config import PROJECT_ROOT, Settings
+
+    assert Settings().audit_path == audit_path
+    assert PROJECT_ROOT not in audit_path.parents

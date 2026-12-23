@@ -5,6 +5,8 @@ description = "Windows-first, policy-gated voice assistant"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "anthropic>=2.25,<3",
+    "psutil>=7.2.2",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
     "sounddevice>=0.5.6",
@@ -22,6 +24,7 @@ dev = [
     "mypy>=2.5.0",
     "pytest>=9.2.0",
     "ruff>=0.17.8",
+    "types-psutil>=7.2.2.20261217",
 ]
 
 [tool.ruff]

@@ -13,11 +13,18 @@ This is the target design. `PROGRESS.md` records which phases are built.
 |---|---|---|
 | `audio` | Capture, VAD, STT, TTS, wake word, voice loop | config |
 | `brain` | LLM providers, router, fast path, memory | `actions` registry |
-| `actions` | Tool specs, registry, OS adapters | `safety` |
+| `actions` | Tool specs, registry, OS adapters | `safety`, config |
 | `safety` | Risk policy, approval, audit | config |
 | `ui` | Overlay, approval card, tray, settings | controller |
 
 - The LLM and the fast path both produce a tool name and arguments. Neither can call a handler.
 - The registry is the only caller of handlers, so policy and audit cannot be skipped.
+- One call runs in this order: look up, decide policy, validate arguments, ask for approval if
+  required, write an `intent` audit record, run the handler, write the outcome.
+- Approval shows the validated arguments as JSON, and the handler gets objects rebuilt from that JSON.
+- If a record cannot be written, nothing runs and chat stops. If only the outcome record fails, the
+  true result is still reported so the model does not repeat the action.
+- History only grows. Editing old turns makes the API reject it, so a long chat starts over instead.
+- A turn is limited to 5 model steps and 5 tool calls.
 - Hardware, LLM and OS access sit behind interfaces with fakes, so tests run headless.
 - Audio runs on its own thread and never waits on STT, the LLM or TTS.

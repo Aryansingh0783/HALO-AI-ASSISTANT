@@ -1,0 +1,48 @@
+"""Risk tiers and the allow/ask/block decision."""
+
+from collections.abc import Iterable, Mapping
+from enum import IntEnum, StrEnum
+
+
+class RiskTier(IntEnum):
+    READ = 0
+    LOW = 1
+    SENSITIVE = 2
+    FORBIDDEN = 3
+
+
+class Decision(StrEnum):
+    ALLOW = "allow"
+    ASK = "ask"
+    BLOCK = "block"
+
+
+class PolicyConfigError(ValueError):
+    """An override names an unknown tool or is looser than the tool's tier."""
+
+
+_TIER_DEFAULT = {
+    RiskTier.READ: Decision.ALLOW,
+    RiskTier.LOW: Decision.ALLOW,
+    RiskTier.SENSITIVE: Decision.ASK,
+    RiskTier.FORBIDDEN: Decision.BLOCK,
+}
+_STRICTNESS = {Decision.ALLOW: 0, Decision.ASK: 1, Decision.BLOCK: 2}
+
+
+class SafetyPolicy:
+    def __init__(self, overrides: Mapping[str, Decision] | None = None) -> None:
+        # Coerced so that a plain string can never slip past an identity check.
+        self._overrides = {name: Decision(value) for name, value in (overrides or {}).items()}
+
+    def decide(self, tool: str, tier: RiskTier) -> Decision:
+        default = _TIER_DEFAULT[tier]
+        return max(default, self._overrides.get(tool, default), key=_STRICTNESS.__getitem__)
+
+    def check(self, tools: Iterable[tuple[str, RiskTier]]) -> None:
+        tiers = dict(tools)
+        for name, override in self._overrides.items():
+            if name not in tiers:
+                raise PolicyConfigError(f"Override for unknown tool: {name}")
+            if self.decide(name, tiers[name]) is not override:
+                raise PolicyConfigError(f"Override for {name} is looser than its risk tier")

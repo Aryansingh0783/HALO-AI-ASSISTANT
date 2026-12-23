@@ -1,0 +1,53 @@
+"""Read-only tools: time and system status."""
+
+from typing import Any
+
+from jarvis.actions.registry import ActionResult, ToolParams, ToolSpec
+from jarvis.actions.windows import OSBackend
+from jarvis.safety.policy import RiskTier
+
+
+class NoParams(ToolParams):
+    pass
+
+
+def get_time_spec(backend: OSBackend) -> ToolSpec[Any]:
+    def run(_: NoParams) -> ActionResult:
+        now = backend.now()
+        return ActionResult(ok=True, message=f"{now:%A} {now.day} {now:%B %Y}, {now:%H:%M}")
+
+    return ToolSpec(
+        name="get_time",
+        description="Get the current local date and time.",
+        params=NoParams,
+        tier=RiskTier.READ,
+        handler=run,
+    )
+
+
+def get_system_status_spec(backend: OSBackend) -> ToolSpec[Any]:
+    def run(_: NoParams) -> ActionResult:
+        status = backend.system_status()
+        if status.battery is None:
+            battery = "No battery detected."
+        else:
+            power = {True: ", plugged in", False: ", on battery power", None: ""}
+            battery = f"Battery {status.battery.percent:.0f}%{power[status.battery.plugged_in]}."
+        return ActionResult(
+            ok=True,
+            message=(
+                f"CPU {status.cpu_percent:.0f}% busy. "
+                f"Memory {status.memory_percent:.0f}% used, "
+                f"{status.memory_available_gb:.1f} GB available. "
+                f"System disk {status.disk_percent:.0f}% used, "
+                f"{status.disk_free_gb:.1f} GB free. {battery}"
+            ),
+        )
+
+    return ToolSpec(
+        name="get_system_status",
+        description="Get CPU, memory, system disk and battery status of this PC.",
+        params=NoParams,
+        tier=RiskTier.READ,
+        handler=run,
+    )

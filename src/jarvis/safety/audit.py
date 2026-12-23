@@ -1,0 +1,96 @@
+"""Append-only JSONL audit log with redaction."""
+
+import json
+import os
+import re
+import threading
+from collections.abc import Iterable, Mapping
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import BaseModel
+
+from jarvis.safety.policy import Decision, RiskTier
+
+Event = Literal[
+    "intent", "ok", "failed", "interrupted", "denied", "blocked", "invalid_args", "unknown_tool"
+]
+REDACTED = "[redacted]"
+_MAX_TEXT = 500
+_SECRET_KEY = re.compile(
+    r"api[_-]?key|passw(or)?d|passphrase|secret|token|authorization|credential|cookie", re.I
+)
+_SECRET_VALUE = re.compile(
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)"
+    r"|\bsk-[\w-]{16,}|\bgh[pousr]_\w{20,}|\bAKIA[A-Z0-9]{16}\b"
+    r"|\beyJ[\w-]+\.[\w-]+\.[\w-]+"
+    r"|(?<=://)[^/\s:@]+:[^/\s@]+(?=@)"
+    r"|(?i:\bbearer\s+)\S+"
+    # A longer name such as client_secret_v2 counts only before ":" or "=", to spare plain speech.
+    r"|(?i:(?:password|passphrase|api[ _-]?key|secret|token)"
+    r"(?:[\w-]{0,40}[\"']?\s*[:=]|[\"']?\s*is\b\s*:?))[^\r\n]+",
+    re.S,
+)
+
+
+class AuditError(RuntimeError):
+    """The record was not durably written."""
+
+
+class AuditRecord(BaseModel):
+    call_id: str
+    event: Event
+    tool: str
+    transcript: str
+    args: Any = None
+    tier: RiskTier | None = None
+    decision: Decision | None = None
+    approval: str | None = None
+    detail: str | None = None
+
+
+class AuditLogger:
+    def __init__(self, path: Path, secrets: Iterable[str] = ()) -> None:
+        self._path = path
+        self._secrets = sorted((s for s in secrets if s), key=len, reverse=True)
+        self._lock = threading.Lock()
+
+    def write(self, record: AuditRecord) -> None:
+        try:
+            body = {
+                "ts": datetime.now(UTC).isoformat(),
+                **{key: self._redact(value) for key, value in record.model_dump().items()},
+            }
+            line = json.dumps(body).encode("ascii") + b"\n"
+            with self._lock:
+                self._path.parent.mkdir(parents=True, exist_ok=True)
+                with self._path.open("a+b") as file:
+                    if file.seek(0, os.SEEK_END):
+                        file.seek(-1, os.SEEK_END)
+                        if file.read(1) != b"\n":
+                            line = b"\n" + line
+                    file.write(line)
+                    file.flush()
+                    os.fsync(file.fileno())
+        except Exception as exc:
+            raise AuditError(f"Audit write failed: {type(exc).__name__}") from exc
+
+    def _redact(self, value: object) -> object:
+        if isinstance(value, str):
+            for secret in self._secrets:
+                value = value.replace(secret, REDACTED)
+            value = _SECRET_VALUE.sub(REDACTED, value)
+            return value if len(value) <= _MAX_TEXT else value[:_MAX_TEXT] + "[truncated]"
+        if isinstance(value, Mapping):
+            return {
+                str(self._redact(str(key))): REDACTED
+                if _SECRET_KEY.search(str(key))
+                else self._redact(item)
+                for key, item in value.items()
+            }
+        if isinstance(value, list | tuple):
+            return [self._redact(item) for item in value]
+        if value is None or isinstance(value, bool | int | float):
+            return value
+        return f"<{type(value).__name__}>"

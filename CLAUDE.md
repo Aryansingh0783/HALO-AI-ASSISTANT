@@ -6,13 +6,15 @@ Windows-first voice assistant. Python 3.12, `uv`, pytest/ruff/mypy (strict).
 - `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify.ps1` (ruff, mypy, pytest in parallel)
 - `uv run jarvis --version`
 - `uv run jarvis devices`
+- `uv run jarvis chat` (needs `ANTHROPIC_API_KEY` in `.env`), or `chat --mock` for an offline demo
 
 ## Map
-- `src/jarvis/cli.py`: entry point
+- `src/jarvis/cli.py`: entry point, chat REPL and wiring
+- `src/jarvis/config.py`: settings from the environment and `.env`
 - `src/jarvis/audio/`: device listing; later capture, VAD, STT, TTS, wake, loop
-- `src/jarvis/brain/`: LLM providers, router, fast path, memory (empty until Phase 1)
-- `src/jarvis/actions/`: registry and OS adapters (empty until Phase 1)
-- `src/jarvis/safety/`: policy, approval, audit (empty until Phase 1)
+- `src/jarvis/brain/`: LLM providers and router; later fast path, memory
+- `src/jarvis/actions/`: registry, tools and the Windows backend
+- `src/jarvis/safety/`: policy, approval, audit
 - `src/jarvis/ui/`: overlay, approval card, tray, settings (empty until Phase 4)
 - `tests/`: headless, with faked audio/LLM/OS
 
