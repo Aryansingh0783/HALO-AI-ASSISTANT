@@ -7,7 +7,7 @@ import pytest
 
 from jarvis.safety import approval
 from jarvis.safety.approval import ApprovalRequest, CliApprovalProvider, cancellable_input
-from jarvis.safety.audit import REDACTED, AuditError, AuditLogger, AuditRecord
+from jarvis.safety.audit import REDACTED, AuditError, AuditLogger, AuditRecord, contains_secret
 from jarvis.safety.policy import Decision, PolicyConfigError, RiskTier, SafetyPolicy
 from tests.conftest import FakeConsole
 
@@ -136,6 +136,13 @@ def test_the_null_device_is_not_someone_who_can_approve(monkeypatch: pytest.Monk
         ("AWS_SECRET_ACCESS_KEY=wJalrXUtn", "wJalrXUtn"),
         ('{"clientSecret": "abc9"}', "abc9"),
         ("AKIAABCDEFGHIJKLMNOP", "ABCDEFGHIJKLMNOP"),
+        ("github_pat_" + "a" * 30, "aaaaaa"),
+        ("glpat-" + "a" * 20, "aaaaaa"),
+        ("sk_" + "live_" + "a" * 24, "aaaaaa"),
+        ("xoxb-" + "1" * 12, "111111"),
+        ("AIza" + "a" * 35, "aaaaaa"),
+        ("pwd=hunter2", "hunter2"),
+        ("-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOY", "lQOY"),
         ("eyJhbGci.eyJzdWIi.c2lnbmF0", "c2lnbmF0"),
         (
             "-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----",
@@ -147,6 +154,7 @@ def test_secrets_are_redacted(tmp_path: Path, text: str, leak: str) -> None:
     row = _written(tmp_path / "a.jsonl", _record(text, {"k": [text]}), ("configured-secret",))
     assert leak not in json.dumps(row)
     assert REDACTED in str(row["transcript"])
+    assert contains_secret(text) or "configured-secret" in text
 
 
 def test_values_under_secret_keys_are_redacted(tmp_path: Path) -> None:

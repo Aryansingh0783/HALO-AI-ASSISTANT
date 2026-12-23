@@ -19,19 +19,26 @@ Event = Literal[
 REDACTED = "[redacted]"
 _MAX_TEXT = 500
 _SECRET_KEY = re.compile(
-    r"api[_-]?key|passw(or)?d|passphrase|secret|token|authorization|credential|cookie", re.I
+    r"api[_-]?key|passw(or)?d|pwd|passphrase|secret|token|authorization|credential|cookie", re.I
 )
 _SECRET_VALUE = re.compile(
-    r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)"
-    r"|\bsk-[\w-]{16,}|\bgh[pousr]_\w{20,}|\bAKIA[A-Z0-9]{16}\b"
+    r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----.*?"
+    r"(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|\Z)"
+    r"|\b[sr]k[-_][\w-]{16,}|\bgh[pousr]_\w{20,}|\bAKIA[A-Z0-9]{16}\b"
+    r"|\bgithub_pat_\w{20,}|\bglpat-[\w-]{16,}|\bxox[a-z]-[\w-]{10,}|\bAIza[\w-]{30,}"
     r"|\beyJ[\w-]+\.[\w-]+\.[\w-]+"
     r"|(?<=://)[^/\s:@]+:[^/\s@]+(?=@)"
     r"|(?i:\bbearer\s+)\S+"
     # A longer name such as client_secret_v2 counts only before ":" or "=", to spare plain speech.
-    r"|(?i:(?:password|passphrase|api[ _-]?key|secret|token)"
+    r"|(?i:(?:password|passphrase|pwd|api[ _-]?key|secret|token)"
     r"(?:[\w-]{0,40}[\"']?\s*[:=]|[\"']?\s*is\b\s*:?))[^\r\n]+",
     re.S,
 )
+
+
+def contains_secret(text: str) -> bool:
+    """Whether the text seems to hold a password, key or token. Best effort."""
+    return _SECRET_VALUE.search(text) is not None
 
 
 class AuditError(RuntimeError):

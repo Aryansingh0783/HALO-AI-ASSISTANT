@@ -5,13 +5,13 @@ import pytest
 from anthropic.types import Message, StopReason, ThinkingBlock
 
 from jarvis.actions.apps import open_app_spec
-from jarvis.actions.registry import ActionRegistry
+from jarvis.actions.registry import ActionRegistry, ActionResult, ToolParams, ToolSpec
 from jarvis.actions.system import get_time_spec
 from jarvis.brain.mock import MockLLM, make_reply
 from jarvis.brain.provider import LLMError, RequestCancelled
 from jarvis.brain.router import MAX_CALLS, MAX_CONTEXT_TOKENS, MAX_STEPS, LLMRouter
 from jarvis.safety.audit import AuditError, AuditLogger
-from jarvis.safety.policy import Decision, SafetyPolicy
+from jarvis.safety.policy import Decision, RiskTier, SafetyPolicy
 from tests.conftest import FakeApprover, FakeBackend, Rows
 
 TIME: tuple[str, object] = ("get_time", {})
@@ -257,3 +257,13 @@ def test_cancelling_between_calls_skips_the_rest_and_leaves_history_usable(rig: 
     assert len(rig.backend.launched) == 1 and len(rig.llm.requests) == 1
     assert [r["is_error"] for r in _results(router)] == [False, True]
     _assert_valid(router)
+
+
+def test_tool_data_reaches_the_model_below_the_message(rig: Rig) -> None:
+    result = ActionResult(ok=True, message="1 file.", data=["caf\u00e9\n.txt", "\ud83d"])
+    spec = ToolSpec("find", "Finds.", ToolParams, RiskTier.READ, lambda _: result)
+    registry = ActionRegistry([spec], SafetyPolicy(), rig.approver, AuditLogger(rig.audit_path))
+    router = LLMRouter(MockLLM([make_reply("", ("find", {})), make_reply("Found it.")]), registry)
+    router.ask("find it")
+    assert _results(router)[0]["content"] == '1 file.\n["caf\u00e9\\n.txt", "?"]'
+    assert ".txt" not in rig.audit_path.read_text("ascii")

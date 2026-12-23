@@ -3,7 +3,7 @@
 - [x] Phase 0: Foundations
 - [x] Phase 1: Text brain, registry, safety skeleton
 - [x] Phase 2: Voice I/O with push-to-talk
-- [ ] Phase 3: Core PC actions and policy matrix
+- [x] Phase 3: Core PC actions and policy matrix (demo by hand still to do, see below)
 - [ ] Phase 4: Overlay HUD and approval cards
 - [ ] Phase 5: Wake word and hands-free
 - [ ] Phase 6: Computer use / vision (optional)
@@ -41,6 +41,25 @@ These may make the safety invariants in `docs/BUILD_PROMPT.md` stricter, never l
 - Approval needs a real console. NUL is refused, although Windows reports it as a terminal.
 - If there is no answer 0.8 s after transcription, a cached "One moment." is played.
 
+Phase 3. Where the spec disagrees with itself, the stricter reading was taken:
+- All typing is Tier 2. Submitting and multi-line text are not offered, even with approval, because
+  Enter can send a message or run a command, and both are Tier 3.
+- `open_url` is Tier 1 but ships set to ask, like `open_app`, because an address can carry data out.
+  `JARVIS_TOOL_OVERRIDES` can set either to allow.
+- Shutdown, restart and delete have no code at all, so asking for them is logged as an unknown tool.
+- "Block private windows" covers every window tool and screenshots, not only typing.
+- Listing windows is Tier 0 and sends their titles to the model. Private ones are left out.
+- `ActionResult.data` is not logged. The clipboard and file lists use it. Text that is typed, copied or
+  saved is logged by length only, or reusing clipboard text would log it after all.
+- File tools use `data/files` until `JARVIS_FILE_ROOTS` names more folders. Any path part that starts
+  with a dot is blocked, and so is the project itself.
+- `close_app` compares program names, not full paths, because Windows 11 starts Notepad through a stub.
+- `pyautogui` is not used, because it cannot type every character and sends press and release
+  separately. Its corner stop is copied for typing. `pygetwindow` and `uiautomation` are not used
+  either: a few direct Windows calls do the same.
+- New dependencies: `pycaw` (volume), `comtypes` (UI Automation; `pycaw` needs it anyway), `mss`
+  (screenshots) and `pyperclip` (clipboard). All are MIT or BSD.
+
 ## Phase 2 measurements
 Real microphone and speaker timing, key polling and models, with a recorded question fed into the
 microphone stream and the offline demo model. 7 turns, from key release:
@@ -51,9 +70,23 @@ microphone stream and the offline demo model. 7 turns, from key release:
 - `jarvis listen` writes every turn to `data/latency.jsonl` and prints the medians on exit.
 
 ## Next
-Phase 3: Core PC actions and policy matrix.
+Phase 4: Overlay HUD and approval cards.
+
+## Phase 3 live checks
+Done on this PC: window list, focus, minimize and close, and typing into a test window with accents
+and an emoji; refusal of password, read-only and non-text fields there; the same fields and private windows
+recognised in Edge, and private windows in Opera; Notepad's text field is recognised; volume reading; screenshot; the sleep
+privilege; time, volume, screenshot, window list and stop in `jarvis chat --mock`.
+
+The demo for the user, in `jarvis chat --mock` in Windows Terminal, answering `y` when asked:
+`what time is it`, `open notepad`, `type hello`, `volume`, `screenshot`, `lock`, `open example.com`,
+`stop`.
 
 ## Not yet checked
+- Phase 3 by hand: the demo above, above all the lock, a typed `y` followed by typing into Notepad,
+  and Esc while text is being typed. Also sleep, media keys, changing the volume, and the clipboard.
+- Typing into a program that runs as administrator. Windows may drop the text without saying so.
+- Private windows of Chrome, Firefox and Brave, and of any browser in another language than English.
 - Phase 2 with the user's own voice: `jarvis mic-test`, then hold Right Ctrl in `jarvis listen` and
   say "what time is it"; interrupt an answer; say "yes" at an approval prompt (it must not approve).
 - Delay to the real answer with the Anthropic API. Only the demo model has been timed.

@@ -6,13 +6,17 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "anthropic>=2.25,<3",
+    "comtypes>=1.5.0",
+    "mss>=10.2.0",
     "numpy>=2.5.5",
     "onnx-asr>=0.13.0",
     "onnxruntime>=1.32.0",
     "piper-tts>=1.9.2",
     "psutil>=7.2.2",
+    "pycaw>=20260927",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
+    "pyperclip>=1.11.0",
     "sounddevice>=0.5.6",
 ]
 
@@ -34,6 +38,7 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.8",
     "types-psutil>=7.2.2.20261217",
+    "types-pyperclip>=1.11.0.20261216",
 ]
 
 [tool.ruff]
@@ -49,7 +54,7 @@ select = ["E", "F", "I", "B", "UP", "SIM", "S"]
 strict = true
 
 [[tool.mypy.overrides]]
-module = ["sounddevice", "onnxruntime"]
+module = ["sounddevice", "onnxruntime", "pycaw.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

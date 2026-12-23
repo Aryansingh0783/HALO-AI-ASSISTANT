@@ -1,4 +1,4 @@
-"""Read-only tools: time and system status."""
+"""Time, system status, lock and sleep."""
 
 from typing import Any
 
@@ -49,5 +49,33 @@ def get_system_status_spec(backend: OSBackend) -> ToolSpec[Any]:
         description="Get CPU, memory, system disk and battery status of this PC.",
         params=NoParams,
         tier=RiskTier.READ,
+        handler=run,
+    )
+
+
+def lock_pc_spec(backend: OSBackend) -> ToolSpec[Any]:
+    def run(_: NoParams) -> ActionResult:
+        backend.lock()
+        return ActionResult(ok=True, message="Asked Windows to lock the PC.")
+
+    return ToolSpec(
+        name="lock_pc",
+        description="Lock the PC, so that signing in is needed to use it.",
+        params=NoParams,
+        tier=RiskTier.SENSITIVE,
+        handler=run,
+    )
+
+
+def sleep_pc_spec(backend: OSBackend) -> ToolSpec[Any]:
+    def run(_: NoParams) -> ActionResult:
+        backend.sleep()
+        return ActionResult(ok=True, message="Asked Windows to put the PC to sleep.")
+
+    return ToolSpec(
+        name="sleep_pc",
+        description="Put the PC to sleep.",
+        params=NoParams,
+        tier=RiskTier.SENSITIVE,
         handler=run,
     )

@@ -14,7 +14,7 @@ This is the target design. `PROGRESS.md` records which phases are built.
 | `audio` | Capture, VAD, STT, TTS, wake word, voice loop | config, `brain` and `safety` interfaces |
 | `brain` | LLM providers, router, fast path, memory | `actions` registry |
 | `actions` | Tool specs, registry, OS adapters | `safety`, config |
-| `safety` | Risk policy, approval, audit | config |
+| `safety` | Risk policy, approval, audit, file sandbox | config |
 | `ui` | Overlay, approval card, tray, settings | controller |
 
 - The LLM and the fast path both produce a tool name and arguments. Neither can call a handler.
@@ -22,6 +22,13 @@ This is the target design. `PROGRESS.md` records which phases are built.
 - One call runs in this order: look up, decide policy, validate arguments, ask for approval if
   required, write an `intent` audit record, run the handler, write the outcome.
 - Approval shows the validated arguments as JSON, and the handler gets objects rebuilt from that JSON.
+- `actions/catalog.py` lists every tool. Adding one there also needs a row in the policy matrix test.
+- A result has a `message`, which is spoken and logged, and `data`, which goes only to the model.
+  Text read from the clipboard and lists of files or windows are `data`.
+- Text to type, copy or save is shown for approval, but only its length is logged.
+- A window argument is resolved to its id, app and title before approval, so approval shows the exact
+  window. The handler checks all three again and does nothing if one has changed.
+- Paths are resolved to their real location before approval and again in the handler.
 - If a record cannot be written, nothing runs and chat stops. If only the outcome record fails, the
   true result is still reported so the model does not repeat the action.
 - History only grows. Editing old turns makes the API reject it, so a long chat starts over instead.

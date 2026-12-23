@@ -14,8 +14,8 @@ Windows-first voice assistant. Python 3.12, `uv`, pytest/ruff/mypy (strict).
 - `src/jarvis/config.py`: settings from the environment and `.env`
 - `src/jarvis/audio/`: devices, capture, VAD, STT, TTS, playback, hotkey, voice loop; later wake
 - `src/jarvis/brain/`: LLM providers and router; later fast path, memory
-- `src/jarvis/actions/`: registry, tools and the Windows backend
-- `src/jarvis/safety/`: policy, approval, audit
+- `src/jarvis/actions/`: registry, tools (listed in `catalog.py`) and the Windows backend
+- `src/jarvis/safety/`: policy, approval, audit, file sandbox
 - `src/jarvis/ui/`: overlay, approval card, tray, settings (empty until Phase 4)
 - `tests/`: headless, with faked audio/LLM/OS
 

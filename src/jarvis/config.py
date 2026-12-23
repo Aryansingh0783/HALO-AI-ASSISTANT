@@ -9,9 +9,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from jarvis.audio.hotkey import PTT_KEYS
 from jarvis.safety.policy import Decision
+from jarvis.safety.sandbox import is_sensitive, parse_path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-_SHIPPED_OVERRIDES = {"open_app": Decision.ASK}
+# An address can carry data out, so text that tricks the model must not be able to open one.
+_SHIPPED_OVERRIDES = {"open_app": Decision.ASK, "open_url": Decision.ASK}
 
 
 def system_directory() -> Path:
@@ -52,6 +54,8 @@ class Settings(BaseSettings):
     allowed_apps: dict[str, Annotated[str, AfterValidator(_check_executable)]] = Field(
         default_factory=lambda: {"notepad": str(system_directory() / "notepad.exe")}
     )
+    # Folders whose files Jarvis may use, besides its own `workspace_dir`.
+    file_roots: list[Path] = Field(default_factory=list)
     tool_overrides: dict[str, Decision] = Field(default_factory=dict, validate_default=True)
     ptt_key: str = "right ctrl"
     # A device number, or part of a name, from `jarvis devices`. The default is the Windows one.
@@ -70,6 +74,14 @@ class Settings(BaseSettings):
     @property
     def models_dir(self) -> Path:
         return self.data_dir / "models"
+
+    @property
+    def screenshots_dir(self) -> Path:
+        return self.data_dir / "screenshots"
+
+    @property
+    def workspace_dir(self) -> Path:
+        return self.data_dir / "files"
 
     @property
     def hotwords(self) -> list[str]:
@@ -93,6 +105,16 @@ class Settings(BaseSettings):
     def _require_absolute(cls, value: Path) -> Path:
         if not value.is_absolute():
             raise ValueError("must be an absolute path")
+        return value
+
+    @field_validator("file_roots")
+    @classmethod
+    def _check_file_roots(cls, value: list[Path]) -> list[Path]:
+        for root in value:
+            if not parse_path(str(root)).anchor:
+                raise ValueError("must be full paths to folders")
+            if is_sensitive(root.resolve().parts[1:]):
+                raise ValueError("must not include hidden, AppData or credential folders")
         return value
 
     @field_validator("allowed_apps")

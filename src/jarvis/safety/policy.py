@@ -17,6 +17,10 @@ class Decision(StrEnum):
     BLOCK = "block"
 
 
+class Refusal(ValueError):
+    """A check that a handler repeats has failed. The message is safe to show to the user."""
+
+
 class PolicyConfigError(ValueError):
     """An override names an unknown tool or is looser than the tool's tier."""
 

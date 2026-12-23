@@ -1,0 +1,328 @@
+"""Windows: listing, focusing, minimizing, closing, typing into one, and screenshots."""
+
+import re
+import time
+import unicodedata
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path, PureWindowsPath
+from typing import Annotated, Any
+
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
+
+from jarvis.actions.registry import ActionResult, ToolParams, ToolSpec
+from jarvis.actions.system import NoParams
+from jarvis.actions.text import is_plain_line
+from jarvis.actions.windows import OSBackend, WindowInfo
+from jarvis.config import normalize_alias
+from jarvis.safety.policy import Refusal, RiskTier
+
+_PRIVATE = re.compile(r"incognito|inprivate|private browsing|private window|\(private\)", re.I)
+_PASSWORD_MANAGERS = re.compile(
+    r"(1password|bitwarden|dashlane|enpass|keepass|keepassxc|lastpass|nordpass|proton ?pass)\.exe"
+)
+# Text typed into these could become a command.
+_TERMINALS = re.compile(
+    r"(windowsterminal(preview)?|conhost|openconsole|cmd|powershell(_ise)?|pwsh|wsl|bash|mintty"
+    r"|putty|alacritty|wezterm-gui|kitty|hyper|tabby|regedit)\.exe"
+)
+_TERMINAL_CLASSES = frozenset({"ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS"})
+_MAX_LISTED = 40
+_KEYS_RELEASED_S = 2.0
+_FIELD_READY_S = 1.0
+_KEY_GAP_S = 0.01
+_CLOSE_S = 2.0
+_NO_FIELD = "no text field is selected"
+_WINDOW_HELP = (
+    "Window id from list_windows, or part of the title or app name if only one window matches."
+)
+
+
+class WindowRef(BaseModel):
+    """The exact window that approval shows. It stops matching if its title changes."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: int
+    app: str
+    title: str
+
+
+def is_off_limits(window: WindowInfo) -> bool:
+    # A browser window that cannot be checked counts as private.
+    return window.accessible_name is None or bool(
+        _PASSWORD_MANAGERS.fullmatch(window.app)
+        or _PRIVATE.search(window.title)
+        or _PRIVATE.search(window.accessible_name)
+    )
+
+
+def _is_terminal(window: WindowInfo) -> bool:
+    return bool(_TERMINALS.fullmatch(window.app)) or window.window_class in _TERMINAL_CLASSES
+
+
+def _spoken(text: str) -> str:
+    # Edge hides a zero-width space in "Microsoft Edge".
+    return normalize_alias("".join(c for c in text if unicodedata.category(c) != "Cf"))
+
+
+def _search(windows: Sequence[WindowInfo], query: str, apps: Mapping[str, str]) -> list[WindowInfo]:
+    text = _spoken(query)
+    if by_id := [w for w in windows if str(w.id) == text]:
+        return by_id
+    program = PureWindowsPath(apps[text]).name.lower() if text in apps else text
+    if by_app := [w for w in windows if w.app in (program, f"{program}.exe")]:
+        return by_app
+    return [w for w in windows if text and (text in w.app or text in _spoken(w.title))]
+
+
+def _find(windows: Sequence[WindowInfo], query: str, apps: Mapping[str, str]) -> WindowRef:
+    matches = _search([w for w in windows if not is_off_limits(w)], query, apps)
+    if len(matches) == 1:
+        return WindowRef(id=matches[0].id, app=matches[0].app, title=matches[0].title)
+    if matches:
+        ids = "; ".join(f"{w.id} is {w.title}" for w in matches[:10])
+        raise ValueError(f"{len(matches)} windows match, so pass an id: {ids}")
+    if _search(windows, query, apps):
+        raise ValueError("private browser windows and password managers are off limits")
+    raise ValueError("no open window matches")
+
+
+def _window_of(backend: OSBackend, ref: WindowRef) -> WindowInfo:
+    """Return the window as it is now. Raises Refusal if it is not the one in `ref`."""
+    for window in backend.windows():
+        if (window.id, window.app, window.title) == (ref.id, ref.app, ref.title):
+            if is_off_limits(window):
+                break
+            return window
+    raise Refusal("that window has changed or closed")
+
+
+def _resolver(backend: OSBackend, apps: Mapping[str, str]) -> BeforeValidator:
+    def resolve(value: object) -> WindowRef:
+        if isinstance(value, dict):
+            ref = WindowRef.model_validate(value)
+            _window_of(backend, ref)
+            return ref
+        if isinstance(value, str | int):
+            return _find(backend.windows(), str(value), apps)
+        raise ValueError("must be a window id or name")
+
+    return BeforeValidator(resolve, json_schema_input_type=str)
+
+
+def list_windows_spec(backend: OSBackend) -> ToolSpec[Any]:
+    def run(_: NoParams) -> ActionResult:
+        windows = backend.windows()
+        shown = [w for w in windows if not is_off_limits(w)]
+        count = "1 window is" if len(shown) == 1 else f"{len(shown)} windows are"
+        hidden = " Private windows and password managers are left out." if shown != windows else ""
+        return ActionResult(
+            ok=True,
+            message=f"{count} open.{hidden}",
+            data=[{"id": w.id, "app": w.app, "title": w.title} for w in shown[:_MAX_LISTED]],
+        )
+
+    return ToolSpec(
+        name="list_windows",
+        description="List the open windows with their id, app and title, the topmost first.",
+        params=NoParams,
+        tier=RiskTier.READ,
+        handler=run,
+    )
+
+
+def take_screenshot_spec(backend: OSBackend, folder: Path) -> ToolSpec[Any]:
+    def run(_: NoParams) -> ActionResult:
+        if any(is_off_limits(w) and not w.minimized for w in backend.windows()):
+            return ActionResult(
+                ok=False,
+                message="A private browser window or password manager is open. "
+                "Minimize it first, then ask again.",
+            )
+        path = folder / f"{backend.now():%Y-%m-%d %H-%M-%S-%f}.png"
+        backend.screenshot(path)
+        return ActionResult(ok=True, message=f"Saved a screenshot as {path}")
+
+    return ToolSpec(
+        name="take_screenshot",
+        description="Save a picture of the screen on this PC. You cannot see it.",
+        params=NoParams,
+        tier=RiskTier.LOW,
+        handler=run,
+    )
+
+
+def focus_window_spec(backend: OSBackend, apps: Mapping[str, str]) -> ToolSpec[Any]:
+    class FocusWindowParams(ToolParams):
+        window: Annotated[WindowRef, _resolver(backend, apps)] = Field(description=_WINDOW_HELP)
+
+    def run(params: FocusWindowParams) -> ActionResult:
+        window = _window_of(backend, params.window)
+        if backend.focus_window(window.id):
+            return ActionResult(ok=True, message=f"{window.title} is in front.")
+        return ActionResult(ok=False, message=f"Windows did not bring {window.title} to the front.")
+
+    return ToolSpec(
+        name="focus_window",
+        description="Bring a window to the front, restoring it if it is minimized.",
+        params=FocusWindowParams,
+        tier=RiskTier.LOW,
+        handler=run,
+    )
+
+
+def minimize_window_spec(backend: OSBackend, apps: Mapping[str, str]) -> ToolSpec[Any]:
+    class MinimizeWindowParams(ToolParams):
+        window: Annotated[WindowRef, _resolver(backend, apps)] = Field(description=_WINDOW_HELP)
+
+    def run(params: MinimizeWindowParams) -> ActionResult:
+        window = _window_of(backend, params.window)
+        backend.minimize_window(window.id)
+        return ActionResult(ok=True, message=f"Asked {window.title} to minimize.")
+
+    return ToolSpec(
+        name="minimize_window",
+        description="Minimize a window.",
+        params=MinimizeWindowParams,
+        tier=RiskTier.LOW,
+        handler=run,
+    )
+
+
+def close_app_spec(backend: OSBackend, apps: Mapping[str, str]) -> ToolSpec[Any]:
+    choices = ", ".join(sorted(apps)) or "none"
+    # Compared by file name, because Windows starts some apps, such as Notepad, through a stub
+    # that lives in another folder than the app itself.
+    programs = {PureWindowsPath(path).name.lower() for path in apps.values()}
+
+    class CloseAppParams(ToolParams):
+        window: Annotated[WindowRef, _resolver(backend, apps)] = Field(description=_WINDOW_HELP)
+
+        @field_validator("window")
+        @classmethod
+        def _require_allowed(cls, value: WindowRef) -> WindowRef:
+            if value.app not in programs:
+                raise ValueError(f"not a window of an allowed app; allowed apps: {choices}")
+            return value
+
+    def run(params: CloseAppParams) -> ActionResult:
+        window = _window_of(backend, params.window)
+        backend.close_window(window.id)
+        deadline = time.monotonic() + _CLOSE_S
+        while any(w.id == window.id for w in backend.windows()):
+            if time.monotonic() > deadline:
+                return ActionResult(
+                    ok=False,
+                    message=f"Asked {window.title} to close, but it is still open. "
+                    "It may be asking about unsaved work.",
+                )
+            time.sleep(0.1)
+        return ActionResult(ok=True, message=f"Closed {window.title}.")
+
+    return ToolSpec(
+        name="close_app",
+        description=(
+            "Close one window of an allowed app, as its X button does. It is never forced. "
+            f"Allowed apps: {choices}."
+        ),
+        params=CloseAppParams,
+        tier=RiskTier.SENSITIVE,
+        handler=run,
+    )
+
+
+def type_text_spec(
+    backend: OSBackend, apps: Mapping[str, str], cancelled: Callable[[], bool]
+) -> ToolSpec[Any]:
+    class TypeTextParams(ToolParams):
+        window: Annotated[WindowRef, _resolver(backend, apps)] = Field(description=_WINDOW_HELP)
+        text: str = Field(
+            min_length=1, max_length=500, description="One line of text. Enter is never pressed."
+        )
+
+        @field_validator("window")
+        @classmethod
+        def _refuse_terminals(cls, value: WindowRef) -> WindowRef:
+            if _is_terminal(_window_of(backend, value)):
+                raise ValueError("typing into a terminal is not allowed")
+            return value
+
+        @field_validator("text")
+        @classmethod
+        def _require_one_line(cls, value: str) -> str:
+            if not is_plain_line(value):
+                raise ValueError("must be one line without control characters")
+            return value
+
+    def obstacle(window: int) -> str | None:
+        """Return why typing must not go on. Checked before every character."""
+        # Read first, because it can take a while and the rest could change in the meantime.
+        field = backend.focused_field()
+        if cancelled():
+            return "it was cancelled"
+        if backend.is_input_active():
+            return "a key or mouse button was pressed"
+        if backend.is_pointer_in_corner():
+            return "the mouse pointer is in a corner of the screen"
+        if backend.foreground_window() != window:
+            return "another window came to the front"
+        if field is not None and field.password:
+            return "a password field is selected"
+        if field is None or not field.editable:
+            return _NO_FIELD
+        return None
+
+    def wait_until(ready: Callable[[], bool], seconds: float) -> bool:
+        deadline = time.monotonic() + seconds
+        while not ready():
+            if cancelled() or time.monotonic() > deadline:
+                return False
+            time.sleep(_KEY_GAP_S)
+        return True
+
+    def run(params: TypeTextParams) -> ActionResult:
+        # The Enter that approved this may still be down, and would repeat in the new window.
+        if not wait_until(lambda: not backend.is_input_active(), _KEYS_RELEASED_S):
+            return ActionResult(ok=False, message="Typed nothing, because a key was held down.")
+        window = _window_of(backend, params.window)
+        if not backend.focus_window(window.id):
+            return ActionResult(
+                ok=False, message=f"Typed nothing. {window.title} did not come to the front."
+            )
+        reason = obstacle(window.id)
+        # An app needs a moment to put the cursor back in its text field.
+        deadline = time.monotonic() + _FIELD_READY_S
+        while reason == _NO_FIELD and time.monotonic() < deadline:
+            time.sleep(_KEY_GAP_S)
+            reason = obstacle(window.id)
+        typed = 0
+        while reason is None:
+            try:
+                backend.type_character(params.text[typed])
+            except OSError:
+                reason = "Windows refused the next one"
+                break
+            typed += 1
+            if typed == len(params.text):
+                return ActionResult(
+                    ok=True, message=f"Typed {typed} characters into {window.title}."
+                )
+            time.sleep(_KEY_GAP_S)
+            reason = obstacle(window.id)
+        return ActionResult(
+            ok=False,
+            message=f"Typed {typed} of {len(params.text)} characters into {window.title}, "
+            f"then stopped because {reason}.",
+        )
+
+    return ToolSpec(
+        name="type_text",
+        description=(
+            "Type one line of text into the text field that is selected in a window. Never "
+            "presses Enter, and refuses password fields, terminals and private windows."
+        ),
+        params=TypeTextParams,
+        tier=RiskTier.SENSITIVE,
+        handler=run,
+        unlogged=frozenset({"text"}),
+    )

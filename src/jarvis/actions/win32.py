@@ -1,0 +1,342 @@
+"""Windows calls for windows, keys and power. The rules for using them live in the tools."""
+
+import ctypes
+import time
+from collections.abc import Sequence
+from ctypes import wintypes
+from pathlib import PureWindowsPath
+
+from jarvis.actions.text import one_line
+
+_INPUT_MOUSE, _INPUT_KEYBOARD = 0, 1
+_EXTENDED, _KEY_UP, _UNICODE = 0x1, 0x2, 0x4
+_VK_PACKET = 0xE7
+_MAX_TITLE = 200
+
+
+class _MouseInput(ctypes.Structure):
+    _fields_ = (
+        ("dx", wintypes.LONG),
+        ("dy", wintypes.LONG),
+        ("mouseData", wintypes.DWORD),
+        ("dwFlags", wintypes.DWORD),
+        ("time", wintypes.DWORD),
+        ("dwExtraInfo", ctypes.c_size_t),
+    )
+
+
+class _KeyInput(ctypes.Structure):
+    _fields_ = (
+        ("wVk", wintypes.WORD),
+        ("wScan", wintypes.WORD),
+        ("dwFlags", wintypes.DWORD),
+        ("time", wintypes.DWORD),
+        ("dwExtraInfo", ctypes.c_size_t),
+    )
+
+
+class _InputUnion(ctypes.Union):
+    _fields_ = (("mi", _MouseInput), ("ki", _KeyInput))
+
+
+class Input(ctypes.Structure):
+    _anonymous_ = ("u",)
+    _fields_ = (("type", wintypes.DWORD), ("u", _InputUnion))
+
+
+class _Luid(ctypes.Structure):
+    _fields_ = (("low", wintypes.DWORD), ("high", wintypes.LONG))
+
+
+class _Privileges(ctypes.Structure):
+    _fields_ = (("count", wintypes.DWORD), ("luid", _Luid), ("attributes", wintypes.DWORD))
+
+
+# Private instances, so these signatures cannot clash with those of other libraries.
+user32 = ctypes.WinDLL("user32", use_last_error=True)
+kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+powrprof = ctypes.WinDLL("powrprof", use_last_error=True)
+dwmapi = ctypes.WinDLL("dwmapi")
+
+_EnumWindowsProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+user32.EnumWindows.argtypes = [_EnumWindowsProc, wintypes.LPARAM]
+user32.GetForegroundWindow.restype = wintypes.HWND
+user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, wintypes.LPDWORD]
+user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+user32.ShowWindowAsync.argtypes = [wintypes.HWND, ctypes.c_int]
+user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(Input), ctypes.c_int]
+user32.SendInput.restype = wintypes.UINT
+user32.GetAsyncKeyState.restype = ctypes.c_short
+for _name in ("IsWindowVisible", "IsIconic", "SetForegroundWindow"):
+    getattr(user32, _name).argtypes = [wintypes.HWND]
+user32.OpenClipboard.argtypes = [wintypes.HWND]
+user32.GetClipboardData.argtypes = [wintypes.UINT]
+user32.GetClipboardData.restype = wintypes.HANDLE
+kernel32.GlobalSize.argtypes = [wintypes.HANDLE]
+kernel32.GlobalSize.restype = ctypes.c_size_t
+kernel32.GlobalLock.argtypes = [wintypes.HANDLE]
+kernel32.GlobalLock.restype = ctypes.c_void_p
+kernel32.GlobalUnlock.argtypes = [wintypes.HANDLE]
+kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+kernel32.OpenProcess.restype = wintypes.HANDLE
+kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+kernel32.QueryFullProcessImageNameW.argtypes = [
+    wintypes.HANDLE,
+    wintypes.DWORD,
+    wintypes.LPWSTR,
+    wintypes.LPDWORD,
+]
+advapi32.OpenProcessToken.argtypes = [
+    wintypes.HANDLE,
+    wintypes.DWORD,
+    ctypes.POINTER(wintypes.HANDLE),
+]
+advapi32.LookupPrivilegeValueW.argtypes = [
+    wintypes.LPCWSTR,
+    wintypes.LPCWSTR,
+    ctypes.POINTER(_Luid),
+]
+advapi32.AdjustTokenPrivileges.argtypes = [
+    wintypes.HANDLE,
+    wintypes.BOOL,
+    ctypes.POINTER(_Privileges),
+    wintypes.DWORD,
+    ctypes.c_void_p,
+    ctypes.c_void_p,
+]
+powrprof.SetSuspendState.argtypes = [wintypes.BOOLEAN] * 3
+powrprof.SetSuspendState.restype = wintypes.BOOLEAN
+dwmapi.DwmGetWindowAttribute.argtypes = [
+    wintypes.HWND,
+    wintypes.DWORD,
+    ctypes.c_void_p,
+    wintypes.DWORD,
+]
+
+
+def _error() -> OSError:
+    return ctypes.WinError(ctypes.get_last_error())
+
+
+def _text(function: object, window: int, size: int) -> str:
+    buffer = ctypes.create_unicode_buffer(size)
+    function(window, buffer, size)  # type: ignore[operator]
+    # The cut can split an emoji, and a web page can put line breaks in its title.
+    return one_line(buffer.value)
+
+
+def _is_cloaked(window: int) -> bool:
+    """Whether Windows hides it, such as a suspended Store app or one on another desktop."""
+    cloaked = wintypes.DWORD()
+    dwmapi.DwmGetWindowAttribute(window, 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked))
+    return bool(cloaked.value)
+
+
+def list_windows() -> list[int]:
+    """Return the visible windows with a title, topmost first."""
+    found: list[int] = []
+
+    def visit(window: int, _: int) -> bool:
+        found.append(window)
+        return True
+
+    if not user32.EnumWindows(_EnumWindowsProc(visit), 0):
+        raise _error()
+    return [
+        window
+        for window in found
+        if user32.IsWindowVisible(window)
+        and not _is_cloaked(window)
+        and window_class(window) != "Progman"
+        and window_title(window)
+    ]
+
+
+def window_title(window: int) -> str:
+    return _text(user32.GetWindowTextW, window, _MAX_TITLE + 1)
+
+
+def window_class(window: int) -> str:
+    return _text(user32.GetClassNameW, window, 257)
+
+
+def is_minimized(window: int) -> bool:
+    return bool(user32.IsIconic(window))
+
+
+def window_app(window: int) -> str:
+    """Return the file name of the window's program in lower case, or "" if it is not known."""
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(window, ctypes.byref(pid))
+    process = kernel32.OpenProcess(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not process:
+        return ""
+    try:
+        size = wintypes.DWORD(32768)
+        path = ctypes.create_unicode_buffer(size.value)
+        if not kernel32.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size)):
+            return ""
+        return PureWindowsPath(path.value).name.lower()
+    finally:
+        kernel32.CloseHandle(process)
+
+
+def foreground_window() -> int | None:
+    window: int | None = user32.GetForegroundWindow()
+    return window
+
+
+def focus_window(window: int) -> bool:
+    if is_minimized(window):
+        user32.ShowWindowAsync(window, 9)  # SW_RESTORE
+    # Windows lets a program change the front window only if it caused the latest input. An empty
+    # mouse move counts as input, but moves nothing and presses nothing.
+    nothing = Input(type=_INPUT_MOUSE)
+    user32.SendInput(1, ctypes.byref(nothing), ctypes.sizeof(Input))
+    user32.SetForegroundWindow(window)
+    deadline = time.perf_counter() + 1
+    while time.perf_counter() < deadline:
+        if foreground_window() == window and not is_minimized(window):
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def minimize_window(window: int) -> None:
+    if not user32.ShowWindowAsync(window, 6):  # SW_MINIMIZE
+        raise _error()
+
+
+def close_window(window: int) -> None:
+    """Ask the window to close, as its X button does. It may refuse or ask to save first."""
+    if not user32.PostMessageW(window, 0x0010, 0, 0):  # WM_CLOSE
+        raise _error()
+
+
+def _send(downs_and_ups: Sequence[tuple[int, int, int]]) -> None:
+    """Insert key events given as (virtual key, scan code, flags) in one call.
+
+    Each press travels with its release, so no key can stay down if Jarvis is stopped or crashes.
+    """
+
+    def insert(events: Sequence[tuple[int, int, int]]) -> int:
+        batch = (Input * len(events))()
+        for item, (key, scan, flags) in zip(batch, events, strict=True):
+            item.type = _INPUT_KEYBOARD
+            item.ki.wVk, item.ki.wScan, item.ki.dwFlags = key, scan, flags
+        return int(user32.SendInput(len(events), batch, ctypes.sizeof(Input)))
+
+    if insert(downs_and_ups) != len(downs_and_ups):
+        error = _error()
+        insert([event for event in downs_and_ups if event[2] & _KEY_UP])
+        raise error
+
+
+def type_character(character: str) -> None:
+    units = character.encode("utf-16-le")
+    _send(
+        [
+            (0, int.from_bytes(units[i : i + 2], "little"), flags)
+            for i in range(0, len(units), 2)
+            for flags in (_UNICODE, _UNICODE | _KEY_UP)
+        ]
+    )
+
+
+def press_key(key: int) -> None:
+    _send([(key, 0, _EXTENDED), (key, 0, _EXTENDED | _KEY_UP)])
+
+
+def is_input_active() -> bool:
+    """Whether a key or mouse button is down, or was pressed since the last call.
+
+    Characters that Jarvis types do not count.
+    """
+    # Every key is read, because reading it also resets "pressed since the last call".
+    states = [user32.GetAsyncKeyState(key) for key in range(1, 0xFF) if key != _VK_PACKET]
+    return any(state & 0x8001 for state in states)
+
+
+def is_pointer_in_corner() -> bool:
+    point = wintypes.POINT()
+    if not user32.GetCursorPos(ctypes.byref(point)):
+        return False
+    width, height = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
+    return point.x in (0, width - 1) and point.y in (0, height - 1)
+
+
+def lock() -> None:
+    if not user32.LockWorkStation():
+        raise _error()
+
+
+def _set_shutdown_privilege(enabled: bool) -> None:
+    """Windows requires this privilege for sleep, and gives it to standard users switched off."""
+    token = wintypes.HANDLE()
+    # TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY
+    if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), 0x28, ctypes.byref(token)):
+        raise _error()
+    try:
+        wanted = _Privileges(count=1, attributes=0x2 if enabled else 0)
+        if not advapi32.LookupPrivilegeValueW(
+            None, "SeShutdownPrivilege", ctypes.byref(wanted.luid)
+        ):
+            raise _error()
+        adjusted = advapi32.AdjustTokenPrivileges(token, False, ctypes.byref(wanted), 0, None, None)
+        # It also succeeds without changing anything, and says so only in the error code.
+        if not adjusted or ctypes.get_last_error():
+            raise _error()
+    finally:
+        kernel32.CloseHandle(token)
+
+
+def sleep() -> None:
+    """Suspend the PC. Returns once it has woken up."""
+    _set_shutdown_privilege(True)
+    try:
+        if not powrprof.SetSuspendState(False, False, False):
+            raise _error()
+    finally:
+        _set_shutdown_privilege(False)
+
+
+def _clipboard_number(clipboard_format: int) -> int | None:
+    """Read a DWORD from the open clipboard."""
+    memory = user32.GetClipboardData(clipboard_format)
+    if not memory or kernel32.GlobalSize(memory) < ctypes.sizeof(wintypes.DWORD):
+        return None
+    address = kernel32.GlobalLock(memory)
+    if not address:
+        return None
+    try:
+        return wintypes.DWORD.from_address(address).value
+    finally:
+        kernel32.GlobalUnlock(memory)
+
+
+def is_clipboard_private() -> bool:
+    """Whether the program that filled the clipboard asked for it to be kept out of a history.
+
+    Password managers do. Chromium browsers do it only for passwords, with a permission set to 0.
+    """
+    for mark in ("ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore"):
+        if user32.IsClipboardFormatAvailable(user32.RegisterClipboardFormatW(mark)):
+            return True
+    permissions = [
+        number
+        for name in ("CanIncludeInClipboardHistory", "CanUploadToCloudClipboard")
+        if user32.IsClipboardFormatAvailable(number := user32.RegisterClipboardFormatW(name))
+    ]
+    if not permissions:
+        return False
+    if not user32.OpenClipboard(None):
+        raise _error()
+    try:
+        # One that cannot be read counts as a refusal.
+        return any(not _clipboard_number(permission) for permission in permissions)
+    finally:
+        user32.CloseClipboard()

@@ -1,21 +1,62 @@
 import json
 import os
+import socket
+import subprocess
+import sys
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import mss
+import pyperclip
 import pytest
+import sounddevice
 
-from jarvis.actions.windows import BatteryStatus, SystemStatus
+from jarvis.actions import uia, win32
+from jarvis.actions.uia import FocusedField
+from jarvis.actions.windows import (
+    BatteryStatus,
+    MediaKey,
+    SystemStatus,
+    Volume,
+    WindowInfo,
+    WindowsBackend,
+)
 from jarvis.config import Settings
 from jarvis.safety.approval import ApprovalRequest
 
 Rows = Callable[[], list[dict[str, Any]]]
 
 
+NOTEPAD = WindowInfo(id=11, app="notepad.exe", title="Untitled - Notepad")
+BROWSER = WindowInfo(id=22, app="chrome.exe", title="News - Google Chrome")
+TERMINAL = WindowInfo(id=33, app="windowsterminal.exe", title="jarvis chat")
+INCOGNITO = WindowInfo(
+    id=44,
+    app="chrome.exe",
+    title="Secret plans - Google Chrome",
+    accessible_name="Secret plans - Google Chrome (Incognito)",
+)
+
+
 class FakeBackend:
+    """A PC in memory. `effects` lists everything that would have changed the real one."""
+
     def __init__(self) -> None:
+        self.effects: list[tuple[object, ...]] = []
+        self.open_windows = [TERMINAL, NOTEPAD, BROWSER]
+        self.foreground: int | None = TERMINAL.id
+        self.field: FocusedField | None = FocusedField(editable=True, password=False)
+        self.typed = ""
+        self.on_type: Callable[[], None] = lambda: None
+        self.input_held = False
+        self.pointer_in_corner = False
+        self.refuses_focus = False
+        self.refuses_to_close = False
+        self.current_volume = Volume(percent=40, muted=False)
+        self.clipboard = "copied text"
+        self.clipboard_private = False
         self.launched: list[str] = []
         self.launch_error: OSError | None = None
         self.battery: BatteryStatus | None = None
@@ -37,6 +78,84 @@ class FakeBackend:
         if self.launch_error:
             raise self.launch_error
         self.launched.append(executable)
+        self.effects.append(("launch", executable))
+
+    def open_with_default_app(self, target: str) -> None:
+        self.effects.append(("open", target))
+
+    def volume(self) -> Volume:
+        return self.current_volume
+
+    def set_volume(self, percent: int) -> None:
+        self.effects.append(("volume", percent))
+        self.current_volume = Volume(percent=percent, muted=self.current_volume.muted)
+
+    def set_muted(self, muted: bool) -> None:
+        self.effects.append(("muted", muted))
+        self.current_volume = Volume(percent=self.current_volume.percent, muted=muted)
+
+    def press_media_key(self, key: MediaKey) -> None:
+        self.effects.append(("media", key))
+
+    def lock(self) -> None:
+        self.effects.append(("lock",))
+
+    def sleep(self) -> None:
+        self.effects.append(("sleep",))
+
+    def screenshot(self, path: Path) -> None:
+        self.effects.append(("screenshot", path))
+
+    def windows(self) -> list[WindowInfo]:
+        return list(self.open_windows)
+
+    def foreground_window(self) -> int | None:
+        return self.foreground
+
+    def focus_window(self, window: int) -> bool:
+        self.effects.append(("focus", window))
+        if not self.refuses_focus:
+            self.foreground = window
+        return not self.refuses_focus
+
+    def minimize_window(self, window: int) -> None:
+        self.effects.append(("minimize", window))
+
+    def close_window(self, window: int) -> None:
+        self.effects.append(("close", window))
+        if not self.refuses_to_close:
+            self.open_windows = [w for w in self.open_windows if w.id != window]
+
+    def focused_field(self) -> FocusedField | None:
+        return self.field
+
+    def is_input_active(self) -> bool:
+        return self.input_held
+
+    def is_pointer_in_corner(self) -> bool:
+        return self.pointer_in_corner
+
+    def type_character(self, character: str) -> None:
+        self.effects.append(("type", character))
+        self.typed += character
+        self.on_type()
+
+    def is_clipboard_private(self) -> bool:
+        return self.clipboard_private
+
+    def read_clipboard(self) -> str:
+        return self.clipboard
+
+    def write_clipboard(self, text: str) -> None:
+        self.effects.append(("copy", text))
+        self.clipboard = text
+
+
+class Untouchable:
+    """Stands in for a Windows library that a test must not reach."""
+
+    def __getattr__(self, name: str) -> Any:
+        pytest.fail(f"a test reached the real Windows function {name}")
 
 
 class FakeConsole:
@@ -91,6 +210,33 @@ def isolated_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
             monkeypatch.delenv(name)
     monkeypatch.setitem(Settings.model_config, "env_file", None)
     monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
+
+
+@pytest.fixture(autouse=True)
+def no_real_pc(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail any test that would reach the keyboard, windows, sound, screen, network or an app."""
+
+    def refuse(*_: object, **__: object) -> Any:
+        pytest.fail("a test reached the real PC")
+
+    real_popen = subprocess.Popen
+
+    def start_only_python(command: Any, *args: Any, **kwargs: Any) -> Any:
+        return (real_popen if command[0] == sys.executable else refuse)(command, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", start_only_python)
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    for name in ("InputStream", "OutputStream", "RawInputStream", "RawOutputStream"):
+        monkeypatch.setattr(sounddevice, name, refuse)
+    monkeypatch.setattr(sounddevice, "query_devices", refuse)
+    for library in ("user32", "kernel32", "advapi32", "powrprof", "dwmapi"):
+        monkeypatch.setattr(win32, library, Untouchable())
+    monkeypatch.setattr(uia, "_automation", refuse)
+    monkeypatch.setattr(os, "startfile", refuse)
+    monkeypatch.setattr(pyperclip, "copy", refuse)
+    monkeypatch.setattr(pyperclip, "paste", refuse)
+    monkeypatch.setattr(mss, "MSS", refuse)
+    monkeypatch.setattr(WindowsBackend, "_speakers", refuse)
 
 
 @pytest.fixture

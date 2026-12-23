@@ -7,6 +7,8 @@ from pydantic_settings import SettingsError
 from jarvis.config import PROJECT_ROOT, Settings, system_directory
 from jarvis.safety.policy import Decision
 
+SHIPPED = {"open_app": Decision.ASK, "open_url": Decision.ASK}
+
 
 def _use_env_file(monkeypatch: pytest.MonkeyPatch, path: Path, text: str) -> None:
     path.write_text(text, "utf-8")
@@ -18,7 +20,7 @@ def test_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = Settings()
     notepad = Path(settings.allowed_apps["notepad"])
     assert notepad == system_directory() / "notepad.exe"
-    assert settings.tool_overrides == {"open_app": Decision.ASK}
+    assert settings.tool_overrides == SHIPPED
     assert settings.anthropic_api_key is None
     assert settings.audit_path == PROJECT_ROOT / "data" / "audit.jsonl"
 
@@ -46,7 +48,7 @@ def test_key_is_not_shown(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_overrides_merge_with_the_shipped_ones(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("JARVIS_TOOL_OVERRIDES", '{"get_time": "ask"}')
-    assert Settings().tool_overrides == {"open_app": Decision.ASK, "get_time": Decision.ASK}
+    assert Settings().tool_overrides == {**SHIPPED, "get_time": Decision.ASK}
 
 
 @pytest.mark.parametrize(
@@ -87,12 +89,26 @@ def test_app_names_are_normalized(monkeypatch: pytest.MonkeyPatch) -> None:
         ("JARVIS_PTT_KEY", "escape"),
         ("JARVIS_PTT_KEY", "pause"),
         ("JARVIS_STT_ENGINE", "cloud"),
+        ("JARVIS_FILE_ROOTS", '["Documents"]'),
+        ("JARVIS_FILE_ROOTS", '["C:/"]'),
+        ("JARVIS_FILE_ROOTS", '["C:Documents"]'),
+        ("JARVIS_FILE_ROOTS", '["//server/share"]'),
+        ("JARVIS_FILE_ROOTS", '["C:/Users/a/../b"]'),
+        ("JARVIS_FILE_ROOTS", '["C:/Users/a/AppData/Local"]'),
+        ("JARVIS_FILE_ROOTS", '["C:/Users/a/.ssh"]'),
     ],
 )
 def test_bad_values_fail(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
     monkeypatch.setenv(name, value)
     with pytest.raises((ValidationError, SettingsError)):
         Settings()
+
+
+def test_file_folders(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    assert Settings().file_roots == []
+    assert Settings().workspace_dir == tmp_path / "data" / "files"
+    monkeypatch.setenv("JARVIS_FILE_ROOTS", '["C:/Users/a/Documents"]')
+    assert Settings().file_roots == [Path("C:/Users/a/Documents")]
 
 
 def test_voice_settings(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -119,4 +135,4 @@ def test_example_env_file_is_valid(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
         line.removeprefix("# ") for line in lines if "=" in line and "JARVIS_DATA" not in line
     ]
     _use_env_file(monkeypatch, tmp_path / ".env", "\n".join(enabled))
-    assert Settings().tool_overrides == {"open_app": Decision.ASK}
+    assert Settings().tool_overrides == SHIPPED

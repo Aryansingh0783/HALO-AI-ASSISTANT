@@ -4,12 +4,25 @@ import os
 import subprocess
 from datetime import datetime
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Literal, Protocol
 
 import psutil
+import pyperclip
 from pydantic import BaseModel
 
+from jarvis.actions import win32
+from jarvis.actions.uia import FocusedField, chromium_name, focused_field
 from jarvis.config import system_directory
+
+MediaKey = Literal["play_pause", "next", "previous", "stop"]
+_MEDIA_KEYS: dict[MediaKey, int] = {
+    "next": 0xB0,
+    "previous": 0xB1,
+    "stop": 0xB2,
+    "play_pause": 0xB3,
+}
+# Opera and Chrome mark a private window only in its name for screen readers, not in the title.
+_CHROMIUM_CLASS = "Chrome_WidgetWin_1"
 
 _GB = 1024**3
 
@@ -28,13 +41,78 @@ class SystemStatus(BaseModel):
     battery: BatteryStatus | None
 
 
+class Volume(BaseModel):
+    percent: int
+    muted: bool
+
+
+class WindowInfo(BaseModel):
+    id: int
+    app: str
+    title: str
+    window_class: str = ""
+    # None if the window should have one but it could not be read.
+    accessible_name: str | None = ""
+    minimized: bool = False
+
+
 class OSBackend(Protocol):
+    """Methods raise OSError, or an error of the library they use, if Windows refuses."""
+
     def now(self) -> datetime: ...
 
     def system_status(self) -> SystemStatus: ...
 
     def launch(self, executable: str) -> None:
         """Start the program, or raise OSError."""
+
+    def open_with_default_app(self, target: str) -> None:
+        """Open a checked document path or web address."""
+
+    def volume(self) -> Volume: ...
+
+    def set_volume(self, percent: int) -> None: ...
+
+    def set_muted(self, muted: bool) -> None: ...
+
+    def press_media_key(self, key: MediaKey) -> None: ...
+
+    def lock(self) -> None: ...
+
+    def sleep(self) -> None: ...
+
+    def screenshot(self, path: Path) -> None:
+        """Save all monitors as a new PNG file."""
+
+    def windows(self) -> list[WindowInfo]:
+        """Return the visible windows, topmost first."""
+
+    def foreground_window(self) -> int | None: ...
+
+    def focus_window(self, window: int) -> bool:
+        """Return whether the window is now in front."""
+
+    def minimize_window(self, window: int) -> None: ...
+
+    def close_window(self, window: int) -> None:
+        """Ask the window to close, without forcing it."""
+
+    def focused_field(self) -> FocusedField | None:
+        """Describe the control that would receive typed text, or None if that is not known."""
+
+    def is_input_active(self) -> bool:
+        """Whether a key or mouse button is down, or was pressed since the last call."""
+
+    def is_pointer_in_corner(self) -> bool: ...
+
+    def type_character(self, character: str) -> None:
+        """Press and release in one step, so that no key can stay down."""
+
+    def is_clipboard_private(self) -> bool: ...
+
+    def read_clipboard(self) -> str: ...
+
+    def write_clipboard(self, text: str) -> None: ...
 
 
 class WindowsBackend:
@@ -68,3 +146,96 @@ class WindowsBackend:
             stderr=subprocess.DEVNULL,
             creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP,
         )
+
+    def open_with_default_app(self, target: str) -> None:
+        os.startfile(target)  # noqa: S606
+
+    def _speakers(self) -> Any:
+        # Loaded on first use, because these libraries slow down every start.
+        from pycaw.utils import AudioUtilities
+
+        return AudioUtilities.GetSpeakers().EndpointVolume
+
+    def volume(self) -> Volume:
+        speakers = self._speakers()
+        return Volume(
+            percent=round(speakers.GetMasterVolumeLevelScalar() * 100),
+            muted=bool(speakers.GetMute()),
+        )
+
+    def set_volume(self, percent: int) -> None:
+        self._speakers().SetMasterVolumeLevelScalar(percent / 100, None)
+
+    def set_muted(self, muted: bool) -> None:
+        self._speakers().SetMute(muted, None)
+
+    def press_media_key(self, key: MediaKey) -> None:
+        win32.press_key(_MEDIA_KEYS[key])
+
+    def lock(self) -> None:
+        win32.lock()
+
+    def sleep(self) -> None:
+        win32.sleep()
+
+    def screenshot(self, path: Path) -> None:
+        import mss
+        import mss.tools
+
+        with mss.MSS() as screen:
+            image = screen.grab(screen.monitors[0])
+        png = mss.tools.to_png(image.rgb, image.size)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("xb") as file:
+            file.write(png or b"")
+
+    def windows(self) -> list[WindowInfo]:
+        found = []
+        for window in win32.list_windows():
+            window_class = win32.window_class(window)
+            found.append(
+                WindowInfo(
+                    id=window,
+                    app=win32.window_app(window),
+                    title=win32.window_title(window),
+                    window_class=window_class,
+                    accessible_name=(
+                        chromium_name(window) if window_class == _CHROMIUM_CLASS else ""
+                    ),
+                    minimized=win32.is_minimized(window),
+                )
+            )
+        return found
+
+    def foreground_window(self) -> int | None:
+        return win32.foreground_window()
+
+    def focus_window(self, window: int) -> bool:
+        return win32.focus_window(window)
+
+    def minimize_window(self, window: int) -> None:
+        win32.minimize_window(window)
+
+    def close_window(self, window: int) -> None:
+        win32.close_window(window)
+
+    def focused_field(self) -> FocusedField | None:
+        return focused_field()
+
+    def is_input_active(self) -> bool:
+        return win32.is_input_active()
+
+    def is_pointer_in_corner(self) -> bool:
+        return win32.is_pointer_in_corner()
+
+    def type_character(self, character: str) -> None:
+        win32.type_character(character)
+
+    def is_clipboard_private(self) -> bool:
+        return win32.is_clipboard_private()
+
+    def read_clipboard(self) -> str:
+        return str(pyperclip.paste())
+
+    def write_clipboard(self, text: str) -> None:
+        pyperclip.copy(text)

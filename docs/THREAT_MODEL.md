@@ -15,11 +15,18 @@ Files, credentials, messages, money, and control of the user's desktop session.
 | Global key monitoring | Polls only the talk key and Esc; no keyboard hook |
 | Tampered speech models | Pinned revision and SHA-256, checked on download |
 | Model picks a harmful or malformed action | Typed schemas, app allowlist, step limit, no shell tool |
-| Path traversal or access to sensitive folders | Normalized paths inside configured roots; `AppData`, `.ssh`, browser profiles and credential stores blocked |
-| Secret leakage | Env or Windows Credential Manager only; redacted audit log |
-| Runaway automation | Stop phrases, Esc, double-Esc, tray stop, pause on physical mouse movement, `pyautogui.FAILSAFE = True` |
+| Path traversal or access to sensitive folders | Real paths, with links resolved, inside configured roots; hidden and system items, `AppData`, browser profiles, credential stores and Jarvis's own code and logs blocked |
+| Opening or creating a file that runs code | Only documents, pictures, sound and video open; only `.txt`, `.md` and `.csv` are created; renaming keeps the type |
+| Data carried out in a web address | `open_url` ships set to ask, and the approval shows the exact address |
+| Typed text that acts as a command or message | One line, Enter never pressed, terminals refused |
+| Typing into the wrong place | Approval names the window; it is checked again, then the front window and the text field before every character |
+| A key left held down | Each press and its release go to Windows in one call |
+| Secret leakage | Env or Windows Credential Manager only; redacted audit log; the key is removed from the environment that opened apps inherit |
+| Runaway automation | Stop phrases, Esc, double-Esc, tray stop, pause on physical mouse movement; typing stops on any key, mouse button, or the pointer in a screen corner (the `pyautogui.FAILSAFE` rule) |
 | Damage beyond the user's own rights | Runs as a standard user, never as administrator |
-| Typing into a password field or private window | Detected and blocked, best effort |
+| Typing into a password field or private window | Detected and blocked, best effort. Unknown text fields are refused. Private windows are recognised by English names only |
+| Clipboard secrets sent to the model | Reading needs approval every time; text marked by a password manager, or that looks like a secret, is refused |
+| Private windows or password managers in lists and screenshots | Left out of lists; no screenshot while one is open and not minimized |
 
 ## Risk tiers
 

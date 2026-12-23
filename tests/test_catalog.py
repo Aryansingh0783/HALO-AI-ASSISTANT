@@ -1,0 +1,171 @@
+"""The policy matrix: which tools exist, and what each one may do without being asked."""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from jarvis.actions.catalog import build_specs
+from jarvis.actions.registry import ActionRegistry
+from jarvis.config import PROJECT_ROOT, Settings
+from jarvis.safety.audit import AuditLogger
+from jarvis.safety.policy import Decision, RiskTier, SafetyPolicy
+from tests.conftest import NOTEPAD, FakeApprover, FakeBackend, Rows
+
+ALLOW, ASK = Decision.ALLOW, Decision.ASK
+MATRIX: dict[str, tuple[int, Decision]] = {
+    "get_time": (0, ALLOW),
+    "get_system_status": (0, ALLOW),
+    "get_volume": (0, ALLOW),
+    "list_windows": (0, ALLOW),
+    "open_app": (1, ASK),
+    "open_url": (1, ASK),
+    "open_file": (1, ALLOW),
+    "search_files": (1, ALLOW),
+    "set_volume": (1, ALLOW),
+    "set_mute": (1, ALLOW),
+    "press_media_key": (1, ALLOW),
+    "focus_window": (1, ALLOW),
+    "minimize_window": (1, ALLOW),
+    "take_screenshot": (1, ALLOW),
+    "write_clipboard": (1, ALLOW),
+    "type_text": (2, ASK),
+    "close_app": (2, ASK),
+    "create_file": (2, ASK),
+    "rename_file": (2, ASK),
+    "read_clipboard": (2, ASK),
+    "lock_pc": (2, ASK),
+    "sleep_pc": (2, ASK),
+}
+ARGUMENTS: dict[str, dict[str, Any]] = {
+    "open_app": {"name": "notepad"},
+    "open_url": {"url": "https://example.com"},
+    "open_file": {"path": "note.txt"},
+    "search_files": {"name": "note"},
+    "set_volume": {"percent": 30},
+    "set_mute": {"muted": True},
+    "press_media_key": {"key": "next"},
+    "focus_window": {"window": "notepad"},
+    "minimize_window": {"window": "notepad"},
+    "write_clipboard": {"text": "hi"},
+    "type_text": {"window": "notepad", "text": "hi"},
+    "close_app": {"window": "notepad"},
+    "create_file": {"path": "new.txt"},
+    "rename_file": {"path": "note.txt", "new_name": "renamed.txt"},
+}
+
+
+@pytest.fixture
+def approver() -> FakeApprover:
+    return FakeApprover()
+
+
+@pytest.fixture
+def workspace() -> Path:
+    folder = Settings().workspace_dir
+    folder.mkdir(parents=True)
+    (folder / "note.txt").write_text("x")
+    return folder
+
+
+@pytest.fixture
+def registry(
+    backend: FakeBackend, approver: FakeApprover, audit_path: Path, workspace: Path
+) -> ActionRegistry:
+    settings = Settings()
+    return ActionRegistry(
+        build_specs(backend, settings, lambda: False),
+        SafetyPolicy(settings.tool_overrides),
+        approver,
+        AuditLogger(audit_path),
+    )
+
+
+def test_every_tool_has_its_tier_and_default(backend: FakeBackend) -> None:
+    settings = Settings()
+    policy = SafetyPolicy(settings.tool_overrides)
+    specs = build_specs(backend, settings, lambda: False)
+    actual = {s.name: (int(s.tier), policy.decide(s.name, s.tier)) for s in specs}
+    assert actual == MATRIX
+    assert not any(spec.tier is RiskTier.FORBIDDEN for spec in specs)
+
+
+@pytest.mark.parametrize("tool", MATRIX)
+def test_every_tool_works_through_the_registry(
+    registry: ActionRegistry, approver: FakeApprover, audit_rows: Rows, tool: str
+) -> None:
+    result = registry.execute(tool, ARGUMENTS.get(tool, {}), transcript="said")
+    assert result.ok, result.message
+    assert len(approver.requests) == (MATRIX[tool][1] is ASK)
+    assert [row["event"] for row in audit_rows()] == ["intent", "ok"]
+
+
+@pytest.mark.parametrize(
+    "tool", [name for name, (_, decision) in MATRIX.items() if decision is ASK]
+)
+def test_a_denied_tool_changes_nothing(
+    registry: ActionRegistry,
+    approver: FakeApprover,
+    backend: FakeBackend,
+    workspace: Path,
+    audit_rows: Rows,
+    tool: str,
+) -> None:
+    approver.answer = False
+    assert not registry.execute(tool, ARGUMENTS.get(tool, {}), transcript="said").ok
+    assert backend.effects == []
+    assert [path.name for path in workspace.iterdir()] == ["note.txt"]
+    assert [row["event"] for row in audit_rows()] == ["denied"]
+
+
+@pytest.mark.parametrize(
+    "tool", ["shell", "shut_down", "restart", "delete_file", "run", "registry"]
+)
+def test_forbidden_actions_do_not_exist(
+    registry: ActionRegistry, audit_rows: Rows, tool: str
+) -> None:
+    assert not registry.execute(tool, {}, transcript="said").ok
+    assert [row["event"] for row in audit_rows()] == ["unknown_tool"]
+
+
+def test_schemas_ask_the_model_for_plain_values(registry: ActionRegistry) -> None:
+    for schema in registry.schemas():
+        for field in schema.input_schema["properties"].values():
+            assert field["type"] in {"string", "integer", "boolean"}
+            assert "$ref" not in json.dumps(field)
+
+
+@pytest.mark.parametrize("tool", ["type_text", "close_app"])
+def test_approval_shows_the_exact_window(
+    registry: ActionRegistry, approver: FakeApprover, tool: str
+) -> None:
+    registry.execute(tool, ARGUMENTS[tool], transcript="said")
+    shown = json.loads(approver.requests[0].args_json)
+    assert shown["window"] == {"id": NOTEPAD.id, "app": "notepad.exe", "title": NOTEPAD.title}
+
+
+def test_jarvis_cannot_touch_its_own_data_through_a_wider_folder(
+    backend: FakeBackend, audit_path: Path, tmp_path: Path
+) -> None:
+    settings = Settings().model_copy(update={"file_roots": [tmp_path]})
+    (settings.data_dir / "log.txt").parent.mkdir(parents=True)
+    (settings.data_dir / "log.txt").write_text("x")
+    (tmp_path / "ok.txt").write_text("x")
+    registry = ActionRegistry(
+        build_specs(backend, settings, lambda: False),
+        SafetyPolicy(),
+        FakeApprover(),
+        AuditLogger(audit_path),
+    )
+
+    def attempt(tool: str, path: Path) -> bool:
+        return registry.execute(tool, {"path": str(path)}, transcript="said").ok
+
+    assert attempt("open_file", tmp_path / "ok.txt")
+    assert not attempt("open_file", settings.data_dir / "log.txt")
+    assert not attempt("create_file", settings.data_dir / "new.txt")
+    project = settings.model_copy(update={"file_roots": [PROJECT_ROOT.parent]})
+    (create,) = (s for s in build_specs(backend, project, lambda: False) if s.name == "create_file")
+    with pytest.raises(ValueError, match="may be used"):
+        create.params(path=str(PROJECT_ROOT / "src" / "new.txt"))

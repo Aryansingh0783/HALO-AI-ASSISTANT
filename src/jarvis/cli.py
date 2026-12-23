@@ -2,6 +2,7 @@
 
 import argparse
 import io
+import os
 import sys
 import unicodedata
 from collections.abc import Callable, Sequence
@@ -63,9 +64,8 @@ def _build_router(
 ) -> "LLMRouter":
     """Raises ValueError or SettingsError if the configuration is unusable."""
     # Imported here so that the other commands do not wait for the SDK to load.
-    from jarvis.actions.apps import open_app_spec
+    from jarvis.actions.catalog import build_specs
     from jarvis.actions.registry import ActionRegistry
-    from jarvis.actions.system import get_system_status_spec, get_time_spec
     from jarvis.actions.windows import WindowsBackend
     from jarvis.brain.anthropic_provider import AnthropicProvider, build_client
     from jarvis.brain.mock import DemoLLM
@@ -77,6 +77,9 @@ def _build_router(
     from jarvis.safety.policy import SafetyPolicy
 
     settings = Settings()
+    # Read once, then dropped, because every app that Jarvis opens would inherit it.
+    for name in [name for name in os.environ if name.upper().startswith("ANTHROPIC_")]:
+        del os.environ[name]
     key = settings.anthropic_api_key.get_secret_value() if settings.anthropic_api_key else ""
     provider: LLMProvider
     if mock:
@@ -88,13 +91,8 @@ def _build_router(
             f"No Anthropic API key. Set ANTHROPIC_API_KEY in {PROJECT_ROOT / '.env'}, "
             "or add --mock to try it without a model."
         )
-    backend = WindowsBackend()
     registry = ActionRegistry(
-        [
-            get_time_spec(backend),
-            get_system_status_spec(backend),
-            open_app_spec(backend, settings.allowed_apps),
-        ],
+        build_specs(WindowsBackend(), settings, cancelled),
         SafetyPolicy(settings.tool_overrides),
         approver or CliApprovalProvider(),
         AuditLogger(settings.audit_path, secrets=[key]),
@@ -104,6 +102,7 @@ def _build_router(
 
 
 def _repl(router: "LLMRouter", read_line: Callable[[str], str]) -> int:
+    from jarvis.audio.loop import is_stop_phrase
     from jarvis.brain.provider import LLMError
     from jarvis.safety.audit import AuditError
 
@@ -120,6 +119,10 @@ def _repl(router: "LLMRouter", read_line: Callable[[str], str]) -> int:
             print("Started a fresh conversation.")
             continue
         if not text:
+            continue
+        if is_stop_phrase(text):
+            # A request that is running is stopped with Ctrl+C, or Esc while Jarvis types.
+            print("Nothing is running.")
             continue
         try:
             print(_printable(router.ask(text)))

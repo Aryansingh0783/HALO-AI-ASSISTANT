@@ -248,3 +248,15 @@ def test_cancelling_at_the_last_moment_runs_nothing(
     assert registry.execute("t", {}, transcript="").ok is False
     assert ran == []
     assert [row["event"] for row in audit_rows()] == ["intent", "interrupted"]
+
+
+@pytest.mark.parametrize(
+    "args", [{"app": "private", "ap": "private"}, {"app": ["private"]}, "private"]
+)
+def test_rejected_private_arguments_are_not_logged(audit_path: Path, args: object) -> None:
+    spec = ToolSpec(
+        "t", "d", App, RiskTier.LOW, lambda _: ActionResult(ok=True, message=""), frozenset({"app"})
+    )
+    registry = ActionRegistry([spec], SafetyPolicy(), FakeApprover(), AuditLogger(audit_path))
+    assert not registry.execute("t", args, transcript="said").ok
+    assert "private" not in audit_path.read_text("ascii")
