@@ -1,0 +1,34 @@
+# Threat model
+
+These are design requirements. `PROGRESS.md` records which phases are built.
+
+## Assets
+Files, credentials, messages, money, and control of the user's desktop session.
+
+## Threats and required controls
+
+| Threat | Control |
+|---|---|
+| Prompt injection from screen, web, files or tool output | Treated as data; every action still passes policy and approval |
+| Speech from TV, music or other people | Voice never approves Tier 2 or 3 |
+| Model picks a harmful or malformed action | Typed schemas, app allowlist, step limit, no shell tool |
+| Path traversal or access to sensitive folders | Normalized paths inside configured roots; `AppData`, `.ssh`, browser profiles and credential stores blocked |
+| Secret leakage | Env or Windows Credential Manager only; redacted audit log |
+| Runaway automation | Stop phrases, Esc, double-Esc, tray stop, pause on physical mouse movement, `pyautogui.FAILSAFE = True` |
+| Damage beyond the user's own rights | Runs as a standard user, never as administrator |
+| Typing into a password field or private window | Detected and blocked, best effort |
+
+## Risk tiers
+
+| Tier | Examples | Default |
+|---|---|---|
+| 0 | time, battery, list windows | allow |
+| 1 | open allowlisted app or http(s) URL, volume, media keys, focus window, write clipboard, open/search sandboxed files, screenshot to local disk | allow |
+| 2 | type text, close app, create/rename file, read clipboard, lock/sleep, settings changes, computer-use click/type, screenshot sent to a cloud model | approval every time |
+| 3 | delete, shell, shutdown/restart, uninstall, registry, network config, send messages/email, purchases, password managers | block |
+
+Every tier is audited. Configuration may make a tool stricter, never looser than its tier.
+
+## Out of scope
+Malware already running as the user, and physical access to an unlocked PC.
+Speaker verification is a convenience, not authentication.

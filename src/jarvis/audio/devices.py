@@ -1,0 +1,51 @@
+"""Audio device discovery."""
+
+from typing import Any
+
+from pydantic import BaseModel
+
+
+class AudioDeviceError(RuntimeError):
+    """The audio system could not be queried."""
+
+
+class AudioDevice(BaseModel):
+    index: int
+    name: str
+    host_api: str
+    input_channels: int
+    output_channels: int
+    default_sample_rate: float
+    is_default_input: bool = False
+    is_default_output: bool = False
+
+
+def _load_backend() -> Any:
+    # Importing sounddevice initialises PortAudio, so keep it out of module import.
+    import sounddevice
+
+    return sounddevice
+
+
+def list_devices(backend: Any | None = None) -> list[AudioDevice]:
+    try:
+        sd = backend if backend is not None else _load_backend()
+        host_apis = sd.query_hostapis()
+        raw_devices = sd.query_devices()
+        default_input, default_output = sd.default.device
+    except Exception as exc:
+        raise AudioDeviceError(f"Could not query audio devices: {exc}") from exc
+
+    return [
+        AudioDevice(
+            index=index,
+            name=" ".join(raw["name"].split()),
+            host_api=host_apis[raw["hostapi"]]["name"],
+            input_channels=raw["max_input_channels"],
+            output_channels=raw["max_output_channels"],
+            default_sample_rate=raw["default_samplerate"],
+            is_default_input=index == default_input,
+            is_default_output=index == default_output,
+        )
+        for index, raw in enumerate(raw_devices)
+    ]
