@@ -1,5 +1,6 @@
 import json
 import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -144,6 +145,11 @@ def test_the_null_device_is_not_someone_who_can_approve(monkeypatch: pytest.Monk
         ("pwd=hunter2", "hunter2"),
         ("-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOY", "lQOY"),
         ("eyJhbGci.eyJzdWIi.c2lnbmF0", "c2lnbmF0"),
+        ("session-eyJhbGci.eyJzdWIi.c2lnbmF0", "c2lnbmF0"),
+        ("my api key is abc123", "abc123"),
+        ("rk_" + "live_" + "a" * 24, "aaaaaa"),
+        ("gho_" + "a" * 30, "aaaaaa"),
+        ("xoxp-" + "1" * 12, "111111"),
         (
             "-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----",
             "MIIEow",
@@ -157,9 +163,20 @@ def test_secrets_are_redacted(tmp_path: Path, text: str, leak: str) -> None:
     assert contains_secret(text) or "configured-secret" in text
 
 
-def test_values_under_secret_keys_are_redacted(tmp_path: Path) -> None:
-    row = _written(tmp_path / "a.jsonl", _record(args={"api_key": "plain", "app": "notepad"}))
-    assert row["args"] == {"api_key": REDACTED, "app": "notepad"}
+@pytest.mark.parametrize(
+    "key",
+    ["api_key", "password", "Passwd", "pwd", "passphrase", "secret", "token", "authorization"]
+    + ["credential", "cookie"],
+)
+def test_values_under_secret_keys_are_redacted(tmp_path: Path, key: str) -> None:
+    row = _written(tmp_path / "a.jsonl", _record(args={key: "plain", "app": "notepad"}))
+    assert row["args"] == {key: REDACTED, "app": "notepad"}
+
+
+def test_crafted_text_does_not_stall_the_secret_search() -> None:
+    start = time.perf_counter()
+    assert not contains_secret("eyJ-" * 25_000)
+    assert time.perf_counter() - start < 1
 
 
 def test_ordinary_text_is_kept_and_long_text_is_marked(tmp_path: Path) -> None:

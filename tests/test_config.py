@@ -1,3 +1,5 @@
+import _winapi
+import json
 from pathlib import Path
 
 import pytest
@@ -101,6 +103,17 @@ def test_app_names_are_normalized(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_bad_values_fail(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
     monkeypatch.setenv(name, value)
     with pytest.raises((ValidationError, SettingsError)):
+        Settings()
+
+
+def test_a_link_into_a_blocked_folder_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    target = tmp_path / "AppData" / "x"
+    target.mkdir(parents=True)
+    _winapi.CreateJunction(str(target), str(tmp_path / "link"))
+    monkeypatch.setenv("JARVIS_FILE_ROOTS", json.dumps([str(tmp_path / "link")]))
+    with pytest.raises(ValidationError):
         Settings()
 
 

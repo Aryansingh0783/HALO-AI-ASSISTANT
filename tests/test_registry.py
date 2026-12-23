@@ -150,9 +150,13 @@ def test_unsuccessful_action_is_recorded_as_failed(harness: Harness, audit_rows:
     assert [row["event"] for row in audit_rows()] == ["intent", "failed"]
 
 
-def test_unknown_tool_is_audited(harness: Harness, audit_rows: Rows) -> None:
-    assert not harness.execute({}, name="shell").ok
-    assert [(row["event"], row["tool"]) for row in audit_rows()] == [("unknown_tool", "shell")]
+def test_unknown_tool_is_audited_without_its_text(harness: Harness, audit_rows: Rows) -> None:
+    assert not harness.execute({"content": "dear diary", "n": 1}, name="append_file").ok
+    assert not harness.execute("dear diary", name="shell").ok
+    assert [(row["event"], row["tool"], row["args"]) for row in audit_rows()] == [
+        ("unknown_tool", "append_file", {"content": "[10 characters]", "n": "[not logged]"}),
+        ("unknown_tool", "shell", "[not logged]"),
+    ]
 
 
 @pytest.mark.parametrize(

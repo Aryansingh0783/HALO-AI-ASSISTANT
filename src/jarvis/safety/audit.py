@@ -26,7 +26,8 @@ _SECRET_VALUE = re.compile(
     r"(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|\Z)"
     r"|\b[sr]k[-_][\w-]{16,}|\bgh[pousr]_\w{20,}|\bAKIA[A-Z0-9]{16}\b"
     r"|\bgithub_pat_\w{20,}|\bglpat-[\w-]{16,}|\bxox[a-z]-[\w-]{10,}|\bAIza[\w-]{30,}"
-    r"|\beyJ[\w-]+\.[\w-]+\.[\w-]+"
+    # Tried once per run of characters, or crafted text could stall the search.
+    r"|(?<![\w-])(?>[\w-]*?\beyJ)[\w-]+\.[\w-]+\.[\w-]+"
     r"|(?<=://)[^/\s:@]+:[^/\s@]+(?=@)"
     r"|(?i:\bbearer\s+)\S+"
     # A longer name such as client_secret_v2 counts only before ":" or "=", to spare plain speech.

@@ -125,6 +125,7 @@ def test_web_addresses_are_normalized(
         "https://",
         "https://user@example.com",
         "https://bank.com:pw@example.com",
+        "https://:bank.com@example.com",
         "https://example.com/" + "a" * 3000,
         "",
     ],

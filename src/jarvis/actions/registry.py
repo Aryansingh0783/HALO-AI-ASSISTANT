@@ -1,7 +1,7 @@
 """Tool specs and the only code path that runs a handler."""
 
 import json
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Set
 from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
@@ -25,6 +25,18 @@ class ActionResult(BaseModel):
     data: JsonValue = None
 
 
+def _mask(args: object, shown: Set[str] = frozenset()) -> object:
+    """Replace the arguments that are not in `shown` by their length."""
+    if not isinstance(args, Mapping):
+        return "[not logged]"
+    return {
+        key: value
+        if key in shown
+        else (f"[{len(value)} characters]" if isinstance(value, str) else "[not logged]")
+        for key, value in args.items()
+    }
+
+
 @dataclass(frozen=True, slots=True)
 class ToolSpec[P: ToolParams]:
     name: str
@@ -38,14 +50,7 @@ class ToolSpec[P: ToolParams]:
     def loggable(self, args: object) -> object:
         if not self.unlogged:
             return args
-        if not isinstance(args, Mapping):
-            return "[not logged]"
-        return {
-            key: value
-            if key in self.params.model_fields and key not in self.unlogged
-            else (f"[{len(value)} characters]" if isinstance(value, str) else "[not logged]")
-            for key, value in args.items()
-        }
+        return _mask(args, self.params.model_fields.keys() - self.unlogged)
 
 
 class ToolSchema(BaseModel):
@@ -110,7 +115,7 @@ class ActionRegistry:
             event="intent",
             tool=name,
             transcript=transcript,
-            args=spec.loggable(raw_args) if spec else raw_args,
+            args=spec.loggable(raw_args) if spec else _mask(raw_args),
         )
         if spec is None:
             return self._finish(record, "unknown_tool", "Unknown tool.")

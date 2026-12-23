@@ -4,6 +4,7 @@ import os
 import re
 import stat
 import time
+import unicodedata
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import Path, PureWindowsPath
 
@@ -23,6 +24,11 @@ _INVALID_CHARACTERS = re.compile(r'[\x00-\x1f<>"|?*]')
 _HIDDEN = stat.FILE_ATTRIBUTE_HIDDEN | stat.FILE_ATTRIBUTE_SYSTEM
 _MAX_SCANNED = 100_000
 _MAX_SCAN_S = 5.0
+
+
+def _comparable(name: str) -> str:
+    # Files from a Mac can store an accent as a separate character.
+    return unicodedata.normalize("NFC", name).casefold()
 
 
 def is_sensitive(names: Iterable[str]) -> bool:
@@ -123,19 +129,28 @@ class FileSandbox:
 
     def search(self, text: str, cancelled: Callable[[], bool]) -> Iterator[Path]:
         """Yield files whose name contains `text`, giving up when it takes too long."""
-        wanted = text.casefold()
+        wanted = _comparable(text)
         deadline = time.monotonic() + _MAX_SCAN_S
         seen: set[Path] = set()
         scanned = 0
+
+        def check() -> None:
+            if cancelled() or scanned > _MAX_SCANNED or time.monotonic() > deadline:
+                raise TimeoutError
+
+        def allows(folder: Path) -> bool:
+            check()
+            return self._allows(folder)
+
         for root in self._roots:
             for folder, folders, files in os.walk(root):
-                folders[:] = [name for name in folders if self._allows(Path(folder, name))]
                 scanned += len(files) + 1
-                if cancelled() or scanned > _MAX_SCANNED or time.monotonic() > deadline:
-                    raise TimeoutError
+                check()
+                folders[:] = [name for name in folders if allows(Path(folder, name))]
                 for name in files:
-                    if wanted not in name.casefold():
+                    if wanted not in _comparable(name):
                         continue
+                    check()
                     try:
                         real = self.existing_file(str(Path(folder, name)))
                     except Refusal:

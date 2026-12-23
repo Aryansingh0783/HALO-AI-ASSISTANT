@@ -1,5 +1,6 @@
 import _winapi
 import ctypes
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +17,7 @@ from jarvis.safety import sandbox as sandbox_module
 from jarvis.safety.approval import ApprovalRequest
 from jarvis.safety.audit import AuditLogger
 from jarvis.safety.policy import Decision, SafetyPolicy
-from jarvis.safety.sandbox import FileSandbox
+from jarvis.safety.sandbox import FileSandbox, is_sensitive
 from tests.conftest import FakeApprover, FakeBackend
 
 
@@ -278,6 +279,45 @@ def test_search_is_limited(files: Files, monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.undo()
     cancelled = search_files_spec(files.sandbox, lambda: True)
     assert "stopped early" in cancelled.handler(cancelled.params(name="n")).message
+
+
+@pytest.mark.parametrize("make", [lambda p: p.write_text(""), lambda p: p.mkdir()])
+def test_search_can_be_cancelled_inside_one_big_folder(files: Files, make: Any) -> None:
+    for number in range(20):
+        make(files.docs / f".n{number}")
+    calls = 0
+
+    def cancelled() -> bool:
+        nonlocal calls
+        calls += 1
+        return calls > 5
+
+    spec = search_files_spec(files.sandbox, cancelled)
+    assert "stopped early" in spec.handler(spec.params(name="n")).message
+    assert calls == 6
+
+
+@pytest.mark.parametrize("stored", ["NFC", "NFD"])
+@pytest.mark.parametrize("asked", ["NFC", "NFD"])
+def test_search_ignores_how_accents_are_stored(files: Files, stored: Any, asked: Any) -> None:
+    files.write(f"docs/{unicodedata.normalize(stored, 'Résumé.txt')}")
+    assert files.search(unicodedata.normalize(asked, "résumé")).message.startswith("Found 1 file")
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["server.key", "cert.pfx", "cert.p12", "a.ppk", "a.jks", "a.keystore", "prod.env", "a.kdbx"]
+    + ["a.opvault", "a.agilekeychain", "a.1pux", "a.pem", "my passphrase.txt", "cookies"]
+    + ["cookies.db", "cookies.sqlite", "Web Data", "wallet.dat", "ntuser.dat"]
+    + ["Application Data", "Local Settings", "System Volume Information"],
+)
+def test_sensitive_names(name: str) -> None:
+    assert is_sensitive([name])
+
+
+def test_file_content_is_not_logged(files: Files, audit_path: Path) -> None:
+    assert files.create("a.txt", "private words").ok
+    assert "private words" not in audit_path.read_text("ascii")
 
 
 def test_create_writes_a_new_file(files: Files) -> None:

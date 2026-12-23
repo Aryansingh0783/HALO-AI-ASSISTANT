@@ -81,8 +81,8 @@ class FakeUser32:
         return number in self.held
 
     def OpenClipboard(self, _: None) -> bool:  # noqa: N802
-        self.clipboard_open = True
-        return True
+        self.clipboard_open = self.succeeds
+        return self.succeeds
 
     def CloseClipboard(self) -> None:  # noqa: N802
         self.clipboard_open = False
@@ -217,6 +217,28 @@ def test_private_clipboard_marks(
     user32.held = {len(mark)}
     assert win32.is_clipboard_private() is private
     assert user32.clipboard_open is False
+
+
+def test_one_refused_clipboard_permission_is_enough(
+    user32: FakeUser32, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    marks = ("CanIncludeInClipboardHistory", "CanUploadToCloudClipboard")
+    values = {len(mark): ctypes.c_uint32(value) for mark, value in zip(marks, (1, 0), strict=True)}
+    memory = SimpleNamespace(
+        GlobalSize=lambda _: 4,
+        GlobalLock=lambda number: ctypes.addressof(values[number]),
+        GlobalUnlock=lambda _: True,
+    )
+    monkeypatch.setattr(win32, "kernel32", memory)
+    user32.held = set(values)
+    assert win32.is_clipboard_private()
+
+
+def test_a_clipboard_that_cannot_be_checked_is_not_read(user32: FakeUser32) -> None:
+    user32.held = {len("CanIncludeInClipboardHistory")}
+    user32.succeeds = False
+    with pytest.raises(OSError):
+        win32.is_clipboard_private()
 
 
 @pytest.mark.parametrize("works", [True, False])
@@ -371,3 +393,54 @@ def test_a_title_cut_inside_an_emoji_stays_readable(
 
     monkeypatch.setattr(user32, "GetWindowTextW", write, raising=False)
     assert win32.window_title(1) == "a" * 199 + "\ufffd"
+
+
+@pytest.mark.parametrize(
+    ("module", "function", "method", "answer"),
+    [
+        (win32, "is_clipboard_private", lambda b: b.is_clipboard_private(), True),
+        (win32, "is_input_active", lambda b: b.is_input_active(), True),
+        (win32, "is_pointer_in_corner", lambda b: b.is_pointer_in_corner(), True),
+        (win32, "foreground_window", lambda b: b.foreground_window(), 7),
+        (win32, "focus_window", lambda b: b.focus_window(1), False),
+        (windows, "focused_field", lambda b: b.focused_field(), None),
+    ],
+)
+def test_safety_answers_reach_the_tools(
+    monkeypatch: pytest.MonkeyPatch, module: Any, function: str, method: Any, answer: object
+) -> None:
+    monkeypatch.setattr(module, function, lambda *_: answer)
+    assert method(WindowsBackend()) is answer
+
+
+def test_program_names_are_lower_case(monkeypatch: pytest.MonkeyPatch) -> None:
+    def name(_: int, __: int, buffer: Any, ___: Any) -> bool:
+        buffer.value = r"C:\x\KeePassXC.exe"
+        return True
+
+    monkeypatch.setattr(win32, "user32", SimpleNamespace(GetWindowThreadProcessId=lambda *_: 1))
+    process = SimpleNamespace(
+        OpenProcess=lambda *_: 1, QueryFullProcessImageNameW=name, CloseHandle=lambda _: True
+    )
+    monkeypatch.setattr(win32, "kernel32", process)
+    assert win32.window_app(1) == "keepassxc.exe"
+
+
+def test_every_visible_window_is_listed(monkeypatch: pytest.MonkeyPatch) -> None:
+    def text(_: int, buffer: Any, __: int) -> int:
+        buffer.value = "x"
+        return 1
+
+    def visit_all(visit: Callable[[int, int], bool], _: int) -> bool:
+        return all(visit(window, 0) for window in (1, 2, 3))
+
+    desktop = SimpleNamespace(
+        EnumWindows=visit_all,
+        IsWindowVisible=lambda window: window != 2,
+        GetWindowTextW=text,
+        GetClassNameW=text,
+        GetForegroundWindow=lambda: 1,
+    )
+    monkeypatch.setattr(win32, "user32", desktop)
+    monkeypatch.setattr(win32, "dwmapi", SimpleNamespace(DwmGetWindowAttribute=lambda *_: 0))
+    assert win32.list_windows() == [1, 3]

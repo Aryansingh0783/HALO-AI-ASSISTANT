@@ -159,12 +159,17 @@ def test_close_is_limited_to_allowed_apps(runner: Runner, backend: FakeBackend) 
     assert backend.effects == [] and not runner.approver.requests
 
 
+@pytest.mark.parametrize("change", [{"title": "Another document"}, {"id": 12}])
 @pytest.mark.parametrize("make", [focus_window_spec, minimize_window_spec, close_app_spec])
 def test_a_window_that_changes_during_approval_is_left_alone(
-    runner: Runner, backend: FakeBackend, monkeypatch: pytest.MonkeyPatch, make: Any
+    runner: Runner,
+    backend: FakeBackend,
+    monkeypatch: pytest.MonkeyPatch,
+    make: Any,
+    change: dict[str, object],
 ) -> None:
     def swap(_: object) -> bool:
-        backend.open_windows = [NOTEPAD.model_copy(update={"title": "Another document"})]
+        backend.open_windows = [NOTEPAD.model_copy(update=change)]
         return True
 
     monkeypatch.setattr(runner.approver, "request", swap)
@@ -176,6 +181,29 @@ def test_a_window_that_changes_during_approval_is_left_alone(
         result = registry.execute(spec.name, args, transcript="said")
         assert not result.ok and result.message == "that window has changed or closed"
     assert backend.effects == []
+
+
+@pytest.mark.parametrize(
+    "app",
+    ["1password", "bitwarden", "dashlane", "enpass", "keepass", "keepassxc", "lastpass"]
+    + ["nordpass", "protonpass", "proton pass"],
+)
+def test_password_managers_are_off_limits(app: str) -> None:
+    assert desktop.is_off_limits(WindowInfo(id=1, app=f"{app}.exe", title="x"))
+
+
+@pytest.mark.parametrize(
+    "app",
+    ["windowsterminal", "windowsterminalpreview", "conhost", "openconsole", "cmd", "powershell"]
+    + ["powershell_ise", "pwsh", "wsl", "bash", "mintty", "putty", "alacritty", "wezterm-gui"]
+    + ["kitty", "hyper", "tabby", "regedit"],
+)
+def test_every_terminal_is_recognised_by_name(
+    runner: Runner, backend: FakeBackend, app: str
+) -> None:
+    backend.open_windows = [WindowInfo(id=77, app=f"{app}.exe", title="x")]
+    result = runner.type(window="77")
+    assert "typing into a terminal" in result.message and backend.effects == []
 
 
 def test_typing_focuses_the_window_first(runner: Runner, backend: FakeBackend) -> None:

@@ -50,7 +50,8 @@ Phase 3. Where the spec disagrees with itself, the stricter reading was taken:
 - "Block private windows" covers every window tool and screenshots, not only typing.
 - Listing windows is Tier 0 and sends their titles to the model. Private ones are left out.
 - `ActionResult.data` is not logged. The clipboard and file lists use it. Text that is typed, copied or
-  saved is logged by length only, or reusing clipboard text would log it after all.
+  saved is logged by length only, or reusing clipboard text would log it after all. The user's own
+  request is logged in full, apart from recognised secrets.
 - File tools use `data/files` until `JARVIS_FILE_ROOTS` names more folders. Any path part that starts
   with a dot is blocked, and so is the project itself.
 - `close_app` compares program names, not full paths, because Windows 11 starts Notepad through a stub.
@@ -77,14 +78,18 @@ Done on this PC: window list, focus, minimize and close, and typing into a test 
 and an emoji; refusal of password, read-only and non-text fields there; the same fields and private windows
 recognised in Edge, and private windows in Opera; Notepad's text field is recognised; volume reading; screenshot; the sleep
 privilege; time, volume, screenshot, window list and stop in `jarvis chat --mock`.
+Also setting the volume, mute, the media keys (caught before a player saw them) and the clipboard tools
+(on a separate clipboard). In `jarvis chat --mock` in Windows Terminal, with simulated key presses: `y`
+approves and the text then arrives in a test window, a `y` typed before the question does not count,
+`n` denies, Esc stops typing at once, Notepad opens and closes, and example.com opens.
 
 The demo for the user, in `jarvis chat --mock` in Windows Terminal, answering `y` when asked:
 `what time is it`, `open notepad`, `type hello`, `volume`, `screenshot`, `lock`, `open example.com`,
 `stop`.
 
 ## Not yet checked
-- Phase 3 by hand: the demo above, above all the lock, a typed `y` followed by typing into Notepad,
-  and Esc while text is being typed. Also sleep, media keys, changing the volume, and the clipboard.
+- Phase 3 by hand: the demo above, above all `lock` and typing into Notepad itself. Notepad reopens
+  its last file, so open a new tab before `type hello`. Also `sleep`, and a player's reaction to `play`.
 - Typing into a program that runs as administrator. Windows may drop the text without saying so.
 - Private windows of Chrome, Firefox and Brave, and of any browser in another language than English.
 - Phase 2 with the user's own voice: `jarvis mic-test`, then hold Right Ctrl in `jarvis listen` and
