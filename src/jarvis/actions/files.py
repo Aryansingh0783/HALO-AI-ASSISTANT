@@ -77,6 +77,7 @@ def search_files_spec(sandbox: FileSandbox, cancelled: Callable[[], bool]) -> To
         params=SearchFilesParams,
         tier=RiskTier.LOW,
         handler=run,
+        outside_text=True,
     )
 
 

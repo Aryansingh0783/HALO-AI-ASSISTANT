@@ -132,6 +132,7 @@ def list_windows_spec(backend: OSBackend) -> ToolSpec[Any]:
         params=NoParams,
         tier=RiskTier.READ,
         handler=run,
+        outside_text=True,
     )
 
 
@@ -172,6 +173,7 @@ def focus_window_spec(backend: OSBackend, apps: Mapping[str, str]) -> ToolSpec[A
         params=FocusWindowParams,
         tier=RiskTier.LOW,
         handler=run,
+        outside_text=True,
     )
 
 
@@ -190,6 +192,7 @@ def minimize_window_spec(backend: OSBackend, apps: Mapping[str, str]) -> ToolSpe
         params=MinimizeWindowParams,
         tier=RiskTier.LOW,
         handler=run,
+        outside_text=True,
     )
 
 
@@ -232,6 +235,7 @@ def close_app_spec(backend: OSBackend, apps: Mapping[str, str]) -> ToolSpec[Any]
         params=CloseAppParams,
         tier=RiskTier.SENSITIVE,
         handler=run,
+        outside_text=True,
         irreversible="The window is gone, and unsaved work in it may be lost.",
     )
 
@@ -364,6 +368,7 @@ def type_text_spec(
         params=TypeTextParams,
         tier=RiskTier.SENSITIVE,
         handler=run,
+        outside_text=True,
         irreversible="Jarvis cannot take back what it has typed.",
         unlogged=frozenset({"text"}),
     )

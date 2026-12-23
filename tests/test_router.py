@@ -267,3 +267,34 @@ def test_tool_data_reaches_the_model_below_the_message(rig: Rig) -> None:
     router.ask("find it")
     assert _results(router)[0]["content"] == '1 file.\n["caf\u00e9\\n.txt", "?"]'
     assert ".txt" not in rig.audit_path.read_text("ascii")
+
+
+def test_a_refused_action_is_not_asked_about_twice_in_one_request(rig: Rig) -> None:
+    rig.approver.answer = False
+    again = [make_reply("", NOTEPAD), make_reply("", NOTEPAD), make_reply("Okay.")]
+    router = rig.router(*again, *again)
+    assert router.ask("open notepad") == "Okay."
+    assert len(rig.approver.requests) == 1
+    assert "already said no" in _results(router)[1]["content"]
+    _assert_valid(router)
+    router.ask("open notepad after all")
+    assert len(rig.approver.requests) == 2
+
+
+def test_an_approved_action_may_be_repeated(rig: Rig) -> None:
+    router = rig.router(make_reply("", NOTEPAD, NOTEPAD), make_reply("Done."))
+    router.ask("open notepad twice")
+    assert len(rig.backend.launched) == 2
+
+
+def test_the_context_limit_depends_on_the_model(rig: Rig) -> None:
+    router = rig.router(make_reply("One.", input_tokens=101), make_reply("Two."))
+    router._max_context_tokens = 100
+    router.ask("one")
+    assert router.ask("two") == "Starting a fresh conversation. Two."
+
+
+def test_a_silent_ending_after_a_refusal_is_not_called_done(rig: Rig) -> None:
+    rig.approver.answer = False
+    router = rig.router(make_reply("", NOTEPAD), make_reply(""))
+    assert router.ask("open notepad") == "I could not do all of that."

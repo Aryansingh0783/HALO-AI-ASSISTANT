@@ -3,37 +3,16 @@
 import json
 import os
 from collections.abc import Callable, Sequence
-from concurrent.futures import Future, wait
-from threading import Thread
 
 import anthropic
 from anthropic.types import Message, MessageParam, ToolParam
 
-from jarvis.brain.provider import LLMError, RequestCancelled, never_cancelled
+from jarvis.brain.interrupt import interruptible
+from jarvis.brain.provider import LLMError, never_cancelled
 
 _MAX_TOKENS = 8000
 _TIMEOUT_S = 30.0
 _UNREADABLE = "The Anthropic API sent an unreadable answer."
-
-
-def _interruptible[T](call: Callable[[], T], cancelled: Callable[[], bool]) -> T:
-    """Run a blocking call so that it can be stopped, as Windows cannot interrupt a socket read.
-
-    An interrupted call finishes in the background and its result is dropped.
-    """
-    future: Future[T] = Future()
-
-    def run() -> None:
-        try:
-            future.set_result(call())
-        except BaseException as exc:
-            future.set_exception(exc)
-
-    Thread(target=run, daemon=True).start()
-    while not wait([future], timeout=0.05).done:
-        if cancelled():
-            raise RequestCancelled
-    return future.result()
 
 
 def build_client(
@@ -67,7 +46,7 @@ class AnthropicProvider:
         self, *, system: str, messages: Sequence[MessageParam], tools: Sequence[ToolParam]
     ) -> Message:
         try:
-            message = _interruptible(
+            message = interruptible(
                 lambda: self._client.messages.create(
                     model=self._model,
                     max_tokens=_MAX_TOKENS,

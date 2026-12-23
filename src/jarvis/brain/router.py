@@ -1,7 +1,8 @@
 """The conversation loop: model responses in, registry calls and answers out."""
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from uuid import uuid4
 
 from anthropic.types import Message, MessageParam, ToolParam, ToolResultBlockParam, ToolUseBlock
 
@@ -11,6 +12,8 @@ from jarvis.brain.provider import LLMProvider, RequestCancelled, never_cancelled
 MAX_STEPS = 5
 MAX_CALLS = 5
 MAX_CONTEXT_TOKENS = 50_000
+# A tool, its arguments and what came of it.
+DoneCall = tuple[str, dict[str, object], ActionResult]
 
 SYSTEM_PROMPT = """\
 You are Jarvis, a voice assistant on the user's Windows PC. Your replies are spoken aloud, so \
@@ -38,10 +41,12 @@ class LLMRouter:
         provider: LLMProvider,
         registry: ActionRegistry,
         cancelled: Callable[[], bool] = never_cancelled,
+        max_context_tokens: int = MAX_CONTEXT_TOKENS,
     ) -> None:
         self._provider = provider
         self._registry = registry
         self._cancelled = cancelled
+        self._max_context_tokens = max_context_tokens
         self._tools: list[ToolParam] = [
             {
                 "name": schema.name,
@@ -58,6 +63,37 @@ class LLMRouter:
         self.history = []
         self._context_tokens = 0
         self._notice = ""
+        self._registry.new_conversation()
+
+    def remember(self, text: str, calls: Sequence[DoneCall], answer: str) -> None:
+        """Add a request that was answered without the model.
+
+        The calls are included, or the model would learn to claim an action without a tool call.
+        """
+        start = len(self.history)
+        self.history.append({"role": "user", "content": text})
+        for name, args, outcome in calls:
+            call_id = f"toolu_{uuid4().hex}"
+            self.history += [
+                {
+                    "role": "assistant",
+                    "content": [{"type": "tool_use", "id": call_id, "name": name, "input": args}],
+                },
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "tool_result",
+                            "tool_use_id": call_id,
+                            "content": _describe(outcome),
+                            "is_error": not outcome.ok,
+                        }
+                    ],
+                },
+            ]
+        self.history.append({"role": "assistant", "content": answer})
+        # About 4 characters each. The next answer of the model replaces this by the real number.
+        self._context_tokens += len(json.dumps(self.history[start:])) // 4
 
     def ask(self, text: str) -> str:
         """Answer one request.
@@ -65,9 +101,10 @@ class LLMRouter:
         Raises LLMError, AuditError or RequestCancelled, leaving the history usable.
         """
         # The API rejects histories with old turns edited out, so start over instead of trimming.
-        if self._context_tokens > MAX_CONTEXT_TOKENS:
+        if self._context_tokens > self._max_context_tokens:
             self.reset()
             self._notice = "Starting a fresh conversation. "
+        self._registry.new_request()
         start = len(self.history)
         tokens_before = self._context_tokens
         self.history.append({"role": "user", "content": text})
@@ -111,7 +148,8 @@ class LLMRouter:
                     self.history.append(message.to_param())
                     return answer
                 if self._has_tool_round(start):
-                    return self._abort(start, "Done.")
+                    failed = self._has_failed_call(start)
+                    return self._abort(start, "I could not do all of that." if failed else "Done.")
                 return self._abort(start, "I have no answer to that.")
             elif message.stop_reason == "refusal":
                 return self._abort(start, "I can't help with that.")
@@ -145,6 +183,14 @@ class LLMRouter:
 
     def _has_tool_round(self, start: int) -> bool:
         return len(self.history) > start + 1
+
+    def _has_failed_call(self, start: int) -> bool:
+        return any(
+            isinstance(block, dict) and block["type"] == "tool_result" and block.get("is_error")
+            for message in self.history[start:]
+            if not isinstance(message["content"], str)
+            for block in message["content"]
+        )
 
     def _abort(self, start: int, notice: str) -> str:
         """Close the turn: keep what the tools did, or drop the request if nothing ran."""

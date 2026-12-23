@@ -110,6 +110,12 @@ class FakeBackend:
     def sleep(self) -> None:
         self.effects.append(("sleep",))
 
+    def restart(self) -> None:
+        self.effects.append(("restart",))
+
+    def shut_down(self) -> None:
+        self.effects.append(("shut down",))
+
     def screenshot(self, path: Path) -> None:
         self.effects.append(("screenshot", path))
 

@@ -12,6 +12,9 @@ from jarvis.safety.approval import ApprovalProvider, ApprovalRequest, ApprovalTi
 from jarvis.safety.audit import AuditError, AuditLogger, AuditRecord, Event
 from jarvis.safety.policy import Decision, Refusal, RiskTier, SafetyPolicy
 
+# Meant for the model, so it is left out of what the user hears.
+NO_RETRY = " Do not retry unless the user asks again."
+
 
 class ToolParams(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -23,6 +26,8 @@ class ActionResult(BaseModel):
     ok: bool
     message: str
     data: JsonValue = None
+    # The arguments were refused, so nothing ran.
+    invalid: bool = False
 
 
 def _mask(args: object, shown: Set[str] = frozenset()) -> object:
@@ -48,6 +53,8 @@ class ToolSpec[P: ToolParams]:
     unlogged: frozenset[str] = frozenset()
     # Shown on the approval card: what cannot be undone afterwards.
     irreversible: str = ""
+    # Whether the result holds text that someone else may have written, such as a window title.
+    outside_text: bool = False
 
     def loggable(self, args: object) -> object:
         if not self.unlogged:
@@ -97,6 +104,17 @@ class ActionRegistry:
         self._approver = approver
         self._audit = audit
         self._cancelled = cancelled
+        self._tainted = False
+        # None until the caller says where a request begins.
+        self._refused: set[tuple[str, str]] | None = None
+
+    def new_request(self) -> None:
+        """Let the model ask again for what the user refused in the last request."""
+        self._refused = set()
+
+    def new_conversation(self) -> None:
+        """Call this only when the model can no longer see any earlier tool result."""
+        self._tainted = False
 
     def schemas(self) -> list[ToolSchema]:
         return [
@@ -109,8 +127,13 @@ class ActionRegistry:
             if self._policy.decide(spec.name, spec.tier) is not Decision.BLOCK
         ]
 
-    def execute(self, name: str, raw_args: object, *, transcript: str) -> ActionResult:
-        """Run one tool call. Raises AuditError, without running it, if it cannot be recorded."""
+    def execute(
+        self, name: str, raw_args: object, *, transcript: str, from_model: bool = True
+    ) -> ActionResult:
+        """Run one tool call. Raises AuditError, without running it, if it cannot be recorded.
+
+        `from_model` is False only for fixed commands that the user gave word for word.
+        """
         spec = self._specs.get(name)
         record = AuditRecord(
             call_id=uuid4().hex,
@@ -122,15 +145,22 @@ class ActionRegistry:
         if spec is None:
             return self._finish(record, "unknown_tool", "Unknown tool.")
 
-        decision = self._policy.decide(spec.name, spec.tier)
+        decision = self._policy.decide(spec.name, spec.tier, tainted=self._tainted and from_model)
         record = record.model_copy(update={"tier": spec.tier, "decision": decision})
         if decision is Decision.BLOCK:
             return self._finish(record, "blocked", "Blocked by safety policy.")
+        # Set before anything can fail, because an error message can hold such text too.
+        self._tainted |= spec.outside_text
 
         try:
             params, args_json = _canonical(spec.params, raw_args)
         except Exception as exc:
-            return self._finish(record, "invalid_args", f"Invalid arguments: {_explain(exc)}")
+            result = self._finish(record, "invalid_args", f"Invalid arguments: {_explain(exc)}")
+            return result.model_copy(update={"invalid": True})
+        if from_model and self._refused and (name, args_json) in self._refused:
+            return self._finish(
+                record, "denied", "Not run: the user already said no to exactly this."
+            )
 
         approval = "not_required"
         if decision is not Decision.ALLOW:
@@ -155,9 +185,10 @@ class ActionRegistry:
         )
         if approval not in {"approved", "not_required"}:
             reason = "Not approved in time." if approval == "timed_out" else "Not approved."
-            return self._finish(
-                record, "denied", f"{reason} Do not retry unless the user asks again."
-            )
+            result = self._finish(record, "denied", reason + NO_RETRY)
+            if self._refused is not None:
+                self._refused.add((name, args_json))
+            return result
 
         self._audit.write(record)
         # Checked last, because the user may have cancelled during approval or the write.

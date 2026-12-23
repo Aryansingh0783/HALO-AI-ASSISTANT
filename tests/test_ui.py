@@ -21,6 +21,7 @@ from jarvis.audio.loop import VoiceLoop
 from jarvis.audio.mic_test import MicTestResult
 from jarvis.audio.silent import NoMicrophone
 from jarvis.audio.vad import UtteranceSegmenter
+from jarvis.brain.fast_path import Assistant
 from jarvis.brain.mock import DemoLLM
 from jarvis.brain.router import LLMRouter
 from jarvis.config import Settings
@@ -59,6 +60,7 @@ class Rig:
         self.backend = backend
         self.output = HeldOutput()
         self.opened: list[Settings] = []
+        self.router_closes: list[bool] = []
         self.unavailable: dict[str, Exception] = {}
         self.escape: Callable[[], None] = lambda: None
         self.app = JarvisApp(self.build_router, Settings())
@@ -70,7 +72,7 @@ class Rig:
         approver: ApprovalProvider,
         cancelled: Callable[[], bool],
         on_write: Callable[[AuditRecord], None],
-    ) -> LLMRouter:
+    ) -> Assistant:
         registry = ActionRegistry(
             build_specs(self.backend, settings, cancelled),
             SafetyPolicy(settings.tool_overrides),
@@ -78,7 +80,13 @@ class Rig:
             AuditLogger(settings.audit_path, on_write=on_write),
             cancelled,
         )
-        return LLMRouter(DemoLLM(), registry, cancelled)
+        return Assistant(
+            LLMRouter(DemoLLM(), registry, cancelled),
+            registry,
+            settings.allowed_apps,
+            on_close=lambda: self.router_closes.append(True),
+            cancelled=cancelled,
+        )
 
     @contextmanager
     def open_loop(
@@ -279,7 +287,7 @@ def test_a_missing_key_is_explained_and_can_be_added(
 ) -> None:
     real = rig.build_router
 
-    def needs_key(**kwargs: object) -> LLMRouter:
+    def needs_key(**kwargs: object) -> Assistant:
         if credentials.load_api_key() is None:
             raise ValueError("No Anthropic API key.")
         return real(**kwargs)  # type: ignore[arg-type]
@@ -419,6 +427,7 @@ def dialog(qt: QApplication, monkeypatch: pytest.MonkeyPatch) -> Iterator[Settin
 def test_settings_are_saved(dialog: SettingsDialog, tmp_path: Path) -> None:
     saved: list[bool] = []
     dialog.saved.connect(lambda: saved.append(True))
+    dialog.provider.setCurrentIndex(dialog.provider.findData("anthropic"))
     dialog.model.setCurrentText("claude-haiku-5-5")
     dialog.microphone.setCurrentIndex(dialog.microphone.findData("USB mic"))
     dialog.voice.setCurrentIndex(dialog.voice.findData("off"))
@@ -463,6 +472,8 @@ def test_a_refused_key_saves_nothing_at_all(
 
 
 def test_a_model_is_required(dialog: SettingsDialog) -> None:
+    dialog.provider.setCurrentIndex(dialog.provider.findData("anthropic"))
+    dialog.local_model.setCurrentText("hidden:cloud")
     dialog.model.setCurrentText(" ")
     dialog._save()
     assert "llm_model" in dialog.message.text() and not config.SAVED_PATH.exists()
@@ -570,3 +581,29 @@ def test_closing_the_window_ends_the_microphone_test(
     dialog.test.click()
     dialog.reject()
     assert ended.wait(5)
+
+
+def test_the_ai_choice_is_saved_and_changes_the_privacy_text(dialog: SettingsDialog) -> None:
+    form = dialog._model_form
+    assert form.isRowVisible(dialog.local_model) and not form.isRowVisible(dialog.key)
+    assert "do not leave it" in dialog.privacy.text()
+    dialog.provider.setCurrentIndex(dialog.provider.findData("anthropic"))
+    assert not form.isRowVisible(dialog.local_model) and form.isRowVisible(dialog.key)
+    assert "Anthropic" in dialog.privacy.text() and "do not leave" not in dialog.privacy.text()
+    dialog._save()
+    assert Settings().llm_provider == "anthropic"
+
+
+def test_the_local_model_settings_are_saved(dialog: SettingsDialog) -> None:
+    dialog.keep.setValue(5)
+    dialog.local_model.setCurrentText("qwen3:4b")
+    dialog._save()
+    settings = Settings()
+    assert (settings.ollama_model, settings.ollama_keep_minutes) == ("qwen3:4b", 5)
+
+
+def test_the_model_is_released_when_jarvis_quits(rig: Rig) -> None:
+    rig.start()
+    assert rig.router_closes == []
+    rig.app.shut_down()
+    assert rig.router_closes == [True]

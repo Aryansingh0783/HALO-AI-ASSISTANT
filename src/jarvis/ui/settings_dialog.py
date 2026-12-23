@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QProgressBar,
     QPushButton,
+    QSpinBox,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -39,13 +40,19 @@ from jarvis.config import Settings
 from jarvis.ui.theme import visible
 
 MODELS = ("claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5", "claude-fable-5-2")
+LOCAL_MODELS = ("qwen3:8b", "qwen3:4b")
+_PROVIDERS = {"On this PC, with Ollama (free)": "ollama", "Claude, over the internet": "anthropic"}
 _VOICES = {"John (US English)": "john", "Off, show text only": "off"}
+_DESTINATIONS = {
+    "ollama": "the AI model on this PC, and do not leave it",
+    "anthropic": "Anthropic over the internet",
+}
 _FIXED = "Set in the environment or .env, so it cannot be changed here."
 _PRIVACY = (
     "Speech is recognised on this PC. While the microphone is on, the last 5 seconds are kept in "
     "memory, and used only when you hold the talk key.\n\n"
-    "Your requests, and what the tools return, go to the AI model. That can include window titles, "
-    "file names in the folders below, and clipboard text you approve.\n\n"
+    "Your requests, and what the tools return, go to {destination}. That can include window "
+    "titles, file names in the folders below, and clipboard text you approve.\n\n"
     "Every action and the request behind it are logged on this PC in:\n{path}"
 )
 
@@ -112,6 +119,19 @@ class SettingsDialog(QDialog):
                 widget.setToolTip(_FIXED)
 
     def _build_model_tab(self) -> QWidget:
+        self.provider = QComboBox()
+        for label, value in _PROVIDERS.items():
+            self.provider.addItem(label, value)
+        self.provider.setCurrentIndex(self.provider.findData(self._settings.llm_provider))
+        self.provider.currentIndexChanged.connect(self._on_provider_changed)
+        self.local_model = QComboBox()
+        self.local_model.setEditable(True)
+        self.local_model.addItems(list(dict.fromkeys([self._settings.ollama_model, *LOCAL_MODELS])))
+        self.keep = QSpinBox()
+        self.keep.setRange(1, 1440)
+        self.keep.setSuffix(" min")
+        self.keep.setToolTip("Until then the model occupies graphics memory, but answers at once.")
+        self.keep.setValue(self._settings.ollama_keep_minutes)
         self.model = QComboBox()
         self.model.setEditable(True)
         self.model.addItems(list(dict.fromkeys([self._settings.llm_model, *MODELS])))
@@ -122,16 +142,44 @@ class SettingsDialog(QDialog):
         self.remove_key = QPushButton("Remove the saved key")
         self.remove_key.setAutoDefault(False)
         self.remove_key.clicked.connect(self._remove_key)
+        self._lock_if_fixed("llm_provider", self.provider)
+        self._lock_if_fixed("ollama_model", self.local_model)
+        self._lock_if_fixed("ollama_keep_minutes", self.keep)
         self._lock_if_fixed("llm_model", self.model)
         self._lock_if_fixed("ANTHROPIC_API_KEY", self.key)
         self._show_key_status()
         page = QWidget()
-        form = QFormLayout(page)
-        form.addRow("AI model", self.model)
+        self._model_form = form = QFormLayout(page)
+        form.addRow("AI", self.provider)
+        form.addRow("Model in Ollama", self.local_model)
+        form.addRow("Keep it loaded for", self.keep)
+        form.addRow("Claude model", self.model)
         form.addRow("New Anthropic API key", self.key)
         form.addRow("", self.key_status)
         form.addRow("", self.remove_key)
+        self._show_provider_rows()
         return page
+
+    @Slot()
+    def _on_provider_changed(self) -> None:
+        self._show_provider_rows()
+        self._show_privacy()
+
+    def _show_provider_rows(self) -> None:
+        local = self.provider.currentData() == "ollama"
+        self._model_form.setRowVisible(self.local_model, local)
+        self._model_form.setRowVisible(self.keep, local)
+        # A saved key can be removed whichever AI is chosen.
+        self._model_form.setRowVisible(self.model, not local)
+        self._model_form.setRowVisible(self.key, not local)
+
+    def _show_privacy(self) -> None:
+        self.privacy.setText(
+            _PRIVACY.format(
+                destination=_DESTINATIONS[self.provider.currentData()],
+                path=self._settings.audit_path,
+            )
+        )
 
     def _show_key_status(self) -> None:
         try:
@@ -223,10 +271,12 @@ class SettingsDialog(QDialog):
         )
         layout = page.layout()
         if isinstance(layout, QVBoxLayout):
-            note = QLabel(_PRIVACY.format(path=self._settings.audit_path))
-            note.setWordWrap(True)
+            self.privacy = QLabel()
+            self.privacy.setWordWrap(True)
+            self.privacy.setTextFormat(Qt.TextFormat.PlainText)
+            self._show_privacy()
             layout.insertWidget(0, self.listen)
-            layout.insertWidget(1, note)
+            layout.insertWidget(1, self.privacy)
         return page
 
     @staticmethod
@@ -311,8 +361,19 @@ class SettingsDialog(QDialog):
             if name in apps:
                 raise ValueError(f'Two programs are called "{name}".')
             apps[name] = path
+        provider = self.provider.currentData()
+        # A mistake in a hidden field could not be found.
+        model: dict[str, Any] = (
+            {
+                "ollama_model": self.local_model.currentText().strip(),
+                "ollama_keep_minutes": self.keep.value(),
+            }
+            if provider == "ollama"
+            else {"llm_model": self.model.currentText().strip()}
+        )
         return {
-            "llm_model": self.model.currentText().strip(),
+            "llm_provider": provider,
+            **model,
             "input_device": self.microphone.currentData(),
             "output_device": self.speaker.currentData(),
             "voice": self.voice.currentData(),

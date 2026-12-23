@@ -81,6 +81,10 @@ class OSBackend(Protocol):
 
     def sleep(self) -> None: ...
 
+    def restart(self) -> None: ...
+
+    def shut_down(self) -> None: ...
+
     def screenshot(self, path: Path) -> None:
         """Save all monitors as a new PNG file."""
 
@@ -179,6 +183,12 @@ class WindowsBackend:
 
     def sleep(self) -> None:
         win32.sleep()
+
+    def restart(self) -> None:
+        win32.restart()
+
+    def shut_down(self) -> None:
+        win32.shut_down()
 
     def screenshot(self, path: Path) -> None:
         import mss

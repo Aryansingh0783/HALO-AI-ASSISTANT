@@ -160,7 +160,7 @@ def test_escape_while_thinking_stops_the_request(
         return make_reply("", ("get_time", {}))
 
     monkeypatch.setattr(DemoLLM, "complete", think)
-    _hear(monkeypatch, "What time is it?")
+    _hear(monkeypatch, "Do you have the time?")
     cli.main(["listen", "--mock"])
     assert audit_rows() == [] and output.clips == []
 
@@ -174,6 +174,7 @@ def test_cancellation_reaches_the_provider_the_router_and_the_registry(
         given.append(args[-1])
         return DemoLLM()
 
+    monkeypatch.setenv("JARVIS_LLM_PROVIDER", "anthropic")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
     monkeypatch.setattr(anthropic_provider, "AnthropicProvider", provider)
     monkeypatch.setattr(WindowsBackend, "launch", lambda self, path: pytest.fail("launched"))
@@ -256,6 +257,7 @@ def test_missing_models_are_reported(
 def test_listen_without_a_key_says_so(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], output: FakeOutput
 ) -> None:
+    monkeypatch.setenv("JARVIS_LLM_PROVIDER", "anthropic")
     _hear(monkeypatch, "")
     assert cli.main(["listen"]) == 1
     assert "No Anthropic API key" in capsys.readouterr().err

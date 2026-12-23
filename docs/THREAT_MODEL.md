@@ -9,9 +9,12 @@ Files, credentials, messages, money, and control of the user's desktop session.
 
 | Threat | Control |
 |---|---|
-| Prompt injection from screen, web, files or tool output | Treated as data; every action still passes policy and approval |
+| Prompt injection from screen, web, files or tool output | Treated as data; every action still passes policy and approval. Once the AI has received such text, every action it picks above tier 0 asks, until a new conversation |
+| Requests or tool results leaving the PC | The default AI runs here: a fixed loopback address, no proxy, no redirects, and models that Ollama would run remotely are refused. It never falls back to Claude |
+| Losing work through restart or shutdown | Approval on screen every time, with a warning; programs are never forced to close |
+| Being asked again until the user gives in | An action that was refused is not asked about again in the same request |
 | Speech from TV, music or other people | Voice never approves Tier 2 or 3; pressing the talk key at an approval prompt denies it |
-| Always-open microphone while `jarvis listen` or `jarvis ui` runs | Only the last 5 s are held, in memory; speech is recognised locally and only after a key press; the transcript goes to the LLM; the settings window can keep it closed |
+| Always-open microphone while `jarvis listen` or `jarvis ui` runs | Only the last 5 s are held, in memory; speech is recognised locally and only after a key press; the transcript goes to the chosen AI, by default on this PC; the settings window can keep it closed |
 | Global key monitoring | Polls only the talk key and Esc; no keyboard hook |
 | Tampered speech models | Pinned revision and SHA-256, checked on download |
 | Model picks a harmful or malformed action | Typed schemas, app allowlist, step limit, no shell tool |
@@ -37,8 +40,8 @@ Files, credentials, messages, money, and control of the user's desktop session.
 |---|---|---|
 | 0 | time, battery, list windows | allow |
 | 1 | open allowlisted app or http(s) URL, volume, media keys, focus window, write clipboard, open/search sandboxed files, screenshot to local disk | allow |
-| 2 | type text, close app, create/rename file, read clipboard, lock/sleep, settings changes, computer-use click/type, screenshot sent to a cloud model | approval every time |
-| 3 | delete, shell, shutdown/restart, uninstall, registry, network config, send messages/email, purchases, password managers | block |
+| 2 | type text, close app, create/rename file, read clipboard, lock/sleep, restart/shutdown, settings changes, computer-use click/type, screenshot sent to a cloud model | approval every time |
+| 3 | delete, shell, uninstall, registry, network config, send messages/email, purchases, password managers | block |
 
 Every tier is audited. Configuration may make a tool stricter, never looser than its tier.
 

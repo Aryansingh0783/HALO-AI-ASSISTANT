@@ -264,6 +264,27 @@ def test_sleep_suspends_and_gives_the_privilege_back(
     assert calls == [True, (False, False, False), False]
 
 
+@pytest.mark.parametrize("works", [True, False])
+@pytest.mark.parametrize(("end", "flags"), [("restart", 0x2), ("shut_down", 0x8)])
+def test_restart_and_shutdown_never_force_programs_to_close(
+    monkeypatch: pytest.MonkeyPatch, works: bool, end: str, flags: int
+) -> None:
+    calls: list[object] = []
+
+    def exit_windows(*args: object) -> bool:
+        calls.append(args)
+        return works
+
+    monkeypatch.setattr(win32, "user32", SimpleNamespace(ExitWindowsEx=exit_windows))
+    monkeypatch.setattr(win32, "_set_shutdown_privilege", calls.append)
+    if works:
+        getattr(win32, end)()
+    else:
+        with pytest.raises(OSError):
+            getattr(win32, end)()
+    assert calls == [True, (flags, 0x80000000), False]
+
+
 class Element:
     def __init__(self, kind: int, password: int = 0, **properties: Any) -> None:
         self.CurrentControlType = kind

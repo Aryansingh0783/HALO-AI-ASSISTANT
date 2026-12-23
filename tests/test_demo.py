@@ -48,7 +48,7 @@ def test_the_eight_demo_commands(
     )
     shown = capsys.readouterr().out
     for reply in (
-        "Wednesday 23 December 2026, 14:05",
+        "It is 14:05.",
         "Asked Windows to start notepad.",
         "Typed 5 characters into Untitled - Notepad.",
         "The volume is 40%.",
@@ -59,7 +59,14 @@ def test_the_eight_demo_commands(
     ):
         assert reply in shown
     assert backend.typed == "Hello"
-    assert [r.tool for r in approver.requests] == ["open_app", "type_text", "lock_pc", "open_url"]
+    # A window title came back from typing, so the demo model must ask for the screenshot too.
+    assert [r.tool for r in approver.requests] == [
+        "open_app",
+        "type_text",
+        "take_screenshot",
+        "lock_pc",
+        "open_url",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -113,7 +120,7 @@ def test_demo_files(
 def test_demo_explains_itself(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], approver: FakeApprover
 ) -> None:
-    _say(monkeypatch, "shut down the pc", "don't mute")
+    _say(monkeypatch, "delete my files", "don't mute")
     assert capsys.readouterr().out.count("Demo mode understands") == 2
 
 
@@ -121,7 +128,7 @@ def test_cancelling_reaches_a_running_tool(backend: FakeBackend, approver: FakeA
     router = cli._build_router(mock=True, cancelled=lambda: len(backend.typed) == 2)
     with pytest.raises(RequestCancelled):
         router.ask("type hello")
-    assert "Typed 2 of 5 characters" in str(router.history)
+    assert "Typed 2 of 5 characters" in str(router._router.history)
     folder = Settings().workspace_dir
     folder.mkdir(parents=True)
     (folder / "a.txt").write_text("x")
@@ -129,7 +136,7 @@ def test_cancelling_reaches_a_running_tool(backend: FakeBackend, approver: FakeA
     router = cli._build_router(mock=True, cancelled=lambda: next(checks, True))
     with pytest.raises(RequestCancelled):
         router.ask("find a")
-    assert "stopped early" in str(router.history)
+    assert "stopped early" in str(router._router.history)
 
 
 def test_opened_apps_do_not_inherit_the_api_key(

@@ -1,5 +1,6 @@
-"""Time, system status, lock and sleep."""
+"""Time, system status, lock, sleep, restart and shutdown."""
 
+from collections.abc import Callable
 from typing import Any
 
 from jarvis.actions.registry import ActionResult, ToolParams, ToolSpec
@@ -78,4 +79,33 @@ def sleep_pc_spec(backend: OSBackend) -> ToolSpec[Any]:
         params=NoParams,
         tier=RiskTier.SENSITIVE,
         handler=run,
+    )
+
+
+def _end_session_spec(
+    name: str, description: str, message: str, end: Callable[[], None]
+) -> ToolSpec[Any]:
+    def run(_: NoParams) -> ActionResult:
+        end()
+        return ActionResult(ok=True, message=message)
+
+    return ToolSpec(
+        name=name,
+        description=description,
+        params=NoParams,
+        tier=RiskTier.SENSITIVE,
+        handler=run,
+        irreversible="All programs are closed. Save your work first.",
+    )
+
+
+def restart_pc_spec(backend: OSBackend) -> ToolSpec[Any]:
+    return _end_session_spec(
+        "restart_pc", "Restart the PC.", "Asked Windows to restart the PC.", backend.restart
+    )
+
+
+def shut_down_pc_spec(backend: OSBackend) -> ToolSpec[Any]:
+    return _end_session_spec(
+        "shut_down_pc", "Shut down the PC.", "Asked Windows to shut down the PC.", backend.shut_down
     )

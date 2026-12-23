@@ -6,7 +6,7 @@ Windows-first voice assistant. Python 3.12, `uv`, pytest/ruff/mypy (strict).
 - `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify.ps1` (ruff, mypy, pytest in parallel)
 - `uv run jarvis --version`
 - `uv run jarvis devices`
-- `uv run jarvis chat` (needs `ANTHROPIC_API_KEY` in `.env`), or `chat --mock` for an offline demo
+- `uv run jarvis chat` (needs Ollama running, or Claude chosen and a key), or `chat --mock` for an offline demo
 - `uv run jarvis ui` (the app), or `ui --mock`; settings are saved in `data/settings.json`
 - `uv run jarvis setup-voice`, `mic-test`, `listen` (or `listen --mock`)
 
@@ -16,7 +16,7 @@ Windows-first voice assistant. Python 3.12, `uv`, pytest/ruff/mypy (strict).
 - `src/jarvis/preferences.py`, `credentials.py`: what the settings window saves, and the API key
 - `src/jarvis/controller.py`: state machine and the worker thread behind the UI
 - `src/jarvis/audio/`: devices, capture, VAD, STT, TTS, playback, hotkey, voice loop, mic test; later wake
-- `src/jarvis/brain/`: LLM providers and router; later fast path, memory
+- `src/jarvis/brain/`: LLM providers (Ollama, Anthropic), router and fast path; later memory
 - `src/jarvis/actions/`: registry, tools (listed in `catalog.py`) and the Windows backend
 - `src/jarvis/safety/`: policy, approval, audit, file sandbox
 - `src/jarvis/ui/`: overlay, approval card, tray, settings

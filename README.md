@@ -9,15 +9,26 @@ uv run jarvis --version
 uv run jarvis devices
 uv run jarvis ui --mock     # the app: window, tray icon, approval cards and settings
 uv run jarvis chat --mock   # offline demo; type help for its commands
-uv run jarvis ui            # needs an Anthropic API key, which its settings window can save
+uv run jarvis ui            # uses the AI on this PC, see below
 uv run jarvis chat          # the same in a terminal
 uv run jarvis setup-voice   # asks, then downloads 726 MB of speech models into data/models
 uv run jarvis mic-test
-uv run jarvis listen --mock # hold Right Ctrl and speak; without --mock it needs the key too
+uv run jarvis listen --mock # hold Right Ctrl and speak
 ```
 
-Jarvis can start and close allowed apps, set the volume, press media keys, lock the PC or put it to
-sleep, save screenshots, manage windows, type a line of text, use the clipboard, open web addresses,
+The AI runs on this PC with [Ollama](https://ollama.com), free and without an account. Install and start
+it, then get the model (about 5 GB; a graphics card with 8 GB or more of memory is recommended):
+
+```powershell
+ollama pull qwen3:8b
+```
+
+The settings window can switch to Claude instead, which needs an Anthropic API key and sends your
+requests to Anthropic. Common commands such as "what time is it", "volume up", "open notepad" and
+"restart the PC" work at once, without the AI.
+
+Jarvis can start and close allowed apps, set the volume, press media keys, lock, restart or shut down
+the PC or put it to sleep, save screenshots, manage windows, type a line of text, use the clipboard, open web addresses,
 and find, open, create and rename files in `data/files` and the folders you list in
 `JARVIS_FILE_ROOTS`. Anything sensitive needs your approval each time: a click on a card in
 `jarvis ui`, or a typed yes in a terminal. Esc or the Stop button stops speech and actions at once.

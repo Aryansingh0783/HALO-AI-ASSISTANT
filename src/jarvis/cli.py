@@ -6,6 +6,7 @@ import os
 import sys
 import unicodedata
 from collections.abc import Callable, Sequence
+from contextlib import closing
 from typing import TYPE_CHECKING
 
 from jarvis import __version__
@@ -13,7 +14,7 @@ from jarvis.audio.devices import AudioDevice, AudioDeviceError, list_devices
 
 if TYPE_CHECKING:
     from jarvis.audio.loop import VoiceLoop
-    from jarvis.brain.router import LLMRouter
+    from jarvis.brain.fast_path import Assistant
     from jarvis.config import Settings
     from jarvis.controller import JarvisState
     from jarvis.safety.approval import ApprovalProvider
@@ -66,16 +67,18 @@ def _build_router(
     approver: "ApprovalProvider | None" = None,
     cancelled: Callable[[], bool] = lambda: False,
     on_write: "Callable[[AuditRecord], None]" = lambda _: None,
-) -> "LLMRouter":
+) -> "Assistant":
     """Raises ValueError or SettingsError if the configuration is unusable."""
     # Imported here so that the other commands do not wait for the SDK to load.
     from jarvis.actions.catalog import build_specs
     from jarvis.actions.registry import ActionRegistry
     from jarvis.actions.windows import WindowsBackend
     from jarvis.brain.anthropic_provider import AnthropicProvider, build_client
+    from jarvis.brain.fast_path import Assistant
     from jarvis.brain.mock import DemoLLM
+    from jarvis.brain.ollama_provider import MAX_CONVERSATION_TOKENS, OllamaProvider
     from jarvis.brain.provider import LLMProvider
-    from jarvis.brain.router import LLMRouter
+    from jarvis.brain.router import MAX_CONTEXT_TOKENS, LLMRouter
     from jarvis.config import PROJECT_ROOT, Settings
     from jarvis.credentials import load_api_key
     from jarvis.safety.approval import CliApprovalProvider
@@ -89,17 +92,24 @@ def _build_router(
     if settings.anthropic_api_key:
         key = settings.anthropic_api_key.get_secret_value()
     else:
-        key = "" if mock else load_api_key() or ""
+        key = "" if mock or settings.model_is_local else load_api_key() or ""
     provider: LLMProvider
+    local: OllamaProvider | None = None
     if mock:
         provider = DemoLLM()
+    elif settings.model_is_local:
+        provider = local = OllamaProvider(
+            settings.ollama_model,
+            keep_loaded_minutes=settings.ollama_keep_minutes,
+            cancelled=cancelled,
+        )
     elif key:
         provider = AnthropicProvider(build_client(key), settings.llm_model, cancelled)
     else:
         raise ValueError(
             "No Anthropic API key. Add one in the settings window of `jarvis ui`, or set "
             f"ANTHROPIC_API_KEY in {PROJECT_ROOT / '.env'}. "
-            "To try Jarvis without a model, add --mock."
+            "Or choose the free model on this PC there. To try Jarvis without a model, add --mock."
         )
     registry = ActionRegistry(
         build_specs(WindowsBackend(), settings, cancelled),
@@ -108,10 +118,20 @@ def _build_router(
         AuditLogger(settings.audit_path, [key], on_write),
         cancelled,
     )
-    return LLMRouter(provider, registry, cancelled)
+    limit = MAX_CONVERSATION_TOKENS if local else MAX_CONTEXT_TOKENS
+    router = LLMRouter(provider, registry, cancelled, limit)
+    if local is not None:
+        local.preload()
+    return Assistant(
+        router,
+        registry,
+        settings.allowed_apps,
+        on_close=local.close if local else lambda: None,
+        cancelled=cancelled,
+    )
 
 
-def _repl(router: "LLMRouter", read_line: Callable[[str], str]) -> int:
+def _repl(router: "Assistant", read_line: Callable[[str], str]) -> int:
     from jarvis.audio.loop import is_stop_phrase
     from jarvis.brain.provider import LLMError
     from jarvis.safety.audit import AuditError
@@ -153,7 +173,8 @@ def _chat(*, mock: bool) -> int:
     except (ValueError, SettingsError) as exc:
         print(exc, file=sys.stderr)
         return 1
-    return _repl(router, input)
+    with closing(router):
+        return _repl(router, input)
 
 
 def _setup_voice(read_line: Callable[[str], str]) -> int:
@@ -256,7 +277,8 @@ def _listen(*, mock: bool) -> int:
                     f"Hold {settings.ptt_key} and speak. Press it again or Esc to interrupt. "
                     "Ctrl+C quits."
                 )
-                loop.run(router)
+                with closing(router):
+                    loop.run(router)
         return 0
     except KeyboardInterrupt:
         print("Stopped.")

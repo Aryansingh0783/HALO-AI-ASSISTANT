@@ -149,3 +149,12 @@ def test_example_env_file_is_valid(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
     ]
     _use_env_file(monkeypatch, tmp_path / ".env", "\n".join(enabled))
     assert Settings().tool_overrides == SHIPPED
+
+
+def test_the_model_runs_on_this_pc_unless_chosen_otherwise(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert Settings().model_is_local
+    monkeypatch.setenv("JARVIS_LLM_PROVIDER", "anthropic")
+    assert not Settings().model_is_local
+    monkeypatch.setenv("JARVIS_OLLAMA_MODEL", "gpt-oss:120b-cloud")
+    with pytest.raises(ValueError, match="runs on this PC"):
+        Settings()

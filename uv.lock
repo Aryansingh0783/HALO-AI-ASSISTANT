@@ -414,6 +414,7 @@ source = { editable = "." }
 dependencies = [
     { name = "anthropic" },
     { name = "comtypes" },
+    { name = "httpx2" },
     { name = "keyring" },
     { name = "mss" },
     { name = "numpy" },
@@ -448,6 +449,7 @@ requires-dist = [
     { name = "anthropic", specifier = ">=2.25,<3" },
     { name = "comtypes", specifier = ">=1.5.0" },
     { name = "faster-whisper", marker = "extra == 'whisper'", specifier = ">=1.2.1" },
+    { name = "httpx2", specifier = ">=2.18.1" },
     { name = "keyring", specifier = ">=25.7.0" },
     { name = "mss", specifier = ">=10.2.0" },
     { name = "numpy", specifier = ">=2.5.5" },

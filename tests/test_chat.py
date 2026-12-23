@@ -1,14 +1,15 @@
 import io
 from collections.abc import Callable, Iterable
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from jarvis import cli, credentials
 from jarvis.actions.windows import WindowsBackend
-from jarvis.brain import anthropic_provider
+from jarvis.brain import anthropic_provider, ollama_provider
+from jarvis.brain.fast_path import Assistant
 from jarvis.brain.provider import LLMError
-from jarvis.brain.router import LLMRouter
 from jarvis.safety import approval
 from jarvis.safety.audit import AuditError
 from tests.conftest import FakeApprover, FakeBackend, Rows
@@ -26,7 +27,7 @@ def _lines(lines: Iterable[str | BaseException]) -> Callable[[str], str]:
     return read
 
 
-class StubRouter(LLMRouter):
+class StubRouter(Assistant):
     def __init__(self, *outcomes: str | BaseException) -> None:
         self.outcomes = list(outcomes)
         self.asked: list[str] = []
@@ -89,6 +90,7 @@ def test_the_saved_key_is_used_unless_the_environment_has_one(
         keys.append(key)
         raise ValueError("no network in tests")
 
+    monkeypatch.setenv("JARVIS_LLM_PROVIDER", "anthropic")
     credentials.save_api_key("saved-key-1234")
     monkeypatch.setattr(anthropic_provider, "build_client", client)
     assert cli.main(["chat"]) == 1
@@ -133,6 +135,7 @@ def test_unusable_setup_exits_with_a_reason(
     value: str,
     message: str,
 ) -> None:
+    monkeypatch.setenv("JARVIS_LLM_PROVIDER", "anthropic")
     monkeypatch.setenv(name, value)
     if "TOKEN" not in name:
         monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
@@ -174,3 +177,49 @@ def test_tests_do_not_touch_the_project_data_folder(audit_path: Path) -> None:
 
     assert Settings().audit_path == audit_path
     assert PROJECT_ROOT not in audit_path.parents
+
+
+def test_the_local_model_is_used_without_reading_the_saved_key(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls: list[str] = []
+
+    class Local:
+        def __init__(self, model: str, **_: object) -> None:
+            calls.append(model)
+
+        def preload(self) -> None:
+            calls.append("preload")
+
+        def complete(self, **_: object) -> object:
+            raise LLMError("Ollama is not running.")
+
+        def close(self) -> None:
+            calls.append("close")
+
+    monkeypatch.setattr(ollama_provider, "OllamaProvider", Local)
+    monkeypatch.setattr(credentials, "_vault", lambda: pytest.fail("the key was read"))
+    monkeypatch.setattr(anthropic_provider, "build_client", lambda _: pytest.fail("not local"))
+    monkeypatch.setattr("builtins.input", _lines(["hello", "exit"]))
+    assert cli.main(["chat"]) == 0
+    assert calls == ["qwen3:8b", "preload", "close"]
+    assert "Ollama is not running." in capsys.readouterr().err
+
+
+def test_the_local_model_gets_its_settings_and_can_be_stopped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    given: dict[str, object] = {}
+
+    def local(model: str, **options: object) -> object:
+        given.update(options, model=model)
+        return SimpleNamespace(preload=lambda: None, close=lambda: None)
+
+    def stop() -> bool:
+        return False
+
+    monkeypatch.setattr(ollama_provider, "OllamaProvider", local)
+    monkeypatch.setenv("JARVIS_OLLAMA_KEEP_MINUTES", "7")
+    assistant = cli._build_router(mock=False, cancelled=stop)
+    assert given == {"model": "qwen3:8b", "keep_loaded_minutes": 7, "cancelled": stop}
+    assert assistant._router._max_context_tokens == ollama_provider.MAX_CONVERSATION_TOKENS

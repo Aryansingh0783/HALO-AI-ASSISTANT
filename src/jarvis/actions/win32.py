@@ -12,6 +12,8 @@ from jarvis.actions.text import one_line
 _INPUT_MOUSE, _INPUT_KEYBOARD = 0, 1
 _EXTENDED, _KEY_UP, _UNICODE = 0x1, 0x2, 0x4
 _VK_PACKET = 0xE7
+# SHTDN_REASON_FLAG_PLANNED: Windows logs it as intended, not as a crash.
+_PLANNED = 0x80000000
 _MAX_TITLE = 200
 _JARVIS_MARK = "Jarvis.Window"
 
@@ -72,6 +74,7 @@ user32.ShowWindowAsync.argtypes = [wintypes.HWND, ctypes.c_int]
 user32.SetPropW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.HANDLE]
 user32.GetPropW.argtypes = [wintypes.HWND, wintypes.LPCWSTR]
 user32.GetPropW.restype = wintypes.HANDLE
+user32.ExitWindowsEx.argtypes = [wintypes.UINT, wintypes.DWORD]
 user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(Input), ctypes.c_int]
 user32.SendInput.restype = wintypes.UINT
 user32.GetAsyncKeyState.restype = ctypes.c_short
@@ -302,7 +305,7 @@ def lock() -> None:
 
 
 def _set_shutdown_privilege(enabled: bool) -> None:
-    """Windows requires this privilege for sleep, and gives it to standard users switched off."""
+    """Sleep and shutdown need this privilege, which standard users get switched off."""
     token = wintypes.HANDLE()
     # TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY
     if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), 0x28, ctypes.byref(token)):
@@ -329,6 +332,24 @@ def sleep() -> None:
             raise _error()
     finally:
         _set_shutdown_privilege(False)
+
+
+def _end_session(flags: int) -> None:
+    # Never forced, so that Windows lets programs with unsaved work ask the user first.
+    _set_shutdown_privilege(True)
+    try:
+        if not user32.ExitWindowsEx(flags, _PLANNED):
+            raise _error()
+    finally:
+        _set_shutdown_privilege(False)
+
+
+def restart() -> None:
+    _end_session(0x2)  # EWX_REBOOT
+
+
+def shut_down() -> None:
+    _end_session(0x8)  # EWX_POWEROFF
 
 
 def _clipboard_number(clipboard_format: int) -> int | None:

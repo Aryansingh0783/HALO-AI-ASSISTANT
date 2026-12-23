@@ -14,7 +14,7 @@ from jarvis.safety.policy import RiskTier
 _MAX_READ = 4000
 
 
-def read_clipboard_spec(backend: OSBackend) -> ToolSpec[Any]:
+def read_clipboard_spec(backend: OSBackend, *, model_is_local: bool) -> ToolSpec[Any]:
     def run(_: NoParams) -> ActionResult:
         # Password managers mark what they copy.
         if backend.is_clipboard_private() or contains_secret(text := backend.read_clipboard()):
@@ -37,7 +37,10 @@ def read_clipboard_spec(backend: OSBackend) -> ToolSpec[Any]:
         params=NoParams,
         tier=RiskTier.SENSITIVE,
         handler=run,
-        irreversible="The text leaves this PC and cannot be taken back.",
+        outside_text=True,
+        irreversible=(
+            "" if model_is_local else "The text leaves this PC and cannot be taken back."
+        ),
     )
 
 

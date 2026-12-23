@@ -5,13 +5,18 @@
 - [x] Phase 2: Voice I/O with push-to-talk
 - [x] Phase 3: Core PC actions and policy matrix (demo by hand still to do, see below)
 - [x] Phase 4: Overlay HUD and approval cards
-- [ ] Phase 5: Wake word and hands-free
-- [ ] Phase 6: Computer use / vision (optional)
-- [ ] Phase 7: Memory, routines, fast path
-- [ ] Phase 8: Packaging and hardening
+
+The user then asked for a complete overhaul. Its stages replace phases 5 to 8; see `docs/OVERHAUL.md`.
+- [x] Stage 1: Local AI, instant commands, restart and shutdown
+- [ ] Stage 2: Dashboard
+- [ ] Stage 3: Hands-free
+- [ ] Stage 4: Memory and daily tools
+- [ ] Stage 5: Hand gestures
+- [ ] Stage 6: Installer
 
 ## Decisions
-These may make the safety invariants in `docs/BUILD_PROMPT.md` stricter, never looser.
+These may make the safety invariants in `docs/BUILD_PROMPT.md` stricter, never looser. Only the user can
+loosen one, as with restart and shutdown.
 
 - `sounddevice` was added in Phase 0 because its acceptance criteria require listing audio devices.
 - `open_app` is Tier 1, which is allowed without approval, but the Phase 1 acceptance criteria send
@@ -46,7 +51,7 @@ Phase 3. Where the spec disagrees with itself, the stricter reading was taken:
   Enter can send a message or run a command, and both are Tier 3.
 - `open_url` is Tier 1 but ships set to ask, like `open_app`, because an address can carry data out.
   `JARVIS_TOOL_OVERRIDES` can set either to allow.
-- Shutdown, restart and delete have no code at all, so asking for them is logged as an unknown tool.
+- Delete and shell have no code at all, so asking for them is logged as an unknown tool.
 - "Block private windows" covers every window tool and screenshots, not only typing.
 - Listing windows is Tier 0 and sends their titles to the model. Private ones are left out.
 - `ActionResult.data` is not logged. The clipboard and file lists use it. Text that is typed, copied or
@@ -84,6 +89,25 @@ Phase 4:
 - New dependencies: `pyside6-essentials` (LGPL; the smaller package without the web engine) and
   `keyring` (MIT).
 
+Overhaul stage 1:
+- The user decided on 2026-12-23: approval prompts stay for everything that asks today, and restart and
+  shutdown become available with an on-screen confirmation every time. They moved from Tier 3 to Tier 2,
+  so no setting can skip the question. Windows is never told to force programs to close.
+- Ollama is the default AI and is asked at a fixed local address. Models that Ollama runs remotely are
+  refused by name and by the remote fields it reports. Jarvis never switches to Claude by itself, and
+  does not read the saved API key while the local AI is chosen.
+- After a tool returned text from outside (window titles, file names, the clipboard), actions above
+  Tier 0 that the model picks ask first, until a new conversation. Instant commands are exempt, because
+  they come only from the user's own words.
+- An action refused by the user is not asked about again within the same request, however the model
+  words it. The registry compares the arguments that the approval showed.
+- Instant commands match whole sentences only; anything else goes to the model. They use the same
+  registry, policy, approval and audit. Their tool calls are kept in the conversation: with only the
+  answers in it, `qwen3:8b` began to claim actions without calling the tool (5 of 13 requests).
+- The newest request carries the current time for the local model, which otherwise repeats an old one.
+- "Bare" words such as "restart" or "shut down" go to the model, since they may mean an app.
+- New direct dependency: `httpx2` (BSD), already installed by the Anthropic SDK.
+
 ## Phase 2 measurements
 Real microphone and speaker timing, key polling and models, with a recorded question fed into the
 microphone stream and the offline demo model. 7 turns, from key release:
@@ -94,12 +118,17 @@ microphone stream and the offline demo model. 7 turns, from key release:
 - `jarvis listen` writes every turn to `data/latency.jsonl` and prints the medians on exit.
 
 ## Next
-Phase 5: wake word and hands-free. For whoever changes the brain or the windows:
+Stage 2: dashboard.
 - `controller.py` has no widget code. A second window can use its callbacks through `_Bridge` in
   `ui/app.py`, as the overlay does.
-- The model setting is tied to Anthropic: `MODELS` in `ui/settings_dialog.py` lists only Claude
-  models, `_build_router` in `cli.py` always builds the Anthropic client, and there is no setting for
-  the provider.
+- "Play" and "pause" still send the same toggle key. Give them separate commands with the media controls.
+- Starting Ollama automatically belongs to stage 6.
+
+## Stage 1 live checks
+Done on the development PC with the real `qwen3:8b` and all tools, on a simulated PC, so no action was
+carried out: 14 varied requests, run twice, chose the right tool or answer each time, 0.5 s on average
+once loaded. Also stopping a long answer, the message while Ollama is not running, instant commands
+without it, and freeing the graphics memory on exit.
 
 ## Phase 4 live checks
 Done on this PC in `jarvis ui --mock`, with simulated clicks and keys in Jarvis's own windows and a test
@@ -128,6 +157,8 @@ The demo for the user, in `jarvis chat --mock` in Windows Terminal, answering `y
 `stop`.
 
 ## Not yet checked
+- Stage 1: really restarting or shutting down, with and without unsaved work open; the local AI together
+  with voice; PCs without a strong graphics card.
 - Phase 4 with a real person: the microphone test in the settings window and the talk key with your own
   voice, and reading the card at other display scales or with a screen reader.
 - Phase 4 with a real API key and model.

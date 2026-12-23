@@ -10,7 +10,7 @@ from jarvis.actions.catalog import build_specs
 from jarvis.actions.registry import ActionRegistry
 from jarvis.config import PROJECT_ROOT, Settings
 from jarvis.safety.audit import AuditLogger
-from jarvis.safety.policy import Decision, RiskTier, SafetyPolicy
+from jarvis.safety.policy import Decision, PolicyConfigError, RiskTier, SafetyPolicy
 from tests.conftest import NOTEPAD, FakeApprover, FakeBackend, Rows
 
 ALLOW, ASK = Decision.ALLOW, Decision.ASK
@@ -37,6 +37,8 @@ MATRIX: dict[str, tuple[int, Decision]] = {
     "read_clipboard": (2, ASK),
     "lock_pc": (2, ASK),
     "sleep_pc": (2, ASK),
+    "restart_pc": (2, ASK),
+    "shut_down_pc": (2, ASK),
 }
 ARGUMENTS: dict[str, dict[str, Any]] = {
     "open_app": {"name": "notepad"},
@@ -120,7 +122,7 @@ def test_a_denied_tool_changes_nothing(
 
 
 @pytest.mark.parametrize(
-    "tool", ["shell", "shut_down", "restart", "delete_file", "run", "registry"]
+    "tool", ["shell", "uninstall", "delete_file", "send_message", "run", "registry"]
 )
 def test_forbidden_actions_do_not_exist(
     registry: ActionRegistry, audit_rows: Rows, tool: str
@@ -146,14 +148,17 @@ def test_approval_shows_the_exact_window(
 
 
 def test_what_cannot_be_undone_is_marked(backend: FakeBackend) -> None:
+    settings = Settings().model_copy(update={"llm_provider": "anthropic"})
     marked = {
-        spec.name for spec in build_specs(backend, Settings(), lambda: False) if spec.irreversible
+        spec.name for spec in build_specs(backend, settings, lambda: False) if spec.irreversible
     }
     assert marked == {
         "close_app",
         "create_file",
         "open_url",
         "read_clipboard",
+        "restart_pc",
+        "shut_down_pc",
         "type_text",
         "write_clipboard",
     }
@@ -190,3 +195,77 @@ def test_jarvis_cannot_touch_its_own_data_through_a_wider_folder(
     (create,) = (s for s in build_specs(backend, project, lambda: False) if s.name == "create_file")
     with pytest.raises(ValueError, match="may be used"):
         create.params(path=str(PROJECT_ROOT / "src" / "new.txt"))
+
+
+@pytest.mark.parametrize("tool", ["restart_pc", "shut_down_pc"])
+def test_restart_and_shutdown_cannot_be_allowed_without_asking(
+    backend: FakeBackend, audit_path: Path, tool: str
+) -> None:
+    with pytest.raises(PolicyConfigError, match="looser"):
+        ActionRegistry(
+            build_specs(backend, Settings(), lambda: False),
+            SafetyPolicy({tool: ALLOW}),
+            FakeApprover(),
+            AuditLogger(audit_path),
+        )
+
+
+OUTSIDE_TEXT = {
+    "list_windows",
+    "search_files",
+    "read_clipboard",
+    "focus_window",
+    "minimize_window",
+    "close_app",
+    "type_text",
+}
+
+
+@pytest.mark.parametrize("tool", MATRIX)
+def test_text_from_outside_makes_the_model_ask_before_acting(
+    registry: ActionRegistry, approver: FakeApprover, tool: str
+) -> None:
+    def set_volume(*, from_model: bool = True) -> int:
+        before = len(approver.requests)
+        registry.execute("set_volume", {"percent": 1}, transcript="t", from_model=from_model)
+        return len(approver.requests) - before
+
+    registry.execute(tool, ARGUMENTS.get(tool, {}), transcript="t")
+    assert set_volume() == (tool in OUTSIDE_TEXT)
+    assert set_volume(from_model=False) == 0
+    before = len(approver.requests)
+    registry.execute("get_time", {}, transcript="t")
+    assert len(approver.requests) == before
+    registry.new_conversation()
+    assert set_volume() == 0
+
+
+def test_an_error_message_can_hold_text_from_outside_too(
+    registry: ActionRegistry, approver: FakeApprover
+) -> None:
+    assert not registry.execute("focus_window", {"window": "nothing like it"}, transcript="t").ok
+    registry.execute("set_volume", {"percent": 1}, transcript="t")
+    assert len(approver.requests) == 1
+
+
+def test_the_clipboard_warning_depends_on_where_the_model_runs(backend: FakeBackend) -> None:
+    def warning(provider: str) -> str:
+        settings = Settings().model_copy(update={"llm_provider": provider})
+        specs = build_specs(backend, settings, lambda: False)
+        return next(spec.irreversible for spec in specs if spec.name == "read_clipboard")
+
+    assert warning("ollama") == "" and "leaves this PC" in warning("anthropic")
+
+
+def test_other_words_for_a_refused_action_do_not_ask_again(
+    registry: ActionRegistry, approver: FakeApprover
+) -> None:
+    approver.answer = False
+    registry.new_request()
+    registry.execute("close_app", {"window": "notepad"}, transcript="t")
+    registry.execute("close_app", {"window": str(NOTEPAD.id)}, transcript="t")
+    assert len(approver.requests) == 1
+    registry.execute("close_app", {"window": "notepad"}, transcript="t", from_model=False)
+    registry.new_request()
+    registry.execute("close_app", {"window": "notepad"}, transcript="t")
+    assert len(approver.requests) == 3

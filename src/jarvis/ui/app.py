@@ -14,6 +14,7 @@ from jarvis.audio.hotkey import HotkeyMonitor
 from jarvis.audio.interfaces import SpeechError
 from jarvis.audio.loop import AnnouncedApproval, VoiceLoop, is_stop_phrase
 from jarvis.audio.session import open_loop
+from jarvis.brain.fast_path import Assistant
 from jarvis.config import Settings
 from jarvis.controller import Asker, JarvisController, JarvisState
 from jarvis.safety.approval import ApprovalProvider, CardApprovalProvider
@@ -41,7 +42,7 @@ class RouterFactory(Protocol):
         approver: ApprovalProvider,
         cancelled: Callable[[], bool],
         on_write: Callable[[AuditRecord], None],
-    ) -> Asker: ...
+    ) -> Assistant: ...
 
 
 class _Bridge(QObject):
@@ -155,6 +156,7 @@ class JarvisApp(QObject):
                 cancelled=loop.cancelled,
                 on_write=controller.record,
             )
+            stack.callback(router.close)
             stack.enter_context(
                 HotkeyMonitor(
                     settings.ptt_key,

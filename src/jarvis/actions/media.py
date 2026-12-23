@@ -13,7 +13,9 @@ from jarvis.safety.policy import RiskTier
 def _describe(backend: OSBackend) -> ActionResult:
     volume = backend.volume()
     return ActionResult(
-        ok=True, message=f"The volume is {volume.percent}%{', but muted' if volume.muted else ''}."
+        ok=True,
+        message=f"The volume is {volume.percent}%{', but muted' if volume.muted else ''}.",
+        data=volume.percent,
     )
 
 

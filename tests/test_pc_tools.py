@@ -57,14 +57,14 @@ def test_clipboard_text_reaches_the_model_but_not_the_log(
     run: Any, backend: FakeBackend, audit_path: Path
 ) -> None:
     backend.clipboard = "x" * 4001
-    result = run(read_clipboard_spec(backend))
+    result = run(read_clipboard_spec(backend, model_is_local=False))
     assert result.data == "x" * 4000
     assert (
         result.message == "The clipboard holds 4001 characters, of which these are the first 4000."
     )
     assert "xxx" not in audit_path.read_text("ascii")
     backend.clipboard = ""
-    assert run(read_clipboard_spec(backend)).data is None
+    assert run(read_clipboard_spec(backend, model_is_local=False)).data is None
 
 
 @pytest.mark.parametrize("text", ["sk-ant-api03-abcdefghijklmnop1234", "password: hunter2"])
@@ -72,7 +72,7 @@ def test_a_copied_secret_is_not_read(
     run: Any, backend: FakeBackend, audit_path: Path, text: str
 ) -> None:
     backend.clipboard = text
-    result = run(read_clipboard_spec(backend))
+    result = run(read_clipboard_spec(backend, model_is_local=False))
     assert not result.ok and result.data is None and text not in result.message
     assert text not in audit_path.read_text("ascii")
 
@@ -82,7 +82,7 @@ def test_text_marked_by_a_password_manager_is_not_even_opened(
 ) -> None:
     backend.clipboard_private = True
     monkeypatch.setattr(backend, "read_clipboard", lambda: pytest.fail("read"))
-    assert not run(read_clipboard_spec(backend)).ok
+    assert not run(read_clipboard_spec(backend, model_is_local=False)).ok
 
 
 def test_clipboard_write(run: Any, backend: FakeBackend, audit_path: Path) -> None:

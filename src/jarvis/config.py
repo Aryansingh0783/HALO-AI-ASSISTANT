@@ -36,6 +36,11 @@ def normalize_alias(name: str) -> str:
     return " ".join(name.casefold().split())
 
 
+def is_cloud_name(model: str) -> bool:
+    """Whether Ollama uses this kind of name for models that run on its own servers."""
+    return model.strip().lower().endswith((":cloud", "-cloud"))
+
+
 def _check_executable(value: str) -> str:
     path = PureWindowsPath(value)
     is_drive_path = len(path.drive) == 2 and path.drive[0].isalpha() and bool(path.root)
@@ -76,6 +81,11 @@ class Settings(BaseSettings):
     )
 
     anthropic_api_key: SecretStr | None = Field(default=None, validation_alias="ANTHROPIC_API_KEY")
+    # Never switched automatically, because "ollama" promises that requests stay on this PC.
+    llm_provider: Literal["ollama", "anthropic"] = "ollama"
+    ollama_model: str = Field(default="qwen3:8b", min_length=1)
+    # How long the local model keeps its graphics memory after a request.
+    ollama_keep_minutes: int = Field(default=15, ge=1, le=1440)
     llm_model: str = Field(default="claude-opus-5-6", min_length=1)
     data_dir: Path = PROJECT_ROOT / "data"
     allowed_apps: dict[str, Annotated[str, AfterValidator(_check_executable)]] = Field(
@@ -113,6 +123,10 @@ class Settings(BaseSettings):
         )
 
     @property
+    def model_is_local(self) -> bool:
+        return self.llm_provider == "ollama"
+
+    @property
     def audit_path(self) -> Path:
         return self.data_dir / "audit.jsonl"
 
@@ -135,6 +149,13 @@ class Settings(BaseSettings):
     @property
     def hotwords(self) -> list[str]:
         return ["Jarvis", *self.allowed_apps]
+
+    @field_validator("ollama_model")
+    @classmethod
+    def _refuse_cloud_models(cls, value: str) -> str:
+        if is_cloud_name(value):
+            raise ValueError("must be a model that runs on this PC")
+        return value
 
     @field_validator("ptt_key")
     @classmethod

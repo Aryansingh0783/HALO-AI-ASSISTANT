@@ -6,7 +6,7 @@ import anthropic
 import httpx2
 import pytest
 
-from jarvis.brain import anthropic_provider
+from jarvis.brain import interrupt as interrupt_module
 from jarvis.brain.anthropic_provider import AnthropicProvider, build_client
 from jarvis.brain.provider import LLMError, RequestCancelled
 
@@ -132,7 +132,7 @@ def test_interrupt_does_not_wait_for_the_network(monkeypatch: pytest.MonkeyPatch
     def interrupt(*_: object, **__: object) -> None:
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(anthropic_provider, "wait", interrupt)
+    monkeypatch.setattr(interrupt_module, "wait", interrupt)
     try:
         with pytest.raises(KeyboardInterrupt):
             _ask(handle)

@@ -39,9 +39,12 @@ class SafetyPolicy:
         # Coerced so that a plain string can never slip past an identity check.
         self._overrides = {name: Decision(value) for name, value in (overrides or {}).items()}
 
-    def decide(self, tool: str, tier: RiskTier) -> Decision:
+    def decide(self, tool: str, tier: RiskTier, *, tainted: bool = False) -> Decision:
+        """`tainted` means that the model asks for it after it read text from outside."""
         default = _TIER_DEFAULT[tier]
-        return max(default, self._overrides.get(tool, default), key=_STRICTNESS.__getitem__)
+        caution = Decision.ASK if tainted and tier is not RiskTier.READ else default
+        candidates = (default, caution, self._overrides.get(tool, default))
+        return max(candidates, key=_STRICTNESS.__getitem__)
 
     def check(self, tools: Iterable[tuple[str, RiskTier]]) -> None:
         tiers = dict(tools)
