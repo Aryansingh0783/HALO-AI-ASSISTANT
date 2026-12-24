@@ -17,6 +17,7 @@ online model instead. The pictures here show example data.
 | | Say or type |
 |---|---|
 | **Open and close apps** | "Open Notepad", "close Spotify", "play Counter-Strike 2" |
+| **See the screen** | "What's on my screen?", "what does this error mean?", "who is winning in this game?" |
 | **Click and type in any window** | "Go to my library in Steam", "click Save", "type hello" |
 | **Windows** | "Maximize the window", "put Notepad on the left", "take a screenshot" |
 | **Music and videos** | "Play lo-fi beats on YouTube", "play my liked songs on Spotify", "volume 30" |
@@ -36,6 +37,15 @@ without saying the name again. "That's all" ends the conversation. Without it, h
 press Ctrl+Alt+Space and type in the command bar.
 
 <img src="docs/images/bar.png" alt="The command bar with a question about the weather and its answer" width="420">
+
+### It can see your screen
+
+Ask about what is in front of you: an error, a photo, a chart, a video or a game. Halo takes one picture when a
+question needs it, looks at it and forgets it. A second free model on your PC does the looking (3.3 GB, "Screen vision"
+in Set-up). An online model that you chose looks itself. Turn on "Read the active window" in Connections, Desktop
+access first; Full control includes it.
+
+<img src="docs/images/vision.png" alt="The command bar with a question about a failed backup and the answer from the screen" width="420">
 
 ### Hand gestures
 
@@ -94,6 +104,7 @@ The [user guide](docs/USER_GUIDE.md) explains the settings, updates, repair and 
 |---|---|
 | Speech, camera, notes, reminders, chats | Stay on this PC |
 | Requests | Stay on this PC with the local AI. An online model that you choose gets them |
+| Pictures of the screen | Looked at on this PC and not kept. An online model that you choose gets them; Safety asks each time |
 | Weather | The name of your city goes to [Open-Meteo](https://open-meteo.com), once you set one |
 | Research, Studio | Go to Firecrawl and Google, once you add a key |
 | Keys | In Windows Credential Manager |
@@ -107,7 +118,7 @@ uv run halo check         # tries speech, hand tracking and saved keys silently
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify.ps1   # ruff, mypy, pytest
 ```
 
-`.env.example` lists all settings. To change the pages, run `npm ci` and `npm run build` in `web`. See
+`.env.example` lists the settings that are not in the window. To change the pages, run `npm ci` and `npm run build` in `web`. See
 [the architecture](docs/ARCHITECTURE.md), [the progress](PROGRESS.md) and [the test report](docs/TEST_REPORT.md).
 
 ### Build the installer
@@ -129,4 +140,4 @@ not signed, so Windows warns before it runs.
   [Silero VAD](https://github.com/snakers4/silero-vad) (MIT).
 - Voice: [Piper](https://github.com/OHF-Voice/piper1-gpl) (GPL-3.0-or-later) with its public domain voice
   `en_US-john`. If the VoiceStudio app runs on this PC, Halo can use its voices for a more natural sound.
-- Local AI: [Ollama](https://ollama.com) with Qwen3.
+- Local AI: [Ollama](https://ollama.com) with Qwen3 and Qwen3-VL.

@@ -187,3 +187,31 @@ def test_the_entry_of_another_copy_is_left_alone(monkeypatch: pytest.MonkeyPatch
     assert not pc.starts_with_windows()
     pc.start_with_windows(False)
     assert "Halo" in registry.values
+
+
+def test_one_server_is_started_and_none_after_the_end(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    started: list[object] = []
+
+    class Process:
+        def __init__(self, command: list[str], **_: object) -> None:
+            started.append(command)
+
+        def poll(self) -> None:
+            return None
+
+    def off(_: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError("off")
+
+    monkeypatch.setattr(subprocess, "Popen", Process)
+    ollama = _ollama(off)
+    monkeypatch.setattr(ollama, "program", lambda: tmp_path / "ollama.exe")
+    asked = iter([False, True, True, False, True, True])
+    ollama.start(lambda: next(asked, True))
+    ollama.start(lambda: next(asked, True))
+    assert len(started) == 1
+    ollama._started = None
+    ollama.close()
+    assert not ollama.start()
+    assert len(started) == 1

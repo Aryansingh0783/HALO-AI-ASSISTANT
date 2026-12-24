@@ -52,8 +52,11 @@ class AnthropicProvider:
                     max_tokens=_MAX_TOKENS,
                     system=system,
                     messages=messages,
-                    tools=tools,
-                    tool_choice={"type": "auto", "disable_parallel_tool_use": True},
+                    tools=tools or anthropic.omit,
+                    # The API refuses this without tools.
+                    tool_choice={"type": "auto", "disable_parallel_tool_use": True}
+                    if tools
+                    else anthropic.omit,
                     output_config={"effort": "low"},
                 ),
                 self._cancelled,

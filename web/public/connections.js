@@ -27,7 +27,7 @@ const field = (key, title, hint = '', more = '') =>
   `<label>${title}<input id="${key}" placeholder="${hint}" autocomplete="off" ${more}></label>`
 const consent = () => `<div class="group"><h2>Desktop access</h2>
 <p class="hint" id="screen-call-hint" hidden>End the call before saving. Start a new call after saving to use these settings.</p>
-${sw('screen', 'Read the active window', 'Allow your model to see the window title, text and control labels. Private browsing windows are never read, and no images are taken.')}
+${sw('screen', 'Read the active window', 'Allow your model to see the window title, text and control labels, and a picture of the screen when you ask about it. Nothing is saved, and private browsing windows are left out.')}
 </div>
 <div class="group"><h2>What Halo may do</h2><p class="hint">Restart, shut down and typing always ask first.</p>
 <div class="provider-line"><span><strong>Apps, folders and talk key</strong><small>Choose what Halo may open and which key you hold to talk.</small></span><button class="soft" type="button" data-action="open-settings">Open</button></div>

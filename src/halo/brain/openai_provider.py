@@ -20,7 +20,14 @@ from anthropic.types import (
 from pydantic import BaseModel, Field, ValidationError
 
 from halo.brain.interrupt import interruptible
-from halo.brain.provider import LLMError, RequestCancelled, never_cancelled, time_note
+from halo.brain.provider import (
+    LLMError,
+    RequestCancelled,
+    field_of,
+    never_cancelled,
+    picture_data,
+    time_note,
+)
 from halo.config import is_cloud_name
 from halo.services.http import StatusError, request_text
 
@@ -99,10 +106,6 @@ def connect(
     )
 
 
-def _field(block: object, name: str) -> Any:
-    return block.get(name) if isinstance(block, dict) else getattr(block, name, None)
-
-
 def _convert(
     system: str, messages: Sequence[MessageParam], now: datetime, max_result: int | None
 ) -> list[dict[str, Any]]:
@@ -112,35 +115,43 @@ def _convert(
         if isinstance(content, str):
             converted.append({"role": message["role"], "content": content})
             continue
-        text, calls = "", []
+        text, calls, pictures = "", [], []
         for block in content:
-            kind = _field(block, "type")
+            kind = field_of(block, "type")
             if kind == "text":
-                text += _field(block, "text")
+                text += field_of(block, "text")
+            elif kind == "image":
+                url = f"data:image/png;base64,{picture_data(block)}"
+                pictures.append({"type": "image_url", "image_url": {"url": url}})
             elif kind == "tool_use":
-                arguments = json.dumps(_field(block, "input"))
-                function = {"name": _field(block, "name"), "arguments": arguments}
-                calls.append({"id": _field(block, "id"), "type": "function", "function": function})
+                arguments = json.dumps(field_of(block, "input"))
+                function = {"name": field_of(block, "name"), "arguments": arguments}
+                calls.append(
+                    {"id": field_of(block, "id"), "type": "function", "function": function}
+                )
             elif kind == "tool_result":
-                result = str(_field(block, "content"))
+                result = str(field_of(block, "content"))
                 if max_result is not None and len(result) > max_result:
                     result = result[:max_result] + "\n[The rest was cut off.]"
-                if _field(block, "is_error"):
+                if field_of(block, "is_error"):
                     result = f"Failed: {result}"
                 converted.append(
                     {
                         "role": "tool",
-                        "tool_call_id": _field(block, "tool_use_id"),
+                        "tool_call_id": field_of(block, "tool_use_id"),
                         "content": result,
                     }
                 )
         if calls:
             converted.append({"role": "assistant", "content": text or None, "tool_calls": calls})
+        elif pictures:
+            parts = [*pictures, {"type": "text", "text": text}]
+            converted.append({"role": "user", "content": parts})
         elif text or message["role"] == "assistant":
             converted.append({"role": message["role"], "content": text})
     # As for Ollama, only the newest request carries the time.
     for message_out in reversed(converted):
-        if message_out["role"] == "user":
+        if message_out["role"] == "user" and isinstance(message_out["content"], str):
             message_out["content"] += time_note(message_out["content"], now)
             break
     return converted

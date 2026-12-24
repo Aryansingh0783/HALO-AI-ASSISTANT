@@ -311,7 +311,7 @@ def use_physical_pixels() -> int | None:
 
 
 @contextmanager
-def _physical_pixels() -> Iterator[None]:
+def physical_pixels() -> Iterator[None]:
     before = use_physical_pixels()
     try:
         yield
@@ -322,18 +322,24 @@ def _physical_pixels() -> Iterator[None]:
 
 def window_at(x: int, y: int) -> int | None:
     """Return the top-level window that a click at this place would reach."""
-    with _physical_pixels():
+    with physical_pixels():
         window = user32.WindowFromPoint(wintypes.POINT(x, y))
         root: int | None = user32.GetAncestor(window, 2) if window else None  # GA_ROOT
         return root
 
 
-def window_center(window: int) -> tuple[int, int]:
+def window_box(window: int) -> tuple[int, int, int, int]:
+    """Return the left, top, right and bottom edge."""
     box = wintypes.RECT()
-    with _physical_pixels():
+    with physical_pixels():
         if not user32.GetWindowRect(window, ctypes.byref(box)):
             raise _error()
-    return (box.left + box.right) // 2, (box.top + box.bottom) // 2
+    return box.left, box.top, box.right, box.bottom
+
+
+def window_center(window: int) -> tuple[int, int]:
+    left, top, right, bottom = window_box(window)
+    return (left + right) // 2, (top + bottom) // 2
 
 
 def window_picture(window: int) -> tuple[int, int, npt.NDArray[np.uint8]]:
@@ -346,7 +352,7 @@ def window_picture(window: int) -> tuple[int, int, npt.NDArray[np.uint8]]:
     if not user32.SendMessageTimeoutW(window, 0, 0, 0, 2, _ANSWER_MS, ctypes.byref(answer)):
         raise OSError("the program does not answer")
     box = wintypes.RECT()
-    with _physical_pixels():
+    with physical_pixels():
         if not user32.GetWindowRect(window, ctypes.byref(box)):
             raise _error()
         width, height = box.right - box.left, box.bottom - box.top
@@ -452,7 +458,7 @@ def press_shortcut(keys: Sequence[int]) -> None:
 
 def _send_mouse(x: int, y: int, events: Sequence[tuple[int, int]]) -> None:
     """Move the pointer and insert events given as (flags, data), all in one call."""
-    with _physical_pixels():
+    with physical_pixels():
         left, top, width, height = (user32.GetSystemMetrics(index) for index in range(76, 80))
         batch = (Input * (len(events) + 1))()
         # Windows counts the whole desktop as 65536 units. This aims at the middle of the pixel.

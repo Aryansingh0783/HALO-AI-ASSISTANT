@@ -25,6 +25,7 @@ from halo.actions.uia import (
     screen_reader,
 )
 from halo.config import system_directory
+from halo.safety.policy import Refusal
 
 _SILENCE = 0.001
 MediaKey = Literal["play_pause", "next", "previous", "stop"]
@@ -87,6 +88,8 @@ _CHROMIUM_CLASS = "Chrome_WidgetWin_1"
 
 _GB = 1024**3
 _APP_STARTS_S = 15.0
+# The longer side in pixels. Enough to read normal text, and quick to look at.
+_PICTURE_SIDE = 1600
 # An app that runs already shows its window within this time.
 _APP_ANSWERS_S = 1.0
 _APP_POLL_S = 0.1
@@ -177,6 +180,9 @@ class OSBackend(Protocol):
 
     def screenshot(self, path: Path) -> None:
         """Save all monitors as a new PNG file."""
+
+    def picture(self, window: int | None, *, whole_screen: bool) -> bytes:
+        """Return the window, or the whole monitor that it is on, as a PNG picture in memory."""
 
     def windows(self) -> list[WindowInfo]:
         """Return the visible windows, topmost first."""
@@ -273,6 +279,27 @@ def _bring_up(programs: Collection[str], before: Collection[int]) -> None:
                 win32.focus_window(found[0])
             return
         time.sleep(_APP_POLL_S)
+
+
+def _area(
+    monitors: list[dict[str, int]], box: tuple[int, int, int, int] | None, *, whole_screen: bool
+) -> dict[str, int]:
+    """Return the part to take a picture of. A maximized window reaches a little over its edges."""
+
+    def shared(monitor: dict[str, int]) -> dict[str, int]:
+        left, top, right, bottom = box or (0, 0, 1, 1)
+        x, y = max(left, monitor["left"]), max(top, monitor["top"])
+        width = min(right, monitor["left"] + monitor["width"]) - x
+        height = min(bottom, monitor["top"] + monitor["height"]) - y
+        return {"left": x, "top": y, "width": max(0, width), "height": max(0, height)}
+
+    monitor = max(monitors, key=lambda m: shared(m)["width"] * shared(m)["height"])
+    if whole_screen:
+        return {name: monitor[name] for name in ("left", "top", "width", "height")}
+    part = shared(monitor)
+    if box is None or min(part["width"], part["height"]) < 1:
+        raise Refusal("no window is open that could be looked at")
+    return part
 
 
 class WindowsBackend:
@@ -385,6 +412,30 @@ class WindowsBackend:
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("xb") as file:
             file.write(png or b"")
+
+    def picture(self, window: int | None, *, whole_screen: bool) -> bytes:
+        import mss
+        from PySide6.QtCore import QBuffer, QIODevice, Qt
+        from PySide6.QtGui import QImage
+
+        with win32.physical_pixels(), mss.MSS() as screen:
+            box = win32.window_box(window) if window is not None else None
+            area = _area(screen.monitors[1:], box, whole_screen=whole_screen)
+            shot = screen.grab(area)
+        width, height = shot.size
+        image = QImage(bytes(shot.bgra), width, height, 4 * width, QImage.Format.Format_RGB32)
+        if max(width, height) > _PICTURE_SIDE:
+            image = image.scaled(
+                _PICTURE_SIDE,
+                _PICTURE_SIDE,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+        buffer = QBuffer()
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        if not image.save(buffer, "PNG"):  # type: ignore[call-overload]
+            raise OSError("the picture could not be made")
+        return bytes(buffer.data().data())
 
     def windows(self) -> list[WindowInfo]:
         found = []

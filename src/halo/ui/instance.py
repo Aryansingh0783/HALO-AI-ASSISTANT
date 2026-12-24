@@ -1,11 +1,13 @@
 """Lets only one Halo run for each data folder, and passes orders to it."""
 
 import hashlib
+import os
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
+import psutil
 from PySide6.QtCore import QLockFile, QObject, Slot
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
@@ -40,16 +42,29 @@ def send(data_dir: Path, order: Order) -> bool:
     return sent
 
 
-def quit_running(data_dir: Path, wait_s: float = 20) -> bool:
+def quit_running(data_dir: Path, wait_s: float = 45) -> bool:
     """Ask a running Halo to quit. Return whether none runs any more."""
     deadline = time.monotonic() + wait_s
+    if not data_dir.is_dir():
+        return True
     lock = _lock(data_dir)
+    pid = 0
     while not lock.tryLock(100):
+        # Read here, because the lock of one that crashed can name a number in use again.
+        pid = int(str(lock.getLockInfo()[0])) or pid
         if time.monotonic() > deadline:
             return False
         send(data_dir, "quit")
         time.sleep(0.3)
     lock.unlock()
+    # Its files are free only once the process has ended.
+    try:
+        if pid and pid != os.getpid():
+            psutil.Process(pid).wait(max(0.1, deadline - time.monotonic()))
+    except psutil.NoSuchProcess:
+        return True
+    except psutil.TimeoutExpired:
+        return False
     return True
 
 

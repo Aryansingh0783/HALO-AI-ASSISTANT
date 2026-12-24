@@ -372,7 +372,7 @@ def test_every_tool_that_can_be_missing_is_known(
     def names(**changes: object) -> set[str]:
         settings = Settings().model_copy(update=changes)
         store = Store(tmp_path / "a.db") if changes else None
-        specs = build_specs(backend, settings, lambda: False, store=store)
+        specs = build_specs(backend, settings, lambda: False, store=store, look=lambda *_: "a cat")
         if store:
             store.close()
         return {spec.name for spec in specs}

@@ -9,6 +9,7 @@ import time
 import winreg
 from collections.abc import Callable
 from pathlib import Path
+from threading import Lock
 
 import httpx2
 import psutil
@@ -35,6 +36,7 @@ class LocalModel(BaseModel):
 
 LARGE = LocalModel(name="qwen3:8b", size=5_200_000_000)
 SMALL = LocalModel(name="qwen3:4b", size=2_500_000_000)
+VISION = LocalModel(name="qwen3-vl:4b-instruct", size=3_340_000_000)
 
 
 class Hardware(BaseModel):
@@ -114,6 +116,8 @@ class Ollama:
     def __init__(self, transport: httpx2.BaseTransport | None = None) -> None:
         self._transport = transport
         self._started: subprocess.Popen[bytes] | None = None
+        self._lock = Lock()
+        self._closed = False
 
     def _connect(self) -> httpx2.Client:
         # A proxy or a redirect could carry the request off this PC.
@@ -149,13 +153,17 @@ class Ollama:
         program = self.program()
         if program is None:
             return False
-        self._started = subprocess.Popen(  # noqa: S603
-            [str(program), "serve"],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            creationflags=subprocess.CREATE_NO_WINDOW,
-        )
+        with self._lock:
+            if self._closed or cancelled():
+                return False
+            if self._started is None or self._started.poll() is not None:
+                self._started = subprocess.Popen(  # noqa: S603
+                    [str(program), "serve"],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=subprocess.CREATE_NO_WINDOW,
+                )
         deadline = time.monotonic() + _START_S
         while time.monotonic() < deadline and not cancelled():
             if self.models() is not None:
@@ -206,7 +214,9 @@ class Ollama:
 
     def close(self) -> None:
         """End it if Halo started it."""
-        started, self._started = self._started, None
+        with self._lock:
+            self._closed = True
+            started, self._started = self._started, None
         if started is None or started.poll() is not None:
             return
         try:

@@ -15,6 +15,7 @@ Halo opens Connections, Set-up:
 - **Speech**: needed to hear you and to speak. Download it once.
 - **Local AI**: the button gets you to Ollama if it is missing. After you installed it, press Refresh, then
   Download. Halo picks a model that fits the PC, and starts Ollama by itself from then on.
+- **Screen vision**: optional, 3.3 GB. Lets Halo see pictures, videos and games on the screen.
 - **Hand gestures**: optional.
 - **Start with Windows**: Halo then starts in the tray next to the clock.
 
@@ -36,6 +37,11 @@ Closing the window leaves Halo in the tray. Quit it from the tray icon. Starting
 the one that runs.
 
 Safety, Full control and Read only under the text box set what Halo may do. In Full control nothing asks.
+
+Ask "What's on my screen?", or anything about what you see. The first look after a while takes a few seconds,
+because the model that looks has to be loaded. In Safety, turn on "Read the active window" in Connections, Desktop
+access; Halo does not look while a private browsing window or a password manager is open. It looks when you ask,
+and does not watch.
 
 ## If something does not work
 

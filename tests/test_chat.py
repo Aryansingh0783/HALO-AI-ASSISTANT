@@ -208,17 +208,17 @@ def test_the_local_model_is_used_without_reading_the_saved_key(
     monkeypatch.setattr(anthropic_provider, "build_client", lambda _: pytest.fail("not local"))
     monkeypatch.setattr("builtins.input", _lines(["hello", "exit"]))
     assert cli.main(["chat"]) == 0
-    assert calls == ["qwen3:8b", "preload", "close"]
+    assert calls == ["qwen3:8b", "qwen3-vl:4b-instruct", "preload", "close", "close"]
     assert "Ollama is not running." in capsys.readouterr().err
 
 
 def test_the_local_model_gets_its_settings_and_can_be_stopped(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    given: dict[str, object] = {}
+    given: list[dict[str, object]] = []
 
     def local(model: str, **options: object) -> object:
-        given.update(options, model=model)
+        given.append({"model": model, **options})
         return SimpleNamespace(preload=lambda *_: None, close=lambda: None)
 
     def stop() -> bool:
@@ -227,7 +227,11 @@ def test_the_local_model_gets_its_settings_and_can_be_stopped(
     monkeypatch.setattr(ollama_provider, "OllamaProvider", local)
     monkeypatch.setenv("HALO_OLLAMA_KEEP_MINUTES", "7")
     assistant = cli._build_router(mock=False, cancelled=stop)
-    assert given == {"model": "qwen3:8b", "keep_loaded_minutes": 7, "cancelled": stop}
+    assert given == [
+        {"model": "qwen3:8b", "keep_loaded_minutes": 7, "cancelled": stop},
+        # Looks at the screen, and makes room again soon.
+        {"model": "qwen3-vl:4b-instruct", "keep_loaded_minutes": 2, "cancelled": stop},
+    ]
     assert assistant._router._max_context_tokens == ollama_provider.MAX_CONVERSATION_TOKENS
 
 

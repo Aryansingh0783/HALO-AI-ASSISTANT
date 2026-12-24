@@ -22,6 +22,7 @@ from halo.actions.files import (
     rename_file_spec,
     search_files_spec,
 )
+from halo.actions.look import Look, look_at_screen_spec
 from halo.actions.media import (
     get_volume_spec,
     press_media_key_spec,
@@ -70,6 +71,7 @@ OPTIONAL_TOOLS = frozenset(
         "get_weather_in",
         "set_speaking_speed",
         "read_screen",
+        "look_at_screen",
         "click_control",
         "fill_control",
         "scroll_window",
@@ -114,6 +116,7 @@ def build_specs(
     apps: AppList | None = None,
     store: Store | None = None,
     on_target: Callable[[Target], None] = lambda _: None,
+    look: Look | None = None,
 ) -> list[ToolSpec[Any]]:
     full_control = settings.full_control and not settings.read_only
     if full_control:
@@ -149,6 +152,8 @@ def build_specs(
         if settings.uses_screen
         else []
     )
+    if look and settings.uses_screen:
+        screen.append(look_at_screen_spec(backend, look, stays_here=settings.model_is_local))
     return [
         get_time_spec(backend),
         get_system_status_spec(backend),

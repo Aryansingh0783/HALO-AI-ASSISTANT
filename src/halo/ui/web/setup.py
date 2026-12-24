@@ -13,7 +13,6 @@ from halo.safety.policy import RiskTier
 from halo.services import pc
 from halo.vision.hands import HAND_FILES
 
-Part = Literal["speech", "hands", "model"]
 Cancelled = Callable[[], bool]
 Progress = Callable[[int, int], None]
 
@@ -78,6 +77,10 @@ def status(settings: Settings, ollama: pc.Ollama) -> dict[str, Any]:
             "ready": ready,
             "name": model if ready else offered.name,
             "size": 0 if ready else offered.size,
+        },
+        "vision": {
+            "ready": models is not None and _has(models, settings.vision_model),
+            "size": pc.VISION.size if settings.vision_model == pc.VISION.name else 0,
         },
         "autostart": pc.starts_with_windows() if pc.autostart_command() else None,
     }

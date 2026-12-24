@@ -16,7 +16,8 @@ AppVerName={#AppName} {#AppVersion}
 VersionInfoVersion={#AppVersion}
 DefaultDirName={localappdata}\Programs\{#AppName}
 DisableProgramGroupPage=yes
-DisableDirPage=no
+; An update stays where Halo is.
+DisableDirPage=auto
 ; Only for the user who installs it, so it never needs an administrator.
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -42,7 +43,7 @@ WizardStyle=modern
 CloseApplications=no
 
 [Tasks]
-Name: autostart; Description: "Start {#AppName} with Windows, in the tray"; Flags: unchecked
+Name: autostart; Description: "Start {#AppName} with Windows, in the tray"; Flags: unchecked; Check: IsFirstInstall
 Name: desktopicon; Description: "Put an icon on the desktop"; Flags: unchecked
 
 [InstallDelete]
@@ -70,6 +71,12 @@ Type: files; Name: "{app}\data-folder.txt"
 [Code]
 var
   DataPage: TInputDirWizardPage;
+
+// Afterwards only Halo itself changes whether it starts with Windows.
+function IsFirstInstall: Boolean;
+begin
+  Result := not FileExists(ExpandConstant('{app}\data-folder.txt'));
+end;
 
 function ChosenData: String;
 begin
@@ -104,7 +111,14 @@ begin
   if IsInside(ChosenData, WizardDirValue) then
     Result := 'Choose a data folder outside the program folder, because an update empties that one.'
   else if Length(ChosenData) < 4 then
-    Result := 'Choose a folder, and not a whole drive.';
+    Result := 'Choose a folder, and not a whole drive.'
+  // Removing Halo's data later must not remove what other programs keep there.
+  else if (CompareText(ChosenData, ExpandConstant('{localappdata}\{#AppName}')) <> 0)
+    and (CompareText(ChosenData, RemoveBackslashUnlessRoot(GetPreviousData('DataDir', ''))) <> 0)
+    and not FileExists(ChosenData + '\halo.db') and not FileExists(ChosenData + '\settings.json')
+    and (DirExists(ChosenData + '\models') or DirExists(ChosenData + '\logs')
+      or DirExists(ChosenData + '\screenshots')) then
+    Result := 'Another program seems to use this folder. Choose a new or empty one.';
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -183,7 +197,7 @@ begin
   if LoadStringsFromFile(ExpandConstant('{app}\data-folder.txt'), Lines)
     and (GetArrayLength(Lines) > 0) and (Length(Lines[0]) > 3) and DirExists(Lines[0]) then
     // A silent removal keeps the data, unless /REMOVEDATA says otherwise.
-    if (Pos('/REMOVEDATA', Uppercase(GetCmdTail)) > 0) or (SuppressibleMsgBox('Also delete your chats, notes, settings and downloaded AI files?' + #13#10
+    if (Pos('/REMOVEDATA', Uppercase(GetCmdTail)) > 0) or (SuppressibleMsgBox('Also delete your chats, notes, settings, screenshots and downloaded AI files?' + #13#10
       + Lines[0], mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES) then
       RemoveData(Lines[0]);
 end;

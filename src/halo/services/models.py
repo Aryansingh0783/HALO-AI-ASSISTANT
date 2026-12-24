@@ -2,7 +2,7 @@
 
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx2
 
@@ -17,6 +17,9 @@ from halo.services.http import StatusError, request_json
 _OLLAMA = "http://127.0.0.1:11434"
 _LIST_TIMEOUT = httpx2.Timeout(12, connect=5)
 _MAX_MODELS = 2_000
+
+if TYPE_CHECKING:
+    from halo.brain.eyes import Eyes
 
 
 def provider_key(settings: Settings) -> str | None:
@@ -95,6 +98,22 @@ def open_provider(
     if not model:
         raise ValueError("Choose the model of the server on this PC in the settings first.")
     return OpenAIProvider(kind, base_url, model, key, cancelled=cancelled, transport=transport)
+
+
+def open_eyes(
+    settings: Settings,
+    provider: LLMProvider,
+    cancelled: Callable[[], bool] = never_cancelled,
+) -> "Eyes":
+    """Return what looks at the screen. Pictures only go where the requests go."""
+    from halo.brain.eyes import Eyes
+    from halo.brain.ollama_provider import OllamaProvider
+
+    if settings.llm_provider != "ollama":
+        return Eyes(provider)
+    # Dropped soon, because both models rarely fit into the graphics memory.
+    helper = OllamaProvider(settings.vision_model, keep_loaded_minutes=2, cancelled=cancelled)
+    return Eyes(provider, helper)
 
 
 def _anthropic_http(transport: httpx2.BaseTransport) -> Any:

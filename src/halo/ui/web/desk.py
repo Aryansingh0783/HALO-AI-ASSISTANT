@@ -110,6 +110,7 @@ _RECEIPTS = {
     "save_memory": "saved",
     "recall_memory": "searched",
     "read_screen": "inspected",
+    "look_at_screen": "inspected",
     "research_web": "research",
     "create_image": "studio",
 }
@@ -268,7 +269,8 @@ class Desk(Engine):
         self._downloads = downloads or Path(
             QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation)
         )
-        self._pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="desk")
+        # Four downloads can run for hours, and everything else needs room beside them.
+        self._pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="desk")
         self._jobs: list[_Job] = []
         self._mic_test: _Job | None = None
         self._keys: dict[str, bool] = {}
@@ -308,6 +310,8 @@ class Desk(Engine):
         self._downloads_running: dict[str, _Job] = {}
         # How far each download is, and its size, in bytes.
         self._loads: dict[str, list[int]] = {}
+        # Waits until no request is running.
+        self._postponed: list[Callable[[], None]] = []
         self._mic_count = 0
         self._mic_retry_at = 0.0
         self._mic_delay = _MIC_RETRY_S
@@ -504,7 +508,9 @@ class Desk(Engine):
             raise Refused(_STALE)
 
     def _expect_quiet(self) -> None:
-        busy = self._page_state() != "idle" or any(job.caller for job in self._jobs)
+        busy = self._page_state() != "idle" or any(
+            job.caller and not job.lasts for job in self._jobs
+        )
         if busy or self._call:
             raise Refused("Finish the current task or voice call before switching connections")
 
@@ -915,9 +921,29 @@ class Desk(Engine):
     def _on_state(self, state: str) -> None:
         self._state = HaloState(state)
         self._tell("state", {"state": self._page_state()})
+        if self._postponed and self._page_state() == "idle":
+            # Later, because this one may be in the middle of ending a request.
+            QTimer.singleShot(0, self, self._do_postponed)
         if self._call:
             mode = _VOICE_MODES.get(self._state, "thinking")
             self._tell("voice", {"id": self._call, "type": "mode", "mode": mode})
+
+    def _when_idle(self, act: Callable[[], None]) -> None:
+        """Do what would end a request once none is running. Raises ValueError if done now."""
+        if self._page_state() == "idle" and not self._call:
+            act()
+        else:
+            self._postponed.append(act)
+
+    def _do_postponed(self) -> None:
+        if self._page_state() != "idle" or self._call:
+            return
+        acts, self._postponed = self._postponed, []
+        for act in acts:
+            try:
+                act()
+            except (ValueError, OSError) as exc:
+                self.notify(str(exc))
 
     @Slot(str)
     def _on_problem(self, text: str) -> None:
@@ -1326,28 +1352,33 @@ class Desk(Engine):
 
     def _op_setup_get(self, caller: Caller, data: Data) -> object:
         part, settings = data.get("part"), self.settings
-        if part not in ("speech", "hands", "model"):
+        if part not in ("speech", "hands", "model", "vision"):
             raise Refused("Choose what to download")
         if part in self._downloads_running:
             raise Refused("This is already being downloaded")
-        model = data.text("model", 180) if part == "model" else ""
+        model = data.text("model", 180) if part == "model" else settings.vision_model
 
         def tell(done: int, total: int) -> None:
             self._download_moved.emit(part, done, total)
 
         def work(stop: Callable[[], bool]) -> ActionResult:
-            if part == "model":
+            if part in ("model", "vision"):
                 spec: ToolSpec[Any] = setup.model_spec(self._ollama, tell, stop)
                 return self._use_tool(spec, {"model": model}, "Set-up page", stop)
             return self._use_tool(
                 setup.files_spec(settings, tell, stop), {"part": part}, "Set-up page", stop
             )
 
-        def done(result: ActionResult) -> object:
-            if part == "model":
+        def use_model() -> None:
+            # The user may have chosen another one in the meantime.
+            if model != self.settings.ollama_model == settings.ollama_model:
                 self._change({"ollama_model": model})
-            elif part == "speech":
-                self.controller.restart()
+
+        def done(result: ActionResult) -> object:
+            if part == "speech":
+                self._when_idle(self.controller.restart)
+            elif part == "model":
+                self._when_idle(use_model)
             self._follow_camera()
             self._send_settings()
             return {"message": result.message}
@@ -1465,6 +1496,8 @@ class Desk(Engine):
             self._loop.end_call()
         self._tell("voice", {"id": identity, "type": "ended", "message": message})
         self._tell("voice_state", {"active": False, "id": identity})
+        if self._postponed:
+            QTimer.singleShot(0, self, self._do_postponed)
 
     def _op_voice_input(self, caller: Caller, data: Data) -> object:
         if not self._call or data.get("id") != self._call or self._loop is None:
@@ -1669,7 +1702,11 @@ class Desk(Engine):
                 job.done(result)
             return
         if ok:
-            value = job.done(result)
+            try:
+                value = job.done(result)
+            except (ValueError, OSError) as exc:
+                self.host.reply(*job.caller, False, str(exc))
+                return
             self.host.reply(*job.caller, True, {"ok": True} if value is None else value)
         else:
             self.host.reply(*job.caller, False, result)

@@ -69,6 +69,9 @@ class FakeBackend:
         self.typed = ""
         self.on_type: Callable[[], None] = lambda: None
         self.input_held = False
+        # The parts of the screen that were looked at.
+        self.pictures: list[int | str | None] = []
+        self.on_picture: Callable[[], None] = lambda: None
         self.pointer_in_corner = False
         self.pointer: tuple[int, int] | None = (500, 500)
         self.refuses_focus = False
@@ -167,6 +170,11 @@ class FakeBackend:
 
     def screenshot(self, path: Path) -> None:
         self.effects.append(("screenshot", path))
+
+    def picture(self, window: int | None, *, whole_screen: bool) -> bytes:
+        self.pictures.append("screen" if whole_screen else window)
+        self.on_picture()
+        return b"a picture"
 
     def windows(self) -> list[WindowInfo]:
         return list(self.open_windows)

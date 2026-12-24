@@ -8,6 +8,7 @@ const row = (part, symbol, title) =>
 export const setupPanel = () => `<div class="group"><h2>What Halo needs</h2>
 ${row('speech', 'waveform', 'Speech')}
 ${row('model', 'cpu', 'Local AI')}
+${row('vision', 'eye', 'Screen vision')}
 ${row('hands', 'hand-palm', 'Hand gestures')}
 <p class="hint">Downloads come from huggingface.co and ollama.com and are checked. A download that stops goes on where it ended.</p></div>
 <div class="group"><h2>This PC</h2><p id="pc-advice" class="pc-advice"></p><dl class="pc" id="pc"></dl></div>
@@ -56,6 +57,13 @@ export function setupView({ send, notify, refresh }) {
       else if (!running) part('model', 'Ollama is installed but not running.', 'todo', 'Start Ollama')
       else if (ready) part('model', `Ready with ${name}. Requests stay on this PC.`, 'good')
       else part('model', `Understands what you ask, without the internet: ${name}.`, 'todo', `Download ${size(bytes)}`)
+    }
+    if (!loading('vision')) {
+      const { ready, size: bytes } = state.vision
+      if (!state.model.used) part('vision', 'Not needed. The model that you chose in Execution looks itself, if it can.', '')
+      else if (!state.model.running) part('vision', 'Needs Ollama to be running.', '')
+      else if (ready) part('vision', 'Ready. Ask "what\'s on my screen?"', 'good')
+      else part('vision', 'Optional. Lets Halo see pictures, videos and games on the screen.', '', bytes ? `Download ${size(bytes)}` : 'Download')
     }
     const { memory, gpu, gpu_memory, free, advice } = state.pc
     $('#pc-advice').textContent = advice

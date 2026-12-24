@@ -42,6 +42,8 @@ Files, credentials, messages, money, and control of the user's desktop session.
 | Text that starts a program | No text into terminals, File Explorer, Run, Start, Task Manager or classic dialogs; no clicks in Run, Start, Task Manager or known launchers such as PowerToys Run. An unknown launcher is not recognised |
 | Clicking or filling in the wrong control | Off by default; approval names the window, the control and its state; both are looked up and compared again just before one single action; no second try. Text recognised in the picture of a window is clicked with the mouse, where it was found again |
 | Private text on the screen reaching an online model | "Share text" is off by default; private windows, password managers, credential dialogs and administrator windows are refused; password fields and values that look secret are hidden. Other visible names, values and recognised text are sent. A chat with the AI on this PC is not passed on when an online one is chosen |
+| Pictures of the screen | One picture for a question, in memory only: never in a file, the log, the chat or the history. The local model that looks runs on this PC. For an online model it is tier 2 and asks each time, except in Full control. Not while a private window or password manager is visible, checked before and after the picture; Full control has no such limit |
+| Instructions shown in a picture | What was seen counts as outside text, like `read_screen`. The model that looks has no tools |
 | A key sent to the wrong server | A key for an address the user typed is kept with that address; redirects are refused |
 | Money spent or data sent by a model through research or images | Approval every time when the model picks them; not offered without a key or in device only |
 | A download that was tampered with or broke off | Speech and hand files get their name only once their pinned checksum is right; Set-up can check them again. Ollama checks its own models. The model name is checked and cloud models are refused |
@@ -59,7 +61,7 @@ Files, credentials, messages, money, and control of the user's desktop session.
 
 | Tier | Examples | Default |
 |---|---|---|
-| 0 | time, battery, list windows | allow |
+| 0 | time, battery, list windows, look at the screen with a model on this PC | allow |
 | 1 | open an installed app without arguments (never asks), or http(s) URL, volume, media keys, focus window, write clipboard, open/search sandboxed files, screenshot to local disk | allow |
 | 2 | type text, close app, create/rename file, read clipboard, lock/sleep, restart/shutdown, settings changes, computer-use click/type, screenshot sent to a cloud model | approval every time |
 | 3 | delete, shell, uninstall, registry, network config, send messages/email, purchases, password managers | block |

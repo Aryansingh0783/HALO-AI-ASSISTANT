@@ -1,12 +1,14 @@
 """Command-line entry point."""
 
 import argparse
+import contextlib
 import io
 import os
 import sys
 import unicodedata
 from collections.abc import Callable, Sequence
 from contextlib import closing
+from pathlib import Path
 from threading import Thread
 from typing import TYPE_CHECKING, Any, cast
 
@@ -100,7 +102,7 @@ def _build_router(
     from halo.safety.approval import CliApprovalProvider
     from halo.safety.audit import AuditLogger
     from halo.safety.policy import SafetyPolicy
-    from halo.services.models import open_provider, provider_key
+    from halo.services.models import open_eyes, open_provider, provider_key
 
     settings = settings or Settings()
     # Read once, then dropped, because every app that Halo opens would inherit it.
@@ -113,10 +115,19 @@ def _build_router(
     environment_key = settings.anthropic_api_key
     known_key = environment_key.get_secret_value() if environment_key else ""
     secrets = [key or "", known_key, *extra_secrets]
+    eyes = None if mock else open_eyes(settings, provider, cancelled)
     backend = WindowsBackend()
     apps = AppList(backend, settings.allowed_apps)
     specs = [
-        *build_specs(backend, settings, cancelled, apps=apps, store=store, on_target=on_target),
+        *build_specs(
+            backend,
+            settings,
+            cancelled,
+            apps=apps,
+            store=store,
+            on_target=on_target,
+            look=eyes.look if eyes else None,
+        ),
         *extra,
     ]
     missing = OPTIONAL_TOOLS - {spec.name for spec in specs}
@@ -144,11 +155,18 @@ def _build_router(
         local.preload(SYSTEM_PROMPT, router.tools)
     # Read ahead, so that the first app opens as quickly as the others.
     Thread(target=apps.names, name="find apps", daemon=True).start()
+
+    def close() -> None:
+        if local is not None:
+            local.close()
+        if eyes is not None:
+            eyes.close()
+
     return Assistant(
         router,
         registry,
         apps,
-        on_close=local.close if local else lambda: None,
+        on_close=close,
         cancelled=cancelled,
         now=lambda: backend.now().replace(tzinfo=None),
     )
@@ -331,6 +349,20 @@ def _ui(*, mock: bool, hidden: bool) -> int:
         return 1
 
 
+def _data_folder() -> Path:
+    """Return the data folder although another setting is not valid."""
+    from dotenv import dotenv_values
+
+    from halo.config import DATA_HOME, ENV_PATH
+
+    chosen = os.environ.get("HALO_DATA_DIR")
+    if not chosen:
+        with contextlib.suppress(OSError, ValueError):
+            chosen = dotenv_values(ENV_PATH).get("HALO_DATA_DIR")
+    folder = Path(chosen or DATA_HOME)
+    return folder if folder.is_absolute() else DATA_HOME
+
+
 def _quit() -> int:
     from pydantic_settings import SettingsError
     from PySide6.QtCore import QCoreApplication
@@ -338,12 +370,17 @@ def _quit() -> int:
     from halo.config import Settings
     from halo.ui.instance import quit_running
 
+    # Damaged settings must not keep the installer from repairing or removing Halo.
+    try:
+        folder = Settings().data_dir
+    except (ValueError, OSError, SettingsError):
+        folder = _data_folder()
     app = QCoreApplication([])
     try:
-        ended = quit_running(Settings().data_dir)
-    except (ValueError, OSError, SettingsError) as exc:
-        print(exc, file=sys.stderr)
-        return 1
+        ended = quit_running(folder)
+    except OSError:
+        # None runs in a folder that cannot be used.
+        ended = True
     finally:
         del app
     return 0 if ended else 1

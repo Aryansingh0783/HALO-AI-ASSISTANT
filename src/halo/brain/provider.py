@@ -3,13 +3,17 @@
 import re
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Protocol
+from typing import Any, Protocol
 
 from anthropic.types import Message, MessageParam, ToolParam
 
 
 class LLMError(Exception):
     """The model could not answer. The message is safe to show to the user."""
+
+
+class ModelMissing(LLMError):
+    """The model is not installed on this PC."""
 
 
 class RequestCancelled(Exception):
@@ -34,6 +38,16 @@ def time_note(request: str, now: datetime) -> str:
     if not _ABOUT_TIME.search(request):
         return ""
     return f"\n\n(It is now {now:%A} {now.day} {now:%B %Y}, {now:%H:%M}.)"
+
+
+def picture_data(block: object) -> str:
+    """Return the base64 text of a picture in a message."""
+    data: str = field_of(field_of(block, "source"), "data")
+    return data
+
+
+def field_of(block: object, name: str) -> Any:
+    return block.get(name) if isinstance(block, dict) else getattr(block, name, None)
 
 
 class LLMProvider(Protocol):

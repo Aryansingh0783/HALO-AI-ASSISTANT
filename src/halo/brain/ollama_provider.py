@@ -20,7 +20,15 @@ from anthropic.types import (
 from pydantic import BaseModel, ValidationError
 
 from halo.brain.interrupt import interruptible
-from halo.brain.provider import LLMError, RequestCancelled, never_cancelled, time_note
+from halo.brain.provider import (
+    LLMError,
+    ModelMissing,
+    RequestCancelled,
+    field_of,
+    never_cancelled,
+    picture_data,
+    time_note,
+)
 from halo.config import is_cloud_name
 
 # Fixed, because requests and clipboard text must not go to another PC by a wrong setting.
@@ -71,10 +79,6 @@ class _Chunk(BaseModel):
     error: str | None = None
 
 
-def _field(block: object, name: str) -> Any:
-    return block.get(name) if isinstance(block, dict) else getattr(block, name, None)
-
-
 def _to_ollama(
     system: str, messages: Sequence[MessageParam], now: datetime
 ) -> list[dict[str, Any]]:
@@ -85,26 +89,30 @@ def _to_ollama(
         if isinstance(content, str):
             converted.append({"role": message["role"], "content": content})
             continue
-        text, calls = "", []
+        text, calls, pictures = "", [], []
         for block in content:
-            kind = _field(block, "type")
+            kind = field_of(block, "type")
             if kind == "text":
-                text += _field(block, "text")
+                text += field_of(block, "text")
+            elif kind == "image":
+                pictures.append(picture_data(block))
             elif kind == "tool_use":
-                name = _field(block, "name")
-                tool_names[_field(block, "id")] = name
-                calls.append({"function": {"name": name, "arguments": _field(block, "input")}})
+                name = field_of(block, "name")
+                tool_names[field_of(block, "id")] = name
+                calls.append({"function": {"name": name, "arguments": field_of(block, "input")}})
             elif kind == "tool_result":
-                result = str(_field(block, "content"))
+                result = str(field_of(block, "content"))
                 if len(result) > _MAX_RESULT:
                     result = result[:_MAX_RESULT] + "\n[The rest was cut off.]"
-                if _field(block, "is_error"):
+                if field_of(block, "is_error"):
                     result = f"Failed: {result}"
-                name = tool_names.get(_field(block, "tool_use_id"), "")
+                name = tool_names.get(field_of(block, "tool_use_id"), "")
                 converted.append({"role": "tool", "tool_name": name, "content": result})
         if message["role"] == "assistant":
             turn: dict[str, Any] = {"role": "assistant", "content": text}
             converted.append({**turn, "tool_calls": calls} if calls else turn)
+        elif pictures:
+            converted.append({"role": "user", "content": text, "images": pictures})
     # Small models repeat an old time from the conversation instead of asking for the new one.
     # Only the newest request carries it, so that Ollama can reuse the work on everything before.
     for message_out in reversed(converted):
@@ -190,7 +198,7 @@ class OllamaProvider:
                 while not self._is_running():
                     if self._closed.wait(_RETRY_S):
                         return
-                if "thinking" in self._check().capabilities:
+                if "thinking" in self._check_for(tools).capabilities:
                     body["think"] = False
                 request = self._request(body)
                 request["options"] = {**request["options"], "num_predict": 1}
@@ -240,10 +248,18 @@ class OllamaProvider:
         # A renamed cloud model no longer shows it in its name.
         if info.remote_model or info.remote_host:
             raise LLMError(self._runs_elsewhere())
-        if "tools" not in info.capabilities:
-            raise LLMError(f"The model {self._model} cannot use tools. Choose another one.")
         self._info = info
         return info
+
+    def _check_for(self, tools: object) -> _Model:
+        info = self._check()
+        if tools and "tools" not in info.capabilities:
+            raise LLMError(f"The model {self._model} cannot use tools. Choose another one.")
+        return info
+
+    def can_see(self) -> bool:
+        """Whether the model understands pictures. Raises LLMError or RequestCancelled."""
+        return "vision" in interruptible(self._check, self._cancelled).capabilities
 
     def _runs_elsewhere(self) -> str:
         return f"The model {self._model} does not run on this PC. Choose another one."
@@ -256,7 +272,7 @@ class OllamaProvider:
 
     def _raise_for_status(self, response: httpx2.Response) -> None:
         if response.status_code == 404:
-            raise LLMError(
+            raise ModelMissing(
                 f"The model {self._model} is not installed. "
                 f"Install it with: ollama pull {self._model}"
             )
@@ -277,7 +293,7 @@ class OllamaProvider:
     def _chat(self, client: httpx2.Client, body: dict[str, Any], stopped: Event) -> Message:
         body = self._request({**body, "stream": True})
         # Models without this capability reject the field.
-        if "thinking" in self._check().capabilities:
+        if "thinking" in self._check_for(body["tools"]).capabilities:
             body["think"] = False
         if stopped.is_set():
             raise RequestCancelled

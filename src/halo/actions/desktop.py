@@ -236,7 +236,7 @@ def take_screenshot_spec(backend: OSBackend, folder: Path) -> ToolSpec[Any]:
 
     return ToolSpec(
         name="take_screenshot",
-        description="Save a picture of the screen on this PC. You cannot see it.",
+        description="Save a picture of the screen on this PC. This does not show it to you.",
         params=NoParams,
         tier=RiskTier.LOW,
         handler=run,

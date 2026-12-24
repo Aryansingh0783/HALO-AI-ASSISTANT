@@ -1183,3 +1183,106 @@ def test_autostart_goes_through_the_checks(
     rig.ask("console", "autostart", on=False)
     assert chosen == [True, False]
     assert "set_autostart" in {row["tool"] for row in audit_rows()}
+
+
+def _hold(rig: Rig) -> tuple[Event, Event]:
+    """Let a model download last until the second event is set."""
+    started, go_on = Event(), Event()
+
+    def wait(_: Callable[[], bool]) -> None:
+        started.set()
+        go_on.wait(10)
+
+    rig.ollama.on_pull = wait
+    rig.ollama.is_there = True
+    rig.start()
+    return started, go_on
+
+
+def test_settings_can_change_during_a_download_and_are_kept(rig: Rig) -> None:
+    started, go_on = _hold(rig)
+    call = rig.send("console", "setup_get", part="model", model="qwen3:4b")
+    rig.wait(started.is_set)
+    rig.desk._expect_quiet()
+    rig.desk._change({"ollama_model": "mine:7b"})
+    go_on.set()
+    rig.wait(lambda: call in rig.host.replies)
+    assert rig.host.replies[call][0] and rig.desk.settings.ollama_model == "mine:7b"
+
+
+def test_the_end_of_a_download_does_not_stop_a_request(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig.start()
+    state = "thinking"
+    done: list[str] = []
+    monkeypatch.setattr(rig.desk, "_page_state", lambda: state)
+    rig.desk._when_idle(lambda: done.append("restarted"))
+    rig.desk._do_postponed()
+    assert done == []
+    state = "idle"
+    rig.desk._on_state(HaloState.IDLE.value)
+    rig.wait(lambda: done)
+    assert done == ["restarted"] and rig.desk._postponed == []
+
+
+def test_a_model_that_cannot_be_saved_is_reported(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig.ollama.is_there = True
+    rig.start()
+
+    def fixed(_: object) -> None:
+        raise desk_module.Refused("Set in the environment or .env: ollama_model")
+
+    monkeypatch.setattr(rig.desk, "_change", fixed)
+    with pytest.raises(RuntimeError, match="Set in the environment"):
+        rig.ask("console", "setup_get", part="model", model="qwen3:4b")
+
+
+def test_the_model_that_sees_is_downloaded_without_replacing_the_chosen_one(rig: Rig) -> None:
+    rig.ollama.is_there = True
+    rig.start()
+    assert rig.ask("console", "setup")["vision"] == {"ready": False, "size": pc.VISION.size}
+    rig.ask("console", "setup_get", part="vision")
+    assert rig.ollama.steps[-1] == "pull qwen3-vl:4b-instruct"
+    assert rig.desk.settings.ollama_model == "qwen3:8b"
+    assert rig.ask("console", "setup")["vision"]["ready"]
+
+
+def test_what_waited_for_a_call_is_done_after_it(rig: Rig) -> None:
+    rig.start()
+    done: list[str] = []
+    rig.desk._call = "a call"
+    rig.desk._when_idle(lambda: done.append("restarted"))
+    pump()
+    assert done == []
+    rig.desk._end_call("")
+    rig.wait(lambda: done)
+
+
+def test_a_model_chosen_after_the_download_is_kept(rig: Rig) -> None:
+    rig.ollama.is_there = True
+    rig.start()
+    rig.desk._call = "a call"
+    rig.ask("console", "setup_get", part="model", model="qwen3:4b")
+    assert rig.desk.settings.ollama_model == "qwen3:8b"
+    rig.desk._change({"ollama_model": "mine:7b"})
+    rig.desk._call = ""
+    rig.desk._do_postponed()
+    assert rig.desk.settings.ollama_model == "mine:7b"
+
+
+def test_downloads_leave_room_for_everything_else(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    go_on = Event()
+    monkeypatch.setattr(rig.desk, "_use_tool", lambda *_, **__: go_on.wait(10))
+    rig.start()
+    for part in ("speech", "hands", "model", "vision"):
+        rig.send("console", "setup_get", part=part, model="qwen3:4b")
+    assert "vision" in rig.ask("console", "setup")
+    for part in ("speech", "hands", "model", "vision"):
+        rig.ask("console", "setup_stop", part=part)
+    rig.desk._jobs.clear()
+    go_on.set()

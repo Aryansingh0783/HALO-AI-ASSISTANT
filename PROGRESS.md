@@ -164,7 +164,7 @@ Overhaul stage 2:
   same policy, audit log and read-only mode. If the model picks research or an image, it asks each time.
 - "Read only" blocks everything above tier 0. "Device only" refuses every model that is not on this PC.
 - `read_screen` and its tools are off until the user turns on "Share text". Clicking and filling in ask
-  every time, name the control, and check it again before acting. No picture of the screen is used.
+  every time, name the control, and check it again before acting. No picture of the screen is used for that.
 - The card shows the arguments first and grows with them. If they still do not fit, Approve works only
   after scrolling to the end.
 - Text is never entered into File Explorer, Run, Start, Task Manager or a classic Windows dialog, because
@@ -246,7 +246,18 @@ microphone stream and the offline demo model. 7 turns, from key release:
 - `halo listen` writes every turn to `data/latency.jsonl` and prints the medians on exit.
 
 ## Next
-Let the AI see a picture of the screen, asked for by the user on 2026-12-24.
+Every stage of `docs/OVERHAUL.md` is built. Open: the checks marked NOT TESTED in `docs/TEST_REPORT.md`.
+
+## Screen vision decisions
+Asked for by the user on 2026-12-24, who also chose the model. It replaces "No picture of the screen is used" below.
+- `look_at_screen` sends one picture and one question to a model that understands pictures, and gets text back. The
+  picture is never in the history, so it costs its size only once and is not sent again.
+- A chosen model in Ollama that sees looks itself. For others, `qwen3-vl:4b-instruct` looks and is dropped after two
+  minutes, because it does not fit into 8 GB of graphics memory next to `qwen3:8b`.
+- For clicking, `read_screen` stays the way: names and places from Windows are exact, those of a small model are not.
+- Pictures are at most 1600 pixels wide or high, which keeps normal text readable.
+- Checked with the real models on a drawn picture: the text of an error, colours, places and "is there a cat" were
+  right. An answer took 2 to 3.5 s including the change of models, and 10 s when neither was loaded.
 
 ## Stage 6 decisions
 - One folder made by PyInstaller, packed by Inno Setup, for the current user only. A single file would unpack

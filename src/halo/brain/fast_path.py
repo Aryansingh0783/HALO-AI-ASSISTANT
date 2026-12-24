@@ -328,6 +328,19 @@ _WEATHER = re.compile(
     rf"|how (?:hot|cold|warm) is it(?: outside)?(?: {_DAY.replace('when', 'when3')})?"
     rf"|(?:do|will) i need (?:an umbrella|a coat|a jacket)(?: {_DAY.replace('when', 'when4')})?"
 )
+_LOOK = re.compile(
+    r"(?:(?:can|could) you )?(?:see|look at|check|describe) (?:my|the|this) screen"
+    r"(?: (?:for me|and tell me what you see|now|right now))?"
+    r"|(?:what do|what can) you see(?: (?:on (?:my|the) screen|right now|now|here))?"
+    r"|(?:what is|what's) (?:(?:on|happening on|going on on) (?:my|the) screen)(?: right now| now)?"
+    r"|(?:(?:can|could) you )?(?:tell me )?what(?: is|'s)? (?:is )?on (?:my|the) screen"
+    r"|what am i (?:looking at|seeing)(?: here)?"
+)
+_LOOK_QUESTION = "What is on the screen?"
+_NO_SCREEN = (
+    "I may not look at your screen yet. Turn on Read the active window in Connections, "
+    "under Desktop access."
+)
 _NO_CITY = (
     "The weather is off. Set your city in Connections, under Integrations. "
     "It also needs Device only to be off."
@@ -535,6 +548,8 @@ class Assistant:
         if (match := _SPEED.fullmatch(words)) and self._registry.offers("set_speaking_speed"):
             change = "slower" if match[1] or match[2] else "faster"
             return _spoken(self._run(("set_speaking_speed", {"change": change}), text))
+        if (answer := self._look(words, text)) is not None:
+            return answer
         if (answer := self._answer_daily(words, text)) is not None:
             return answer
         if keys := self._find_keys(words, text):
@@ -571,6 +586,13 @@ class Assistant:
         if not self._registry.offers(call[0]):
             return None
         return _spoken(self._run(call, text))
+
+    def _look(self, words: str, text: str) -> str | None:
+        if not _LOOK.fullmatch(words):
+            return None
+        if not self._registry.offers("look_at_screen"):
+            return _NO_SCREEN
+        return _spoken(self._run(("look_at_screen", {"question": _LOOK_QUESTION}), text))
 
     def _find_daily(self, words: str, text: str) -> _Call | None:
         if _SECOND.search(words):

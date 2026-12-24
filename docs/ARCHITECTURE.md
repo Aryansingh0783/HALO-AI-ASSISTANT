@@ -12,7 +12,7 @@ This is the target design. `PROGRESS.md` records which phases are built.
 | Package | Responsibility | May depend on |
 |---|---|---|
 | `audio` | Capture, VAD, STT, TTS, wake word, voice loop | config, `brain` and `safety` interfaces |
-| `brain` | LLM providers, router, fast path, memory | `actions` registry |
+| `brain` | LLM providers, router, fast path, memory; `eyes.py` asks a model about a picture | `actions` registry |
 | `actions` | Tool specs, registry, OS adapters | `safety`, config |
 | `safety` | Risk policy, approval, audit, file sandbox | config |
 | `controller` | State machine, and the worker thread that runs one session at a time | `audio` and `safety` interfaces |

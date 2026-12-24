@@ -126,6 +126,8 @@ class Settings(BaseSettings):
     # Never switched automatically, because "ollama" promises that requests stay on this PC.
     llm_provider: Literal["ollama", "local_server", "anthropic", "openai", "compatible"] = "ollama"
     ollama_model: str = Field(default="qwen3:8b", min_length=1)
+    # Looks at pictures of the screen for models in Ollama that cannot.
+    vision_model: str = Field(default="qwen3-vl:4b-instruct", min_length=1)
     # How long the models for answers and speech keep their graphics memory after a request. Loading
     # them again takes up to 20 s.
     ollama_keep_minutes: int = Field(default=60, ge=1, le=1440)
@@ -259,7 +261,7 @@ class Settings(BaseSettings):
             raise ValueError("must be a time zone name")
         return value
 
-    @field_validator("ollama_model", "local_server_model")
+    @field_validator("ollama_model", "vision_model", "local_server_model")
     @classmethod
     def _refuse_cloud_models(cls, value: str) -> str:
         if is_cloud_name(value):

@@ -29,8 +29,10 @@ to do: call the tool first, and speak when it is done. "Yes" means: do what you 
 Start a game with open_app and its own name. \
 Play a video or music with play_video. Use play_on_spotify instead only when they say "Spotify". \
 To click something, use the click tool with the words on it and its window, or else focus_window, \
-read_screen and click_control. "This" means the window in front. Ask back only when you cannot \
-tell what they mean.
+read_screen and click_control. If you have the look_at_screen tool, you can see: use it for what \
+something looks like, such as a picture, video, game or error. Without it you cannot see, so say \
+that Read the active window must be turned on in Connections. "This" means the window in front. \
+Ask back only when you cannot tell what they mean.
 
 You can act on the PC only through the tools provided. They can open any window, click anything \
 that read_screen lists and type. If one way fails, try another before you give up. Say that you \
@@ -95,11 +97,11 @@ _OFFER = re.compile(
 _TRY = (
     "(You have not tried. With your tools you can open apps, games and web addresses, also a "
     "search on a website, and use any window with click, focus_window, read_screen, "
-    "click_control, fill_control and press_key. Do it that way now. Only if none of it fits, "
-    "answer them in one sentence.)"
+    "look_at_screen, click_control, fill_control and press_key. Do it that way now. Only if none "
+    "of it fits, answer them in one sentence.)"
 )
 # Tools that only prepare something. After these alone, nothing is done yet.
-_LOOKS = frozenset({"focus_window", "read_screen", "list_windows", "list_apps"})
+_LOOKS = frozenset({"focus_window", "read_screen", "look_at_screen", "list_windows", "list_apps"})
 # Doing this again does no harm.
 _PREPARES = _LOOKS | {"open_app"}
 
