@@ -84,6 +84,7 @@ _HOVER_PX = 14
 _CHANGED_SHARE = 0.0005
 _MAX_ELEMENTS = 2000
 _MAX_PAGES = 10
+_MAX_DOCUMENTS = 50
 _VIDEO_PAGE = "https://www.youtube.com/watch?"
 _SPOTIFY_PAGE = "https://open.spotify.com/"
 _PLAY_BUTTON = "ytp-play-button"
@@ -553,10 +554,17 @@ class ScreenReader:
         root = self._client.ElementFromHandle(window)
         # Some browsers also list the tabs in the background.
         shown = self._client.CreateAndCondition(is_a(_KIND, _DOCUMENT), is_a(_IS_OFFSCREEN, False))
-        documents = root.FindAll(_DESCENDANTS, shown)
+        found = root.FindAll(_DESCENDANTS, shown)
+        documents = [found.GetElement(i) for i in range(min(found.Length, _MAX_DOCUMENTS))]
+        title = win32.window_title(window)
+
+        def is_behind(page: Any) -> bool:
+            # The window is named after the page of the tab in front.
+            name = str(page.GetCurrentPropertyValue(_NAME) or "")
+            return not name or not title.startswith(name)
+
         other = None
-        for index in range(min(documents.Length, _MAX_PAGES)):
-            page = documents.GetElement(index)
+        for page in sorted(documents, key=is_behind)[:_MAX_PAGES]:
             address = str(page.GetCurrentPropertyValue(_VALUE) or "")
             if address.startswith(_VIDEO_PAGE):
                 player = page.FindFirst(_DESCENDANTS, is_a(_ELEMENT_ID, "movie_player"))

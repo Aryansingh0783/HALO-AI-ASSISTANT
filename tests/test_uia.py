@@ -128,6 +128,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> FakeClient:
     fake = FakeClient()
     monkeypatch.setattr(uia, "_connect", lambda: fake)
     monkeypatch.setattr(win32, "use_physical_pixels", lambda: None)
+    monkeypatch.setattr(win32, "window_title", lambda _: "")
     monkeypatch.setattr(uia, "_SHOWN_S", 0.05)
     monkeypatch.setattr(win32, "window_picture", lambda _: (0, 0, fake.picture))
 
@@ -587,6 +588,21 @@ def test_the_first_song_is_found_on_spotify(client: FakeClient) -> None:
         found = _player(client, f"https://open.spotify.com/{path}", library, main)
         assert found and found.playing is None
         assert found.button and found.button.name == wanted
+
+
+def test_the_tab_in_front_is_read_even_if_an_older_one_comes_first(
+    client: FakeClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def tab(name: str) -> FakePage:
+        main = FakePage(_button(f"Play {name}"), p30157=80002)
+        address = f"https://open.spotify.com/search/{name}"
+        return FakePage(main, p30003=DOCUMENT, p30005=f"{name} | Spotify", p30045=address)
+
+    window = FakePage(FakePage(p30003=DOCUMENT), tab("old"), tab("new"))
+    client.ElementFromHandle = lambda _: window  # type: ignore[method-assign, assignment, return-value]
+    monkeypatch.setattr(win32, "window_title", lambda _: "new | Spotify – Browser")
+    found = ScreenReader().read_player(5)
+    assert found and found.button and found.button.name == "Play new"
 
 
 def test_other_pages_have_no_player(client: FakeClient) -> None:
