@@ -41,9 +41,11 @@ loosen one, as with restart, shutdown and opening apps.
   restart or shut down if the user's words say so. The user still gets everything they ask for.
 - `play_video` finds the first YouTube result itself, opens it and presses play, because browsers often do
   not let a video start alone. `play_on_spotify` opens the search or the liked songs in the Spotify web
-  player and presses play there, also if the Spotify app is installed. Both know the page by its address and
-  the button by marks that do not depend on the language. They work in every mode, because the user asked to
-  go past these limits, and nothing that they read goes to the model except the title of what plays.
+  player and presses play there, also if the Spotify app is installed. A browser describes no page that
+  is covered from the start, so a new window that cannot be read is brought to the front once. Both know
+  the page by its address and the button by marks that do not depend on the language. They work in every
+  mode, because the user asked to go past these limits, and nothing that they read goes to the model
+  except the title of what plays.
 - The AI clicks by name in one step with `click`, because each step of the model takes about half a second.
 - Jarvis starts games but does not play them. Automated input can get an account banned.
 - Some programs, such as Steam and Opera, often describe none of their buttons. Jarvis then also reads the

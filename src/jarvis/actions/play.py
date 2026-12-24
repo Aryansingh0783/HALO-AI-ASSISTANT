@@ -54,11 +54,14 @@ class _OpenedPage:
             time.sleep(_LOOK_S)
             pages, unread = self._find()
         self._before = pages.keys() | unread
+        self._titles_before = self._window_titles()
+        self._raised: set[int] = set()
         self._started = time.monotonic()
 
     def look(self) -> tuple[int, Player] | None:
         """Return the window with the page and its player, once it is there."""
         pages, unread = self._find()
+        self._raise_hidden(unread)
         self._before &= pages.keys() | unread
         front = self._backend.active_window()
         if front in self._before and time.monotonic() - self._started > _NEW_TAB_S:
@@ -66,6 +69,20 @@ class _OpenedPage:
         new = [window for window in pages if window not in self._before]
         window = front if front in new else next(iter(new), None)
         return (window, pages[window]) if window is not None else None
+
+    def _window_titles(self) -> dict[int, str]:
+        return {window.id: window.title for window in self._backend.windows()}
+
+    def _raise_hidden(self, unread: set[int]) -> None:
+        """Show the window of the new page, as a browser describes no page that is covered."""
+        titles = self._window_titles()
+        for window in unread - self._raised:
+            # The page of a window with the same title as before may be an old one.
+            if titles.get(window) == self._titles_before.get(window):
+                continue
+            self._raised.add(window)
+            if self._backend.foreground_window() != window:
+                self._backend.focus_window(window)
 
     def title(self, window: int) -> str:
         """Return the title of the window, or nothing if it shows another page by now."""

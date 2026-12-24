@@ -575,11 +575,12 @@ class ScreenReader:
                 return Player(address=address, playing=_is_playing(marks), button=button)
             if address.startswith(_SPOTIFY_PAGE):
                 area = page.FindFirst(_DESCENDANTS, is_a(_LANDMARK, _MAIN))
-                # The first button of a search is for the best match, but above a list there can
-                # be others, so there it is the one of the first song.
-                if area and "/search/" not in address:
+                # The first round button of a search plays the best match. Others open its page
+                # or a menu. Above a list there can be more, so there it is the first song's.
+                is_search = "/search/" in address
+                if area and not is_search:
                     area = self._first_song(area)
-                button = self._first_button(window, area) if area else None
+                button = self._first_button(window, area, is_round=is_search) if area else None
                 return Player(address=address, button=button)
             if address.startswith(("https://", "http://")):
                 other = other or Player(address=address)
@@ -594,7 +595,9 @@ class ScreenReader:
                 return row
         return None
 
-    def _first_button(self, window: int, area: Any, mark: str = "") -> Control | None:
+    def _first_button(
+        self, window: int, area: Any, mark: str = "", *, is_round: bool = False
+    ) -> Control | None:
         is_button = self._client.CreatePropertyCondition(_KIND, _BUTTON)
         found = area.FindAllBuildCache(_DESCENDANTS, is_button, self._request())
         for index in range(min(found.Length, _MAX_ELEMENTS)):
@@ -602,6 +605,9 @@ class ScreenReader:
             if mark and mark not in str(element.GetCachedPropertyValue(_CLASS_NAME)).split():
                 continue
             box = element.CachedBoundingRectangle
+            width, height = box.right - box.left, box.bottom - box.top
+            if is_round and not (width > 0 and abs(width - height) <= 2):
+                continue
             self._next_handle += 1
             self._elements.pop(self._player_buttons.get(window, 0), None)
             self._player_buttons[window] = self._next_handle
@@ -612,8 +618,8 @@ class ScreenReader:
                 name=_short(element.GetCachedPropertyValue(_NAME)),
                 x=box.left,
                 y=box.top,
-                width=box.right - box.left,
-                height=box.bottom - box.top,
+                width=width,
+                height=height,
             )
         return None
 

@@ -82,6 +82,28 @@ def test_a_video_that_starts_by_itself_is_not_paused(
     assert backend.effects == [("open", VIDEO.url)]
 
 
+def test_a_browser_that_opens_behind_another_window_is_shown(backend: FakeBackend) -> None:
+    # An older one that cannot be read either stays where it is.
+    backend.open_windows = [NOTEPAD, OTHER]
+    backend.foreground = NOTEPAD.id
+
+    def load() -> None:
+        if backend.foreground == PAGE.id:
+            backend.players = {PAGE.id: _video(True)}
+
+    backend.on_read = load
+    _opens(backend, PAGE)
+    assert _play(backend).message.startswith("Playing")
+    assert backend.effects == [("open", VIDEO.url), ("focus", PAGE.id)]
+
+
+def test_a_hidden_browser_is_shown_only_once(backend: FakeBackend) -> None:
+    backend.refuses_focus = True
+    _opens(backend, PAGE)
+    assert "could not tell" in _play(backend).message
+    assert backend.effects == [("open", VIDEO.url), ("focus", PAGE.id)]
+
+
 def test_another_video_is_left_alone(backend: FakeBackend, clock: list[float]) -> None:
     backend.open_windows = [OTHER, NOTEPAD]
     backend.players = {OTHER.id: _video(False, "https://www.youtube.com/watch?v=zzzzzzzzzzz")}

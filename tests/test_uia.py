@@ -537,8 +537,10 @@ class FakePage:
     GetCachedPropertyValue = GetCurrentPropertyValue
 
 
-def _button(name: str, marks: str = "") -> FakePage:
-    return FakePage(p30003=BUTTON, p30005=name, p30012=marks)
+def _button(name: str, marks: str = "", width: int = 40, height: int = 40) -> FakePage:
+    button = FakePage(p30003=BUTTON, p30005=name, p30012=marks)
+    button.CachedBoundingRectangle = rect(0, 0, width, height)
+    return button
 
 
 def _player(client: FakeClient, address: str, *inside: FakePage) -> uia.Player | None:
@@ -579,6 +581,9 @@ def test_the_video_player_is_found_in_any_language(
 def test_the_first_song_is_found_on_spotify(client: FakeClient) -> None:
     library = FakePage(_button("Library"), p30101="row")
     songs = [
+        # For a song, this one opens its page.
+        _button("Card", width=325, height=247),
+        _button("Menu", width=17, height=33),
         _button("Best match"),
         FakePage(p30101="row"),
         FakePage(_button("Song 1"), _button("Like"), p30101="row"),
