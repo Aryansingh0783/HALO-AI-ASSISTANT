@@ -87,7 +87,6 @@ def research_spec(
         params=ResearchParams,
         tier=tier,
         handler=_explained(run),
-        subject=lambda params: params.query,
         outside_text=True,
     )
 
@@ -113,7 +112,6 @@ def image_spec(
         tier=tier,
         handler=_explained(run),
         # Each image costs money.
-        is_final=lambda _: tier is RiskTier.SENSITIVE,
     )
 
 

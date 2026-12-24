@@ -79,6 +79,17 @@ def device_names(devices: list[AudioDevice], channels: str) -> list[str]:
     return [d.name for d in devices if d.host_api == "Windows WASAPI" and getattr(d, channels)]
 
 
+# Each window with its thread. A window must not be destroyed on another thread, which happens if
+# the thread is the last to let go of it, so it is kept here until the thread has ended.
+_kept: list[tuple[QDialog, Thread]] = []
+
+
+def _start(window: QDialog, thread: Thread) -> None:
+    _kept[:] = [(kept, its) for kept, its in _kept if its.is_alive()]
+    _kept.append((window, thread))
+    thread.start()
+
+
 class SettingsDialog(QDialog):
     """Emits `saved` after something changed."""
 
@@ -131,7 +142,7 @@ class SettingsDialog(QDialog):
         self._test_done.connect(self._on_test_done, queued)
         self._voices_found.connect(self._add_voices, queued)
         self._apps_found.connect(self._show_apps, queued)
-        Thread(target=self._look_around, name="settings", daemon=True).start()
+        _start(self, Thread(target=self._look_around, name="settings", daemon=True))
         self.finished.connect(self._test_cancelled.set)
 
     def _lock_if_fixed(self, field: str, *widgets: QWidget) -> None:
@@ -480,7 +491,7 @@ class SettingsDialog(QDialog):
         self.test.setEnabled(False)
         self.test_result.setText("Loading speech recognition...")
         settings = self._settings.model_copy(update={"input_device": self.microphone.currentData()})
-        Thread(target=self._run_test, args=[settings], name="mic test", daemon=True).start()
+        _start(self, Thread(target=self._run_test, args=[settings], name="mic test", daemon=True))
 
     def _run_test(self, settings: Settings) -> None:
         def report(signal: Callable[..., None], *values: object) -> None:

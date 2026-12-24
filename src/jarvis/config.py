@@ -123,8 +123,8 @@ class Settings(BaseSettings):
     read_screen: bool = False
     # Blocks every action that changes something.
     read_only: bool = False
-    # What the user asks for runs without approval. Only final actions still ask: see
-    # docs/THREAT_MODEL.md. Also offers the tools for the window in front.
+    # Nothing asks for approval, also not buying, sending or shutting down, and no window is off
+    # limits: see docs/THREAT_MODEL.md. Also offers the tools for the window in front.
     full_control: bool = False
     # How fast VoiceStudio speaks. 1 is normal.
     voice_speed: float = Field(default=1.0, ge=0.5, le=2.0)

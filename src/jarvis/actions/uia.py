@@ -6,12 +6,14 @@ import time
 from _ctypes import COMError
 from collections.abc import Callable
 from concurrent.futures import Future
+from dataclasses import dataclass
 from functools import cache, reduce
 from queue import SimpleQueue
 from typing import Any
 
 import comtypes
 import comtypes.client
+import numpy as np
 from pydantic import BaseModel
 
 from jarvis.actions import ocr, win32
@@ -71,6 +73,14 @@ _HIDDEN_NAME = "(hidden, because it may hold a secret)"
 TEXT = "text"
 MAX_CONTROLS = 80
 _MAX_TEXTS = 120
+_PAGELESS_S = 60.0
+# On a scale of 0 to 255.
+_SAME_SHADE = 8
+_OTHER_SHADE = 24
+_MARGIN_PX = 3
+_HOVER_PX = 14
+# A blinking cursor or a clock is less than this part of a window.
+_CHANGED_SHARE = 0.0005
 _MAX_ELEMENTS = 2000
 _MAX_TEXT = 80
 _MIN_SIZE_PX = 4
@@ -87,6 +97,8 @@ class FocusedField(BaseModel):
     editable: bool
     password: bool
     terminal: bool = False
+    # A key could press it, as Space does with a button.
+    pressable: bool = False
     name: str = ""
 
 
@@ -152,6 +164,7 @@ def focused_field() -> FocusedField | None:
             editable=writable and kind in _TEXT_KINDS and not terminal,
             password=bool(element.CurrentIsPassword),
             terminal=terminal,
+            pressable=kind in _ROLES and kind not in _TEXT_KINDS and not terminal,
             name=_short(element.CurrentName),
         )
     except (COMError, OSError, ValueError):
@@ -201,6 +214,63 @@ def _covers(control: Control, text: ocr.Text) -> bool:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _Look:
+    """How a window looked. Only kept in memory, and only the last one."""
+
+    window: int
+    left: int
+    top: int
+    picture: ocr.Picture
+
+    @property
+    def shown(self) -> tuple[int, int, ocr.Picture]:
+        return self.left, self.top, self.picture
+
+    def _is_like(self, other: "_Look") -> bool:
+        return (self.window, self.left, self.top, self.picture.shape) == (
+            other.window,
+            other.left,
+            other.top,
+            other.picture.shape,
+        )
+
+    def _part(self, control: Control, margin: int) -> tuple[slice, slice]:
+        x, y = control.x - self.left, control.y - self.top
+        return (
+            slice(max(0, y - margin), max(0, y + control.height + margin)),
+            slice(max(0, x - margin), max(0, x + control.width + margin)),
+        )
+
+    def shows_same(self, before: "_Look", control: Control) -> bool:
+        if not self._is_like(before):
+            return False
+        part = self._part(control, _MARGIN_PX)
+        difference = _difference(self.picture[part], before.picture[part])
+        # Every pixel counts, because another digit changes only a few.
+        return difference.size > 0 and int(difference.max()) <= _SAME_SHADE
+
+    def differs(self, before: "_Look", ignoring: Control | None) -> bool:
+        if not self._is_like(before):
+            return True
+        changed = _difference(self.picture, before.picture) > _OTHER_SHADE
+        if ignoring:
+            # It lights up under the pointer, also if the click did nothing.
+            changed[self._part(ignoring, _HOVER_PX)] = False
+        return float(changed.mean()) > _CHANGED_SHARE
+
+
+def _difference(one: ocr.Picture, other: ocr.Picture) -> ocr.Picture:
+    return np.maximum(one, other) - np.minimum(one, other)
+
+
+def _look_at(window: int) -> _Look | None:
+    try:
+        return _Look(window, *win32.window_picture(window))
+    except OSError:
+        return None
+
+
 class ScreenReader:
     """Reads the controls of a window and uses one of them.
 
@@ -216,6 +286,13 @@ class ScreenReader:
         self._client: Any = None
         self._elements: dict[int, Any] = {}
         self._next_handle = 1
+        self._look: _Look | None = None
+        # Browser windows without a page, so that not every reading waits for one.
+        self._pageless: dict[int, float] = {}
+        # The picture in which text was recognised, and the handles of that text.
+        self._text_look: _Look | None = None
+        self._text_handles: set[int] = set()
+        self._recognizing: threading.Thread | None = None
 
     def read(self, window: int, *, text: bool = False) -> Reading:
         """Read the controls and, with `text`, also what else stands in the window."""
@@ -228,6 +305,16 @@ class ScreenReader:
                 lambda: self._read_all(window, deadline, last), _READ_S + _READ_TEXT_S
             )
         return reading
+
+    def find_again(self, window: int, control: Control) -> Control | None:
+        """Look only at one control of the last reading. Returns None if that does not settle it."""
+        found: Control | None = self._run(lambda: self._find_again(window, control), _ACT_S)
+        return found
+
+    def has_changed(self, window: int, ignoring: Control | None) -> bool | None:
+        """Compare the window with how it looked last. Returns None if that cannot be told."""
+        changed: bool | None = self._run(lambda: self._has_changed(window, ignoring), _ACT_S)
+        return changed
 
     def press(self, control: Control) -> bool:
         """Press it without the mouse. Returns False, having done nothing, if it has no way to."""
@@ -281,6 +368,10 @@ class ScreenReader:
                 result.set_exception(error)
 
     def _read_all(self, window: int, deadline: float, last: float) -> Reading:
+        self._look = self._text_look = look = _look_at(window)
+        self._text_handles = set()
+        # At the same time as the controls, which can take as long.
+        job = self._recognize(look, last) if look else None
         try:
             reading = self._read(window, deadline)
         except COMError:
@@ -288,7 +379,9 @@ class ScreenReader:
             self._elements = {}
             reading = Reading(controls=[])
         try:
-            texts = ocr.read_window(window, last)
+            if job is None:
+                raise OSError("the text in the window could not be read")
+            texts = job.result(max(0.0, last - time.monotonic()))
         except OSError:
             if not reading.controls:
                 raise
@@ -302,6 +395,7 @@ class ScreenReader:
         ]
         for text in texts[:_MAX_TEXTS]:
             self._next_handle += 1
+            self._text_handles.add(self._next_handle)
             reading.controls.append(
                 Control(
                     handle=self._next_handle,
@@ -315,11 +409,64 @@ class ScreenReader:
             )
         return Reading(controls=reading.controls, more=reading.more or len(texts) > _MAX_TEXTS)
 
-    def _read(self, window: int, deadline: float) -> Reading:
-        client = self._client
-        request = client.CreateCacheRequest()
+    def _recognize(self, look: _Look, last: float) -> Future[list[ocr.Text]] | None:
+        """Start reading the picture, unless Windows still hangs on an older one."""
+        if self._recognizing and self._recognizing.is_alive():
+            return None
+        found: Future[list[ocr.Text]] = Future()
+
+        def work() -> None:
+            try:
+                found.set_result(ocr.read_picture(*look.shown, last))
+            except BaseException as exc:
+                found.set_exception(exc)
+
+        # A daemon, or a hanging one would keep Jarvis from closing.
+        self._recognizing = threading.Thread(target=work, name="text recognition", daemon=True)
+        self._recognizing.start()
+        return found
+
+    def _find_again(self, window: int, control: Control) -> Control | None:
+        now = _look_at(window)
+        if control.role == TEXT:
+            before = self._text_look if control.handle in self._text_handles else None
+            if before is None or now is None or not now.shows_same(before, control):
+                return None
+            self._look = now
+            return control
+        element = self._elements.get(control.handle)
+        if element is None:
+            return None
+        try:
+            fresh = element.BuildUpdatedCache(self._request())
+            usable = fresh.GetCurrentPropertyValue(_IS_ENABLED) is not False
+            bounds = self._client.ElementFromHandle(window).CurrentBoundingRectangle
+            found = self._describe(fresh, bounds)
+            if fresh.GetCurrentPropertyValue(_IS_OFFSCREEN) is True:
+                return None
+        except COMError:
+            return None
+        if found is None or not usable:
+            return None
+        self._look = now
+        self._elements[control.handle] = fresh
+        return found.model_copy(update={"handle": control.handle})
+
+    def _has_changed(self, window: int, ignoring: Control | None) -> bool | None:
+        before, now = self._look, _look_at(window)
+        if before is None or now is None or before.window != window:
+            return None
+        return now.differs(before, ignoring)
+
+    def _request(self) -> Any:
+        request = self._client.CreateCacheRequest()
         for number in _CACHED:
             request.AddProperty(number)
+        return request
+
+    def _read(self, window: int, deadline: float) -> Reading:
+        client = self._client
+        request = self._request()
         kinds = [client.CreatePropertyCondition(_KIND, kind) for kind in _ROLES]
         condition = reduce(
             client.CreateAndCondition,
@@ -336,7 +483,13 @@ class ScreenReader:
             found = root.FindAllBuildCache(_DESCENDANTS, condition, request)
             elements = [found.GetElement(i) for i in range(min(found.Length, _MAX_ELEMENTS))]
             has_page = any(e.GetCachedPropertyValue(_KIND) == _DOCUMENT for e in elements)
-            if has_page or not is_chromium or time.monotonic() + _POLL_S > page_deadline:
+            if has_page:
+                self._pageless.pop(window, None)
+            waited = time.monotonic() - self._pageless.get(window, -_PAGELESS_S) < _PAGELESS_S
+            if has_page or not is_chromium or waited:
+                break
+            if time.monotonic() + _POLL_S > page_deadline:
+                self._pageless[window] = time.monotonic()
                 break
             time.sleep(_POLL_S)
         bounds = root.CurrentBoundingRectangle

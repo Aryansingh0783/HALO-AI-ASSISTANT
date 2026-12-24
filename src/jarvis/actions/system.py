@@ -1,11 +1,19 @@
 """Time, system status, lock, sleep, restart and shutdown."""
 
+import re
 from collections.abc import Callable
 from typing import Any
 
 from jarvis.actions.registry import ActionResult, ToolParams, ToolSpec
 from jarvis.actions.windows import OSBackend
 from jarvis.safety.policy import RiskTier
+
+_LOCKING = re.compile(r"\b(?:lock\w*|secure|(?:sign|log)\b.*\b(?:out|off))\b", re.I)
+_SLEEPING = re.compile(r"\b(?:sleep|standby|stand by|suspend|hibernate|nap)\b", re.I)
+_ENDING = re.compile(
+    r"\b(?:re-?start\w*|re-?boot\w*|shut\w*|(?:turn|switch|power)\b.*\boff|power(?:ing)? down)\b",
+    re.I,
+)
 
 
 class NoParams(ToolParams):
@@ -65,7 +73,7 @@ def lock_pc_spec(backend: OSBackend) -> ToolSpec[Any]:
         params=NoParams,
         tier=RiskTier.SENSITIVE,
         handler=run,
-        subject=lambda _: "",
+        asked_with=_LOCKING,
     )
 
 
@@ -80,7 +88,7 @@ def sleep_pc_spec(backend: OSBackend) -> ToolSpec[Any]:
         params=NoParams,
         tier=RiskTier.SENSITIVE,
         handler=run,
-        subject=lambda _: "",
+        asked_with=_SLEEPING,
     )
 
 
@@ -97,7 +105,7 @@ def _end_session_spec(
         params=NoParams,
         tier=RiskTier.SENSITIVE,
         handler=run,
-        is_final=lambda _: True,
+        asked_with=_ENDING,
         irreversible="All programs are closed. Save your work first.",
     )
 

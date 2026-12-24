@@ -14,6 +14,7 @@ from jarvis.actions.desktop import (
     minimize_window_spec,
     take_screenshot_spec,
     type_text_spec,
+    without_limits,
 )
 from jarvis.actions.files import (
     create_file_spec,
@@ -56,6 +57,7 @@ OPTIONAL_TOOLS = frozenset(
         "press_shortcut",
         "press_changing_shortcut",
         "press_key",
+        "click",
         "research_web",
         "create_image",
         "propose_code",
@@ -74,13 +76,16 @@ def build_specs(
     store: Store | None = None,
     on_target: Callable[[Target], None] = lambda _: None,
 ) -> list[ToolSpec[Any]]:
+    full_control = settings.full_control and not settings.read_only
+    if full_control:
+        backend = without_limits(backend)
     apps = apps or AppList(backend, settings.allowed_apps)
     sandbox = FileSandbox(
         settings.workspace_dir, settings.file_roots, protected=[PROJECT_ROOT, settings.data_dir]
     )
     memory = [save_memory_spec(store), recall_memory_spec(store)] if store else []
     screen = (
-        screen_specs(backend, cancelled, on_target, full_control=settings.full_control)
+        screen_specs(backend, cancelled, on_target, apps=apps if full_control else None)
         if settings.uses_screen
         else []
     )

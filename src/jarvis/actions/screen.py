@@ -6,7 +6,7 @@ import math
 import re
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal, get_args
 
@@ -21,11 +21,13 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 
+from jarvis.actions.apps import AppList
 from jarvis.actions.desktop import (
     ELEVATED,
     WindowRef,
     _is_terminal,
     _MouseWatch,
+    _resolver,
     _window_of,
     is_launcher,
     is_off_limits,
@@ -46,18 +48,6 @@ _TABBED_APPS = re.compile(
     r"(chrome|msedge|firefox|brave|opera|vivaldi|arc|chromium|zen|explorer)\.exe"
 )
 
-# With full control, only a click on one of these is still asked about.
-_FINAL = re.compile(
-    r"\b(?:buy|purchase|pay(?:ment)?|order|book|checkout|check out|subscribe|donate"
-    r"|transfer|withdraw|bid"
-    r"|send|submit|post|publish|reply|share|tweet|invite"
-    r"|delete|trash|recycle|overwrite|replace|don.?t save|remove|erase"
-    r"|discard|clear|empty|format|reset|uninstall|deactivate|unsubscribe"
-    r"|install|allow|accept|agree|authorize|approve|grant|confirm"
-    r"|sign.?out|log.?out|shut ?down|restart)\b",
-    re.I,
-)
-
 SafeShortcut = Literal[
     "page_up",
     "page_down",
@@ -72,7 +62,6 @@ SafeShortcut = Literal[
     "forward",
 ]
 ChangingShortcut = Literal["undo", "redo", "refresh", "new_tab"]
-_SEARCH_FIELD = re.compile(r"^(?:search|find)\b|^address (?:and search )?(?:bar|field)$", re.I)
 # In other programs these keys can mean something else, such as running a program with F5.
 _ONLY_WITH_TABS = frozenset({"next_tab", "previous_tab", "back", "forward", "refresh", "new_tab"})
 
@@ -84,7 +73,8 @@ _UNCOVERED_S = 0.5
 _POLL_S = 0.02
 # Some programs drop characters that come faster.
 _KEY_GAP_S = 0.01
-_CHANGE_WAITS_S = (0.15, 0.35, 0.6)
+_CHANGE_WAITS_S = (0.1, 0.1, 0.2, 0.3, 0.4)
+_NOT = re.compile(r"\b(?:don.?t|do not|not|never|without|cancel|no|un\w+)\b", re.I)
 _OLD = "that list of controls is out of date, so read the screen again"
 
 
@@ -182,7 +172,7 @@ class _Screen:
         """Raise Refusal if this window must not be read, or not be used."""
         if is_off_limits(window):
             raise Refusal("private browser windows and password managers are off limits")
-        if (
+        if not window.unlimited and (
             _CREDENTIAL_APPS.fullmatch(window.app)
             or window.window_class in _CREDENTIAL_CLASSES
             or _squash(window.title) in _CREDENTIAL_TITLES
@@ -313,7 +303,13 @@ class _Screen:
                 )
             time.sleep(_KEY_GAP_S)
 
-    def _find(self, window: WindowInfo, old: Control) -> tuple[Control, list[Control]]:
+    def _find(
+        self, window: WindowInfo, old: Control, last: Control | None = None
+    ) -> tuple[Control, list[Control]]:
+        """Return the control as it is now. `last` is where it was found the last time."""
+        again = self.backend.find_again(window.id, last or old)
+        if again and self.snapshot and _is_same(old, again):
+            return again, self.snapshot.controls
         controls = self.backend.read_controls(window.id, text=old.role == TEXT).controls
         for control in controls:
             if _is_same(old, control):
@@ -334,14 +330,15 @@ class _Screen:
         if reason := mouse.wait_until_still():
             raise _stop(reason)
         window = _window_of(self.backend, snapshot.window)
-        found, controls = self._find(window, old)
+        found, controls = self._find(window, old, found)
         self.require_clear(window, found.center)
         return window, found, label, controls
 
-    def change_since(self, window: WindowInfo, before: list[Control]) -> str:
+    def change_since(self, window: WindowInfo, target: Control, before: list[Control]) -> str:
         """Say what the user can see of an action, as far as Jarvis can tell."""
         unread = False
-        for wait in _CHANGE_WAITS_S:
+        compares_pictures = True
+        for turn, wait in enumerate(_CHANGE_WAITS_S, start=1):
             if self.cancelled():
                 return "Jarvis did not check what changed."
             time.sleep(wait)
@@ -358,6 +355,18 @@ class _Screen:
                     return "The window changed."
                 return f"The window is now called {now.title}."
             try:
+                looks_different = (
+                    self.backend.has_changed(window.id, target if target.role == TEXT else None)
+                    if compares_pictures
+                    else None
+                )
+                if looks_different:
+                    return "Something in the window changed."
+                # The reading below replaces the picture from before the click.
+                compares_pictures = looks_different is not None
+                # A tick in a check box is too small for that, so the last look reads it all.
+                if compares_pictures and turn < len(_CHANGE_WAITS_S):
+                    continue
                 after = self.backend.read_controls(window.id, text=_shows_text(before)).controls
             except OSError:
                 unread = True
@@ -368,37 +377,40 @@ class _Screen:
         return "Jarvis could not check what changed." if unread else "Nothing visible changed."
 
 
+def _listed(snapshot: _Snapshot, more: bool) -> ActionResult:
+    controls: list[Any] = []
+    texts: list[Any] = []
+    for number, (control, label) in enumerate(
+        zip(snapshot.controls, snapshot.labels, strict=True), start=1
+    ):
+        if control.role == TEXT:
+            texts.append([number, label])
+            continue
+        row: dict[str, Any] = {"number": number, "role": control.role, "name": label}
+        if control.value:
+            row["value"] = control.value
+        if control.state:
+            row["state"] = control.state
+        controls.append(row)
+    count = "1 control" if len(controls) == 1 else f"{len(controls)} controls"
+    count += f" and {len(texts)} pieces of text" if texts else ""
+    rest = " There are more, which were left out." if more else ""
+    return ActionResult(
+        ok=True,
+        message=f"Found {count} in {snapshot.ref.title}.{rest}",
+        data={
+            "snapshot": snapshot.ref.id,
+            "app": snapshot.ref.app,
+            "title": snapshot.ref.title,
+            "controls": controls,
+            "text": texts,
+        },
+    )
+
+
 def _read_screen_spec(screen: _Screen) -> ToolSpec[Any]:
     def run(_: NoParams) -> ActionResult:
-        snapshot, more = screen.read()
-        controls: list[Any] = []
-        texts: list[Any] = []
-        for number, (control, label) in enumerate(
-            zip(snapshot.controls, snapshot.labels, strict=True), start=1
-        ):
-            if control.role == TEXT:
-                texts.append([number, label])
-                continue
-            row: dict[str, Any] = {"number": number, "role": control.role, "name": label}
-            if control.value:
-                row["value"] = control.value
-            if control.state:
-                row["state"] = control.state
-            controls.append(row)
-        count = "1 control" if len(controls) == 1 else f"{len(controls)} controls"
-        count += f" and {len(texts)} pieces of text" if texts else ""
-        rest = " There are more, which were left out." if more else ""
-        return ActionResult(
-            ok=True,
-            message=f"Found {count} in {snapshot.ref.title}.{rest}",
-            data={
-                "snapshot": snapshot.ref.id,
-                "app": snapshot.ref.app,
-                "title": snapshot.ref.title,
-                "controls": controls,
-                "text": texts,
-            },
-        )
+        return _listed(*screen.read())
 
     return ToolSpec(
         name="read_screen",
@@ -445,23 +457,114 @@ def _control_params(screen: _Screen) -> type[ToolParams]:
     return ControlParams
 
 
+def _click(screen: _Screen, ref: SnapshotRef, number: int) -> ActionResult:
+    window, control, label, before = screen.aim(ref, number)
+    backend = screen.backend
+    try:
+        if control.role == TEXT or not backend.press_control(control):
+            screen.require_clear(window, control.center)
+            backend.click(*control.center)
+    except OSError:
+        # Never tried another way, or it could be pressed twice.
+        return ActionResult(
+            ok=False,
+            message=f"Windows did not confirm the click on {label} in {window.title}. "
+            "It may still have worked, so look before trying again.",
+        )
+    change = screen.change_since(window, control, before)
+    return ActionResult(ok=True, message=f"Clicked {label} in {window.title}. {change}")
+
+
+def plain_name(name: str) -> str:
+    """Return a name as somebody would say it, without marks at the end of its words."""
+    return " ".join(re.sub(r"[.,!?…]+(?=\s|$)", "", name.casefold()).split())
+
+
+def _bare_name(label: str) -> str:
+    """The name without the count that `_labels` adds."""
+    return plain_name(re.sub(r" \(\d+ of \d+\)$", "", label))
+
+
+def find_named(
+    controls: Sequence[tuple[int, str]], texts: Sequence[tuple[int, str]], name: str
+) -> list[tuple[int, str]]:
+    """Return what has this name, or else what begins with it. Controls come before text."""
+    return (
+        [c for c in (*controls, *texts) if name != _bare_name(c[1]) and plain_name(c[1]) == name]
+        or [c for c in controls if _bare_name(c[1]) == name]
+        or [t for t in texts if _bare_name(t[1]) == name]
+        or [c for c in controls if f"{plain_name(c[1])} ".startswith(f"{name} ")]
+        or [t for t in texts if f"{plain_name(t[1])} ".startswith(f"{name} ")]
+    )
+
+
+def _click_spec(screen: _Screen, apps: AppList) -> ToolSpec[Any]:
+    resolve: Any = _resolver(screen.backend, apps).func
+
+    class ClickParams(ToolParams):
+        name: str = Field(
+            min_length=1, max_length=200, description="The words on the button, link or item."
+        )
+        window: Annotated[
+            WindowRef | None,
+            BeforeValidator(
+                lambda value: resolve(value) if value else None, json_schema_input_type=str
+            ),
+        ] = Field(
+            default=None,
+            description="Part of the title or app name of the window. Leave it out for the one "
+            "in front.",
+        )
+
+    def run(params: Any) -> ActionResult:
+        if params.window is not None:
+            window = _window_of(screen.backend, params.window)
+            if not screen.backend.focus_window(window.id):
+                raise _stop(f"{window.title} did not come to the front")
+        snapshot, more = screen.read()
+        names = list(enumerate(snapshot.labels, start=1))
+        controls = [n for n in names if snapshot.controls[n[0] - 1].role != TEXT]
+        texts = [n for n in names if snapshot.controls[n[0] - 1].role == TEXT]
+        wanted = plain_name(params.name)
+        found = find_named(controls, texts, wanted) or [
+            n for n in names if f" {wanted} " in f" {plain_name(n[1])} "
+        ]
+        # "Don't save" is not what "save" means.
+        is_opposite = found and _NOT.search(found[0][1]) and not _NOT.search(params.name)
+        if len(found) == 1 and not is_opposite:
+            return _click(screen, snapshot.ref, found[0][0])
+        listed = _listed(snapshot, more)
+        count = "Nothing says exactly"
+        if len(found) > 1:
+            count = f"{len(found)} things match"
+        return listed.model_copy(
+            update={
+                "ok": False,
+                "message": f"{count} {params.name} in {snapshot.ref.title}. "
+                "Nothing was clicked. Pick the right one from this list with click_control.",
+            }
+        )
+
+    return ToolSpec(
+        name="click",
+        description=(
+            "Click something by the words on it, in any window. The quickest way to click: it "
+            "brings the window to the front and reads it by itself. If the words do not settle it, "
+            "it returns the same list as read_screen."
+        ),
+        params=ClickParams,
+        tier=RiskTier.SENSITIVE,
+        handler=run,
+        outside_text=True,
+        irreversible=(
+            "A click can send, buy, change or delete something. Jarvis cannot take it back."
+        ),
+    )
+
+
 def _click_control_spec(screen: _Screen) -> ToolSpec[Any]:
     def run(params: Any) -> ActionResult:
-        window, control, label, before = screen.aim(params.snapshot, params.number)
-        backend = screen.backend
-        try:
-            if control.role == TEXT or not backend.press_control(control):
-                screen.require_clear(window, control.center)
-                backend.click(*control.center)
-        except OSError:
-            # Never tried another way, or it could be pressed twice.
-            return ActionResult(
-                ok=False,
-                message=f"Windows did not confirm the click on {label} in {window.title}. "
-                "It may still have worked, so look before trying again.",
-            )
-        change = screen.change_since(window, before)
-        return ActionResult(ok=True, message=f"Clicked {label} in {window.title}. {change}")
+        return _click(screen, params.snapshot, params.number)
 
     return ToolSpec(
         name="click_control",
@@ -472,8 +575,6 @@ def _click_control_spec(screen: _Screen) -> ToolSpec[Any]:
         params=_control_params(screen),
         tier=RiskTier.SENSITIVE,
         handler=run,
-        subject=lambda _: "",
-        is_final=lambda params: _FINAL.search(params.name) is not None,
         outside_text=True,
         irreversible=(
             "A click can send, buy, change or delete something. Jarvis cannot take it back."
@@ -551,7 +652,6 @@ def _fill_control_spec(screen: _Screen) -> ToolSpec[Any]:
         params=FillControlParams,
         tier=RiskTier.SENSITIVE,
         handler=run,
-        subject=lambda _: "",
         outside_text=True,
         irreversible=(
             "Text that is already in the field can be replaced. Jarvis cannot bring it back."
@@ -609,19 +709,8 @@ def _scroll_window_spec(screen: _Screen) -> ToolSpec[Any]:
         params=ScrollWindowParams,
         tier=RiskTier.LOW,
         handler=run,
-        subject=lambda _: "",
         outside_text=True,
     )
-
-
-def _finishes(backend: OSBackend, key: Shortcut | PlainKey) -> bool:
-    """Whether the key could send, buy or delete something. Enter in a search field cannot."""
-    if key not in {"enter", "space"}:
-        return False
-    field = backend.focused_field()
-    if field is None or _FINAL.search(field.name):
-        return True
-    return key == "enter" and not (field.editable and _SEARCH_FIELD.search(field.name))
 
 
 def _shortcut_spec(
@@ -649,11 +738,11 @@ def _shortcut_spec(
     def run(params: Any) -> ActionResult:
         window = screen.take_window(params.window)
         field = screen.backend.focused_field()
-        if field is None:
+        if field is None and not window.unlimited:
             raise _stop("Windows cannot tell what is selected")
-        if field.password:
+        if field and field.password:
             raise _stop("a password field is selected")
-        if field.terminal:
+        if field and field.terminal and not window.unlimited:
             raise _stop("a terminal is selected")
         if params.name in {"enter", "paste"} and takes_commands(window):
             raise _stop("this key could start a program there")
@@ -668,8 +757,6 @@ def _shortcut_spec(
         params=ShortcutParams,
         tier=tier,
         handler=run,
-        subject=lambda _: "",
-        is_final=lambda params: _finishes(screen.backend, params.name),
         outside_text=True,
         irreversible=warning,
     )
@@ -680,9 +767,12 @@ def screen_specs(
     cancelled: Callable[[], bool],
     on_target: Callable[[Target], None] = lambda _: None,
     *,
-    full_control: bool = False,
+    apps: AppList | None = None,
 ) -> list[ToolSpec[Any]]:
-    """Return the screen tools. `on_target` is called just before an action on a control."""
+    """Return the screen tools. `on_target` is called just before an action on a control.
+
+    `apps` is given only with full control, which adds the tools that nothing asks about.
+    """
     screen = _Screen(backend, cancelled, on_target)
     specs = [
         _read_screen_spec(screen),
@@ -709,7 +799,8 @@ def screen_specs(
             "This can change a text, or lose what was typed into a web page.",
         ),
     ]
-    if full_control:
+    if apps is not None:
+        specs.append(_click_spec(screen, apps))
         specs.append(
             _shortcut_spec(
                 screen,

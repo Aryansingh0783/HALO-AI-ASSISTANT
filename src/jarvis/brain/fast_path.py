@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from jarvis.actions.apps import AppList
 from jarvis.actions.registry import NO_RETRY, ActionRegistry, ActionResult
+from jarvis.actions.screen import find_named
 from jarvis.brain.provider import RequestCancelled, never_cancelled
 from jarvis.brain.router import DoneCall, LLMRouter
 
@@ -223,19 +224,9 @@ _SITES = {
 }
 
 
-def _label(name: str) -> str:
-    return " ".join(re.sub(r"[.,!?]+(?=\s|$)", "", name.casefold()).split())
-
-
 class _Seen(BaseModel):
     number: int
     name: str
-
-
-def _named(seen: Sequence[_Seen], name: str) -> list[_Seen]:
-    """Return what has this name, or else what begins with it."""
-    same = [c for c in seen if _label(c.name) == name]
-    return same or [c for c in seen if f"{_label(c.name)} ".startswith(f"{name} ")]
 
 
 def _reason(result: ActionResult) -> str:
@@ -451,14 +442,12 @@ class Assistant:
         screen = _Screen.model_validate(read.data)
         if not screen.controls and not screen.text:
             return f"I can't see anything to click in {screen.title}." if sure else None
-        texts = [_Seen(number=number, name=name) for number, name in screen.text]
+        controls = [(control.number, control.name) for control in screen.controls]
         for name in (wanted, _KIND.sub("", wanted)):
-            found = _named(screen.controls, name) or _named(texts, name)
+            found = find_named(controls, screen.text, name)
             if len(found) == 1:
-                target = {"snapshot": screen.snapshot, "number": found[0].number}
-                return _spoken(
-                    self._run(("click_control", {**target, "name": found[0].name}), text)
-                )
+                target = {"snapshot": screen.snapshot, "number": found[0][0]}
+                return _spoken(self._run(("click_control", {**target, "name": found[0][1]}), text))
         return None
 
     def _find(self, words: str) -> _Call | None:

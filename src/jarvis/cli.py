@@ -88,6 +88,7 @@ def _build_router(
     # Imported here so that the other commands do not wait for the SDK to load.
     from jarvis.actions.apps import AppList
     from jarvis.actions.catalog import OPTIONAL_TOOLS, build_specs
+    from jarvis.actions.desktop import describe_windows
     from jarvis.actions.registry import ActionRegistry
     from jarvis.actions.windows import WindowsBackend
     from jarvis.brain.fast_path import Assistant
@@ -129,7 +130,15 @@ def _build_router(
     # Models on this PC have less room.
     is_small = not mock and settings.model_is_local
     limit = MAX_CONVERSATION_TOKENS if is_small else MAX_CONTEXT_TOKENS
-    router = LLMRouter(provider, registry, cancelled, limit)
+    # Only a model on this PC gets the titles without asking for them.
+    knows_windows = is_small and settings.full_control and not settings.read_only
+    router = LLMRouter(
+        provider,
+        registry,
+        cancelled,
+        limit,
+        (lambda: describe_windows(backend)) if knows_windows else (lambda: ""),
+    )
     if local is not None:
         local.preload(SYSTEM_PROMPT, router.tools)
     # Read ahead, so that the first app opens as quickly as the others.

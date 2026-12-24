@@ -84,6 +84,9 @@ class FakeBackend:
         self.controls: list[Control] = []
         self.more_controls = False
         self.reads = 0
+        self.quick_look = False
+        self.looks = 0
+        self.changed: bool | None = None
         self.on_read: Callable[[], None] = lambda: None
         self.read_error: OSError | None = None
         self.can_press = True
@@ -214,6 +217,17 @@ class FakeBackend:
             raise self.read_error
         shown = self.controls + (self.texts if text else [])
         return Reading(controls=[c.model_copy() for c in shown], more=self.more_controls)
+
+    def find_again(self, window: int, control: Control) -> Control | None:
+        """Finds it only if a test says so, because a full reading must also work."""
+        if not self.quick_look:
+            return None
+        self.looks += 1
+        shown = [c for c in self.controls + self.texts if c.handle == control.handle]
+        return shown[0].model_copy() if shown else None
+
+    def has_changed(self, window: int, ignoring: Control | None = None) -> bool | None:
+        return self.changed
 
     def press_control(self, control: Control) -> bool:
         if self.can_press:

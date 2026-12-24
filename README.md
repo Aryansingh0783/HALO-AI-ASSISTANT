@@ -40,8 +40,8 @@ Without a microphone or speech models, `jarvis ui` still works by typing. Its se
 settings and [the threat model](docs/THREAT_MODEL.md) for the rules.
 
 The interface is that of [Hover](THIRD_PARTY_NOTICES.md) 0.9.10 by Prompt Advisers (MIT), adapted.
-"Safety" asks before sensitive actions, "Full control" does what you ask and checks only before final
-things such as buying, sending or shutting down, and "Read only" blocks every change. With "Share text" on, Jarvis
+"Safety" asks before sensitive actions, "Full control" does what you ask in any window without
+approval, also buying, sending or shutting down, and "Read only" blocks every change. With "Share text" on, Jarvis
 can read, click and fill in the controls of the window in front, one approved step at a time. Research
 needs a Firecrawl key and Studio a Google key. To change the pages, run `npm ci` and `npm run build` in
 `web`.

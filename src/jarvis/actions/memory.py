@@ -45,8 +45,6 @@ def save_memory_spec(store: Store) -> ToolSpec[Any]:
         params=SaveMemoryParams,
         tier=RiskTier.LOW,
         handler=run,
-        subject=lambda params: params.text,
-        named_by="most words",
         unlogged=frozenset({"text"}),
     )
 

@@ -44,19 +44,17 @@ class SafetyPolicy:
     ) -> None:
         # Blocks everything that is not tier 0.
         self.read_only = read_only
-        # The user's choice: what they ask for runs without approval, unless it is final.
+        # The user's choice: nothing asks for approval, unless they set that for a tool themselves.
         self.full_control = full_control
         # Coerced so that a plain string can never slip past an identity check.
         self._overrides = {name: Decision(value) for name, value in (overrides or {}).items()}
 
-    def decide(
-        self, tool: str, tier: RiskTier, *, tainted: bool = False, final: bool = False
-    ) -> Decision:
-        """`tainted` means that the model asks for it after it read text from outside, and `final`
-        that it cannot be undone, which matters only with full control."""
+    def decide(self, tool: str, tier: RiskTier, *, tainted: bool = False) -> Decision:
+        """`tainted` means that the model asks for it after it read text from outside."""
         default = _TIER_DEFAULT[tier]
         if self.full_control and tier is not RiskTier.FORBIDDEN:
-            default = Decision.ASK if final else Decision.ALLOW
+            default = Decision.ALLOW
+            tainted = False
         caution = Decision.ASK if tainted and tier is not RiskTier.READ else default
         mode = Decision.BLOCK if self.read_only and tier is not RiskTier.READ else default
         candidates = (default, caution, mode, self._overrides.get(tool, default))

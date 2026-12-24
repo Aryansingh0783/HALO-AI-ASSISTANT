@@ -32,7 +32,5 @@ def open_url_spec(backend: OSBackend) -> ToolSpec[Any]:
         tier=RiskTier.LOW,
         handler=run,
         # Only the site counts, because the rest of an address can carry data out.
-        subject=lambda params: params.url.host,
-        named_by="the site",
         irreversible="The website learns this address, which cannot be taken back.",
     )

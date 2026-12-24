@@ -28,8 +28,18 @@ loosen one, as with restart, shutdown and opening apps.
   Read only and a stricter override still win. Closing an app asks every time, and websites still ask.
 - Decided on 2026-12-23 by the user, who wants Jarvis to do anything they ask without safety prompts: a
   third mode, Full control, next to Safety (still the default) and Read only. It replaces invariant 5 of
-  `CLAUDE.md` for that mode only. Kept: a question before final actions, and before some actions that
-  text from outside may have caused. The exact list is in `docs/THREAT_MODEL.md`.
+  `CLAUDE.md` for that mode only. On 2026-12-24 the user also removed the questions
+  before final actions and the windows that were off limits. `docs/THREAT_MODEL.md` says what remains.
+- A click has to be quick in every program: the window is read once, its text and its controls at the same
+  time. Right before the click only the target is looked at again, by its pixels or its element, and only
+  if that does not settle it, the whole window is read again. Afterwards two pictures are compared.
+- Windows straightens a picture that seems tilted and gives places in the straightened one. They are
+  turned back, or clicks land up to 100 pixels off.
+- In Full control a model on this PC gets the app and title of the open windows with each request, without
+  the private ones, because it otherwise asks which window is meant. A cloud model has to ask for them.
+- Small models close programs that nobody mentioned. In Full control the AI can only close, lock, sleep,
+  restart or shut down if the user's words say so. The user still gets everything they ask for.
+- The AI clicks by name in one step with `click`, because each step of the model takes about half a second.
 - Jarvis starts games but does not play them. Automated input can get an account banned.
 - Some programs, such as Steam and Opera, often describe none of their buttons. Jarvis then also reads the
   text in the picture of the window with the recognition that is part of Windows (`ocr.py`), on this PC

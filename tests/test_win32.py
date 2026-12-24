@@ -320,7 +320,11 @@ def test_focused_field(
     monkeypatch.setattr(uia, "_automation", lambda: client)
     editable, password, terminal = expected
     assert uia.focused_field() == FocusedField(
-        editable=editable, password=password, terminal=terminal, name=element.CurrentName or ""
+        editable=editable,
+        password=password,
+        terminal=terminal,
+        pressable=element.CurrentControlType == 50000,
+        name=element.CurrentName or "",
     )
 
 

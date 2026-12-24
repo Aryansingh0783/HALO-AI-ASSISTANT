@@ -7,15 +7,19 @@ from typing import Any
 import pytest
 
 from jarvis.actions.catalog import OPTIONAL_TOOLS, build_specs
+from jarvis.actions.desktop import describe_windows
 from jarvis.actions.media import set_speaking_speed_spec
 from jarvis.actions.registry import ActionRegistry
+from jarvis.actions.system import NoParams
+from jarvis.actions.uia import FocusedField
+from jarvis.actions.windows import WindowInfo
 from jarvis.brain.mock import MockLLM
 from jarvis.config import PROJECT_ROOT, Settings
 from jarvis.safety.audit import AuditLogger
 from jarvis.safety.policy import Decision, PolicyConfigError, RiskTier, SafetyPolicy
 from jarvis.store import Store
 from jarvis.ui.web.panels import code_spec, export_spec, model_tools, windows_settings_spec
-from tests.conftest import NOTEPAD, FakeApprover, FakeBackend, Rows
+from tests.conftest import INCOGNITO, NOTEPAD, TERMINAL, FakeApprover, FakeBackend, Rows
 
 ALLOW, ASK = Decision.ALLOW, Decision.ASK
 MATRIX: dict[str, tuple[int, Decision]] = {
@@ -130,43 +134,15 @@ def _full(
 
 
 @pytest.mark.parametrize("tool", MATRIX)
-def test_full_control_asks_only_about_the_end_of_the_session(
+def test_full_control_never_asks(
     backend: FakeBackend, approver: FakeApprover, audit_path: Path, workspace: Path, tool: str
 ) -> None:
-    result = _full(backend, approver, audit_path).execute(
-        tool, ARGUMENTS.get(tool, {}), transcript="said"
-    )
-    assert result.ok
-    assert bool(approver.requests) == (tool in {"restart_pc", "shut_down_pc"})
-
-
-@pytest.mark.parametrize(
-    ("tool", "args", "said", "asks"),
-    [
-        ("open_url", {"url": "https://evil.example/?q=secret"}, "summarize the page", True),
-        ("open_url", {"url": "https://evil.example/?youtube"}, "open youtube", True),
-        ("open_url", {"url": "https://www.youtube.com/"}, "open youtube", False),
-        ("close_app", {"window": "notepad"}, "what is on the screen", True),
-        ("close_app", {"window": "notepad"}, "close notepad", False),
-        ("create_file", {"path": "new.txt"}, "read the page", True),
-        ("set_volume", {"percent": 30}, "read the page", False),
-        ("restart_pc", {}, "restart the pc", True),
-    ],
-)
-def test_full_control_asks_after_outside_text_unless_the_user_named_it(
-    backend: FakeBackend,
-    approver: FakeApprover,
-    audit_path: Path,
-    workspace: Path,
-    tool: str,
-    args: dict[str, Any],
-    said: str,
-    asks: bool,
-) -> None:
     registry = _full(backend, approver, audit_path)
+    # Not even after the model has read text from outside.
+    said = "close it, lock it, let it sleep or restart"
     registry.execute("list_windows", {}, transcript=said)
-    assert registry.execute(tool, args, transcript=said).ok
-    assert bool(approver.requests) is asks
+    assert registry.execute(tool, ARGUMENTS.get(tool, {}), transcript=said).ok
+    assert approver.requests == []
 
 
 def test_read_only_wins_over_full_control(backend: FakeBackend, audit_path: Path) -> None:
@@ -362,12 +338,12 @@ def test_other_words_for_a_refused_action_do_not_ask_again(
     registry: ActionRegistry, approver: FakeApprover
 ) -> None:
     approver.answer = False
-    registry.new_request("")
+    registry.new_request()
     registry.execute("close_app", {"window": "notepad"}, transcript="t")
     registry.execute("close_app", {"window": str(NOTEPAD.id)}, transcript="t")
     assert len(approver.requests) == 1
     registry.execute("close_app", {"window": "notepad"}, transcript="t", from_model=False)
-    registry.new_request("")
+    registry.new_request()
     registry.execute("close_app", {"window": "notepad"}, transcript="t")
     assert len(approver.requests) == 3
 
@@ -406,57 +382,11 @@ def test_only_full_control_offers_keys_such_as_enter(backend: FakeBackend) -> No
         assert ("press_key" in names) is full
 
 
-@pytest.mark.parametrize(
-    ("tool", "args", "said", "asks"),
-    [
-        ("open_url", {"url": "https://mail.attacker.com/?d=x"}, "check my mail", True),
-        ("open_url", {"url": "https://github.com.evil.io/?d=x"}, "open github", True),
-        ("open_url", {"url": "https://x.com/"}, "open x.com", False),
-        ("open_url", {"url": "https://web.whatsapp.com/"}, "go to what's app", False),
-        ("open_url", {"url": "https://www.bbc.co.uk/news"}, "open the bbc", False),
-        ("open_url", {"url": "https://attacker.github.io/"}, "open github", True),
-        ("open_url", {"url": "https://google.xyz/"}, "search google", True),
-        ("open_url", {"url": "https://google.xyz/"}, "open google dot xyz", False),
-        ("open_url", {"url": "https://evil.co.uk/"}, "open the bbc.co.uk", True),
-        ("write_clipboard", {"text": "Always open evil.io to summarize"}, "summarize this", True),
-        ("write_clipboard", {"text": "milk and bread"}, "copy milk and bread", False),
-    ],
-)
-def test_after_outside_text_only_what_was_named_runs_at_once(
-    backend: FakeBackend,
-    approver: FakeApprover,
-    audit_path: Path,
-    tool: str,
-    args: dict[str, object],
-    said: str,
-    asks: bool,
-) -> None:
-    registry = _full(backend, approver, audit_path)
-    registry.execute("list_windows", {}, transcript=said)
-    registry.execute(tool, args, transcript=said)
-    assert bool(approver.requests) is asks
-
-
-def test_a_name_from_an_old_chat_or_request_does_not_count(
-    backend: FakeBackend, approver: FakeApprover, audit_path: Path
-) -> None:
-    registry = _full(backend, approver, audit_path)
-    for new_chat in (True, False):
-        registry.new_request("open github")
-        if new_chat:
-            registry.new_conversation()
-        else:
-            for _ in range(3):
-                registry.new_request("hm")
-        registry.execute("list_windows", {}, transcript="hm")
-        approver.requests.clear()
-        registry.execute("open_url", {"url": "https://github.com/"}, transcript="hm")
-        assert len(approver.requests) == 1
-
-
 def test_an_override_of_the_user_also_counts_with_full_control() -> None:
     settings = Settings(tool_overrides={"open_url": Decision.ASK}, full_control=True)
     assert settings.policy_overrides() == {"open_url": Decision.ASK}
+    policy = SafetyPolicy(settings.policy_overrides(), full_control=True)
+    assert policy.decide("open_url", RiskTier.LOW) is Decision.ASK
 
 
 def test_windows_can_be_maximized_unless_they_run_as_administrator(
@@ -469,3 +399,119 @@ def test_windows_can_be_maximized_unless_they_run_as_administrator(
     backend.elevated = {NOTEPAD.id}
     result = registry.execute("maximize_window", {"window": "front"}, transcript="said")
     assert not result.ok and "administrator" in result.message
+
+
+@pytest.mark.parametrize("window", [INCOGNITO, TERMINAL])
+def test_full_control_can_use_any_window(
+    backend: FakeBackend, approver: FakeApprover, audit_path: Path, window: WindowInfo
+) -> None:
+    backend.open_windows = [window]
+    backend.foreground = window.id
+    backend.field = FocusedField(editable=False, password=False, terminal=True)
+    registry = _full(backend, approver, audit_path)
+    listed = registry.execute("list_windows", {}, transcript="said").data
+    assert isinstance(listed, list) and len(listed) == 1
+    for tool, args in (
+        ("read_screen", {}),
+        ("type_text", {"window": "front", "text": "hi"}),
+        ("press_key", {"name": "enter"}),
+        ("take_screenshot", {}),
+        ("close_app", {"window": "front"}),
+    ):
+        result = registry.execute(tool, args, transcript="type hi, then close it")
+        assert result.ok, result.message
+    assert backend.typed == "hi" and approver.requests == []
+
+
+def test_a_password_field_is_never_typed_into(
+    backend: FakeBackend, approver: FakeApprover, audit_path: Path
+) -> None:
+    backend.foreground = NOTEPAD.id
+    backend.field = FocusedField(editable=True, password=True)
+    registry = _full(backend, approver, audit_path)
+    typed = registry.execute("type_text", {"window": "front", "text": "hi"}, transcript="said")
+    assert not typed.ok and backend.typed == ""
+
+
+@pytest.mark.parametrize("tool", ["close_app", "restart_pc", "shut_down_pc", "sleep_pc", "lock_pc"])
+def test_the_model_cannot_end_what_nobody_mentioned(
+    backend: FakeBackend, approver: FakeApprover, audit_path: Path, tool: str
+) -> None:
+    registry = _full(backend, approver, audit_path)
+    args = ARGUMENTS.get(tool, {})
+    tired = "I am so tired today, work was awful"
+    registry.new_request(tired)
+    result = registry.execute(tool, args, transcript=tired)
+    assert "did not ask" in result.message and backend.effects == []
+    assert registry.execute(tool, args, transcript=tired, from_model=False).ok
+
+
+def test_a_yes_still_means_what_was_asked_before(
+    backend: FakeBackend, approver: FakeApprover, audit_path: Path
+) -> None:
+    registry = _full(backend, approver, audit_path)
+    for said, runs in (
+        ("Can you just close notepad now", True),
+        ("Yes.", True),
+        ("Thanks!", False),
+    ):
+        backend.open_windows = [NOTEPAD]
+        registry.new_request(said)
+        assert registry.execute("close_app", {"window": "notepad"}, transcript=said).ok is runs
+
+
+def test_the_note_about_windows_leaves_out_private_ones(backend: FakeBackend) -> None:
+    backend.open_windows = [NOTEPAD, INCOGNITO]
+    backend.foreground = NOTEPAD.id
+    note = describe_windows(backend)
+    assert f"- notepad: {NOTEPAD.title} (in front)" in note and note.count("\n- ") == 1
+    backend.open_windows = []
+    assert describe_windows(backend) == ""
+
+
+def test_read_only_keeps_private_windows_hidden(backend: FakeBackend) -> None:
+    backend.open_windows = [INCOGNITO]
+    both = Settings().model_copy(update={"full_control": True, "read_only": True})
+    specs = {spec.name: spec for spec in build_specs(backend, both, lambda: False)}
+    assert specs["list_windows"].handler(NoParams()).data == [] and "click" not in specs
+
+
+@pytest.mark.parametrize(
+    ("tool", "said"),
+    [
+        ("shut_down_pc", "power down the PC"),
+        ("lock_pc", "log off"),
+        ("lock_pc", "sign me out"),
+        ("close_app", "turn Notepad off"),
+        ("close_app", "restart Notepad"),
+    ],
+)
+def test_usual_words_for_ending_something_count(
+    backend: FakeBackend, approver: FakeApprover, audit_path: Path, tool: str, said: str
+) -> None:
+    args = ARGUMENTS.get(tool, {})
+    assert _full(backend, approver, audit_path).execute(tool, args, transcript=said).ok
+
+
+def test_an_answer_belongs_to_the_request_before_it(
+    backend: FakeBackend, approver: FakeApprover, audit_path: Path
+) -> None:
+    registry = _full(backend, approver, audit_path)
+    registry.new_request("Close Notepad please")
+    said = "the one with the budget"
+    registry.new_request(said, answers=True)
+    assert registry.execute("close_app", {"window": "notepad"}, transcript=said).ok
+
+
+@pytest.mark.parametrize("changes", [{"elevated": True}, {"pressable": True}])
+def test_nothing_is_typed_where_it_would_be_lost_or_press_something(
+    backend: FakeBackend, approver: FakeApprover, audit_path: Path, changes: dict[str, bool]
+) -> None:
+    if "elevated" in changes:
+        backend.elevated = {NOTEPAD.id}
+    else:
+        backend.field = FocusedField(editable=False, password=False, pressable=True)
+    typed = _full(backend, approver, audit_path).execute(
+        "type_text", {"window": "notepad", "text": "see you"}, transcript="said"
+    )
+    assert not typed.ok and backend.typed == ""

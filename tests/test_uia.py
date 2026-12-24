@@ -7,10 +7,11 @@ from types import SimpleNamespace
 from typing import Any
 
 import comtypes.client
+import numpy as np
 import pytest
 
 from jarvis.actions import ocr, uia, win32, windows
-from jarvis.actions.ocr import Text, join_words
+from jarvis.actions.ocr import Text, join_words, turn_back
 from jarvis.actions.uia import TEXT, Control, ScreenReader
 
 BUTTON, EDIT, DOCUMENT, CHECK_BOX, TAB = 50000, 50004, 50030, 50002, 50019
@@ -48,7 +49,12 @@ class FakeElement:
         assert number != 30045, "the text of every field would be fetched"
         return self.properties.get(number, False)
 
+    def BuildUpdatedCache(self, _: object) -> "FakeElement":  # noqa: N802
+        return self
+
     def GetCurrentPropertyValue(self, number: int) -> Any:  # noqa: N802
+        if number in (30010, 30022):
+            return number == 30010
         self.live_reads.append(number)
         return self.value
 
@@ -71,6 +77,7 @@ class FakeClient:
         self.class_name = "Notepad"
         self.on_find: Callable[[], None] = lambda: None
         self.finds = 0
+        self.picture = np.zeros((800, 1000), np.uint8)
         self.focused: object = None
         self.CurrentBoundingRectangle = rect(-100, 0, 1100, 800)
 
@@ -122,6 +129,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> FakeClient:
     monkeypatch.setattr(uia, "_connect", lambda: fake)
     monkeypatch.setattr(win32, "use_physical_pixels", lambda: None)
     monkeypatch.setattr(uia, "_SHOWN_S", 0.05)
+    monkeypatch.setattr(win32, "window_picture", lambda _: (0, 0, fake.picture))
 
     class AnyInterface:
         def __getattr__(self, name: str) -> str:
@@ -325,6 +333,16 @@ def test_words_of_one_name_are_joined_and_buttons_stay_apart() -> None:
     assert [text.text for text in join_words(words)] == ["STORE", "Counter-Strike 2"]
 
 
+@pytest.mark.parametrize(
+    ("angle", "place"), [(0.0, (100, 40)), (1.5, (109, 27)), (-1.5, (91, 54)), (90.0, (973, -127))]
+)
+def test_places_in_a_straightened_picture_are_turned_back(
+    angle: float, place: tuple[int, int]
+) -> None:
+    text = turn_back(Text(text="STORE", x=100, y=40, width=60, height=14), angle, 1300, 800)
+    assert (text.x, text.y) == place and (text.width, text.height) == (60, 14)
+
+
 def test_text_is_added_to_the_controls(monkeypatch: pytest.MonkeyPatch, client: FakeClient) -> None:
     client.elements = [FakeElement(BUTTON, "Store", (0, 0, 80, 20), invoke=True)]
     found = [
@@ -333,7 +351,7 @@ def test_text_is_added_to_the_controls(monkeypatch: pytest.MonkeyPatch, client: 
         _word("...", 400),
         _word("4111 1111 1111 1111", 10, 90),
     ]
-    monkeypatch.setattr(ocr, "read_window", lambda *_: found)
+    monkeypatch.setattr(ocr, "read_picture", lambda *_: found)
     reader = ScreenReader()
     controls = reader.read(5, text=True).controls
     assert [(c.role, c.name) for c in controls] == [("button", "Store"), (TEXT, "LIBRARY")]
@@ -346,7 +364,7 @@ def test_controls_are_enough_if_the_text_cannot_be_read(
     def fail(*_: object) -> list[Text]:
         raise OSError
 
-    monkeypatch.setattr(ocr, "read_window", fail)
+    monkeypatch.setattr(ocr, "read_picture", fail)
     reader = ScreenReader()
     client.elements = [FakeElement(BUTTON, "Store", (0, 0, 80, 20))]
     assert len(reader.read(5, text=True).controls) == 1
@@ -380,6 +398,104 @@ def test_the_picture_does_not_bring_back_what_a_field_keeps_private(
         FakeElement(EDIT, "CVV", (0, 50, 200, 20), has_value=True, text="123"),
     ]
     found = [_word("hunter2pass", 10), _word("123", 10, 52), _word("Pay", 10, 90)]
-    monkeypatch.setattr(ocr, "read_window", lambda *_: found)
+    monkeypatch.setattr(ocr, "read_picture", lambda *_: found)
     controls = ScreenReader().read(5, text=True).controls
     assert [c.name for c in controls if c.role == TEXT] == ["Pay"]
+
+
+def test_a_word_is_found_again_as_long_as_its_place_looks_the_same(
+    monkeypatch: pytest.MonkeyPatch, client: FakeClient
+) -> None:
+    monkeypatch.setattr(ocr, "read_picture", lambda *_: [_word("LIBRARY", 300, 50)])
+    reader = ScreenReader()
+    (word,) = reader.read(5, text=True).controls
+    client.picture = client.picture.copy()
+    client.picture[400:, :] = 255
+    assert reader.find_again(5, word) == word
+    client.picture = client.picture.copy()
+    client.picture[50:64, 300:356] = 200
+    assert reader.find_again(5, word) is None
+
+
+def test_a_control_is_found_again_where_it_is_now(client: FakeClient) -> None:
+    button = FakeElement(BUTTON, "Store", (0, 0, 80, 20), invoke=True)
+    client.elements = [button]
+    reader = ScreenReader()
+    (store,) = reader.read(5).controls
+    assert reader.find_again(5, store) == store
+    button.box = (0, 100, 80, 20)
+    moved = reader.find_again(5, store)
+    assert moved and (moved.y, moved.handle) == (100, store.handle) and reader.press(moved)
+    button.box = (0, 5000, 80, 20)
+    assert reader.find_again(5, store) is None
+
+
+def test_a_change_is_seen_except_where_the_pointer_is(
+    monkeypatch: pytest.MonkeyPatch, client: FakeClient
+) -> None:
+    monkeypatch.setattr(ocr, "read_picture", lambda *_: [_word("LIBRARY", 300, 50)])
+    reader = ScreenReader()
+    (word,) = reader.read(5, text=True).controls
+    assert reader.has_changed(5, word) is False
+    client.picture = client.picture.copy()
+    client.picture[45:70, 295:360] = 90
+    assert reader.has_changed(5, word) is False and reader.has_changed(5, None) is True
+    client.picture[300:500, :] = 90
+    assert reader.has_changed(5, word) is True
+    assert reader.has_changed(6, word) is None
+
+
+def test_a_browser_without_a_page_is_waited_for_only_once(
+    monkeypatch: pytest.MonkeyPatch, client: FakeClient
+) -> None:
+    monkeypatch.setattr(uia, "_PAGE_READY_S", 0.05)
+    monkeypatch.setattr(uia, "_POLL_S", 0.01)
+    client.class_name = "Chrome_WidgetWin_1"
+    reader = ScreenReader()
+    reader.read(5)
+    first = client.finds
+    reader.read(5)
+    assert first > 1 and client.finds == first + 1
+
+
+def test_one_other_digit_is_another_text(
+    monkeypatch: pytest.MonkeyPatch, client: FakeClient
+) -> None:
+    monkeypatch.setattr(ocr, "read_picture", lambda *_: [_word("report 3", 300, 50)])
+    reader = ScreenReader()
+    (word,) = reader.read(5, text=True).controls
+    client.picture = client.picture.copy()
+    client.picture[55:58, 340:342] = 120
+    assert reader.find_again(5, word) is None
+
+
+def test_old_text_is_not_compared_with_a_newer_picture(
+    monkeypatch: pytest.MonkeyPatch, client: FakeClient
+) -> None:
+    monkeypatch.setattr(ocr, "read_picture", lambda *_: [_word("Archive", 300, 50)])
+    reader = ScreenReader()
+    (word,) = reader.read(5, text=True).controls
+    client.picture = np.full_like(client.picture, 200)
+    reader.read(5, text=True)
+    assert reader.find_again(5, word) is None
+
+
+def test_a_hanging_recognition_is_not_started_again(
+    monkeypatch: pytest.MonkeyPatch, client: FakeClient
+) -> None:
+    release, started = threading.Event(), list[int]()
+
+    def hang(*_: object) -> list[ocr.Text]:
+        started.append(1)
+        release.wait(5)
+        return []
+
+    monkeypatch.setattr(ocr, "read_picture", hang)
+    monkeypatch.setattr(uia, "_READ_TEXT_S", 0.05)
+    monkeypatch.setattr(uia, "_READ_S", 0.1)
+    client.elements = [FakeElement(BUTTON, "Store", (0, 0, 80, 20), invoke=True)]
+    reader = ScreenReader()
+    for _ in range(2):
+        assert [c.name for c in reader.read(5, text=True).controls] == ["Store"]
+    assert started == [1]
+    release.set()

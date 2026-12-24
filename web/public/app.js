@@ -592,7 +592,7 @@ function showModelPicker() {
 }
 const modeHints = {
   drive: 'I’ll ask before sensitive actions.',
-  full: 'I’ll do what you ask, and check only before final things.',
+  full: 'I’ll do what you ask, without asking back.',
   background: 'I can look and answer, but change nothing.',
 }
 function notify(message, error = false) {

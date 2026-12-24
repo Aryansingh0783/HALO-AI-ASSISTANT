@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from jarvis.actions import desktop, screen
+from jarvis.actions.apps import AppList
 from jarvis.actions.registry import ActionRegistry, ActionResult
 from jarvis.actions.screen import Target, screen_specs
 from jarvis.actions.uia import Control, FocusedField
@@ -128,7 +129,7 @@ def test_the_same_screen_keeps_its_id(desk: Desk, backend: FakeBackend) -> None:
 
 def test_a_refused_click_is_not_asked_about_again_after_a_second_look(desk: Desk) -> None:
     desk.approver.answer = False
-    desk.registry.new_request("")
+    desk.registry.new_request()
     for _ in range(2):
         snapshot = desk.read()["snapshot"]
         args = {"snapshot": snapshot, "number": 1, "name": "Save"}
@@ -600,3 +601,84 @@ def test_a_check_box_that_changed_during_approval_is_left_alone(
         lambda: setattr(backend, "controls", [box.model_copy(update={"state": "on"})])
     )
     assert not desk.click().ok and backend.effects == []
+
+
+def test_a_click_reads_the_window_only_once(desk: Desk, backend: FakeBackend) -> None:
+    backend.quick_look, backend.changed = True, True
+    assert desk.click().message.endswith("Something in the window changed.")
+    assert backend.reads == 1 and ("press", "Save") in backend.effects
+
+
+def test_a_quick_look_that_shows_something_else_stops_the_click(
+    desk: Desk, backend: FakeBackend
+) -> None:
+    backend.quick_look = True
+    snapshot = desk.read()["snapshot"]
+    backend.controls = [SAVE.model_copy(update={"name": "Delete all"})]
+    result = desk.run("click_control", snapshot=snapshot, number=1, name="Save")
+    assert "moved or changed" in result.message and backend.effects == []
+
+
+@pytest.fixture
+def full(desk: Desk, backend: FakeBackend, audit_path: Path) -> Desk:
+    desk.registry = ActionRegistry(
+        screen_specs(backend, lambda: False, apps=AppList(backend, {})),
+        SafetyPolicy(full_control=True),
+        desk.approver,
+        AuditLogger(audit_path),
+    )
+    return desk
+
+
+@pytest.mark.parametrize(
+    ("name", "window", "clicked"),
+    [
+        ("save", None, "Save"),
+        ("Save", "notepad", "Save"),
+        ("Save", "", "Save"),
+        ("downloads", "front", "g Manage Downloads"),
+    ],
+)
+def test_something_is_clicked_by_its_name_in_one_step(
+    full: Desk, backend: FakeBackend, name: str, window: str | None, clicked: str
+) -> None:
+    backend.texts = [control("text", "g Manage Downloads", 300)]
+    result = full.run("click", name=name, window=window)
+    assert result.ok and result.message.startswith(f"Clicked {clicked} in ")
+    assert full.approver.requests == []
+
+
+@pytest.mark.parametrize(
+    ("name", "said"), [("Delete", "2 things match"), ("Print", "Nothing says")]
+)
+def test_an_unclear_name_clicks_nothing_and_returns_the_list(
+    full: Desk, backend: FakeBackend, name: str, said: str
+) -> None:
+    result = full.run("click", name=name)
+    assert not result.ok and result.message.startswith(said) and backend.effects == []
+    data: Any = result.data
+    picked = full.run("click_control", snapshot=data["snapshot"], number=1, name="Save")
+    assert picked.ok
+
+
+def test_a_change_too_small_for_the_picture_is_found_by_reading(
+    desk: Desk, backend: FakeBackend
+) -> None:
+    backend.quick_look, backend.changed = True, False
+    backend.on_press = lambda: setattr(
+        backend, "controls", [SAVE.model_copy(update={"state": "on"})]
+    )
+    assert "Something in the window changed." in desk.click().message
+
+
+@pytest.mark.parametrize(
+    ("names", "wanted"),
+    [(("Yes", "Don't save", "Cancel"), "save"), (("Delete", "Delete"), "delete")],
+)
+def test_the_opposite_or_one_of_several_is_not_clicked(
+    full: Desk, backend: FakeBackend, names: tuple[str, ...], wanted: str
+) -> None:
+    backend.controls = [control("button", name, 100 + 40 * i) for i, name in enumerate(names)]
+    backend.texts = [control("text", "Delete", 400)] if wanted == "delete" else []
+    result = full.run("click", name=wanted)
+    assert not result.ok and result.data and backend.effects == []

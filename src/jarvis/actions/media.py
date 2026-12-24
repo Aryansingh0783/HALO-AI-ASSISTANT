@@ -47,7 +47,6 @@ def set_volume_spec(backend: OSBackend) -> ToolSpec[Any]:
         params=SetVolumeParams,
         tier=RiskTier.LOW,
         handler=run,
-        subject=lambda _: "",
     )
 
 
@@ -65,7 +64,6 @@ def set_mute_spec(backend: OSBackend) -> ToolSpec[Any]:
         params=SetMuteParams,
         tier=RiskTier.LOW,
         handler=run,
-        subject=lambda _: "",
     )
 
 
@@ -84,7 +82,6 @@ def press_media_key_spec(backend: OSBackend) -> ToolSpec[Any]:
         params=PressMediaKeyParams,
         tier=RiskTier.LOW,
         handler=run,
-        subject=lambda _: "",
     )
 
 
@@ -111,5 +108,4 @@ def set_speaking_speed_spec(
         params=SpeakingSpeedParams,
         tier=RiskTier.LOW,
         handler=run,
-        subject=lambda _: "",
     )

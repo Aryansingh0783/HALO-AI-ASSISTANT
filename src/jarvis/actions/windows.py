@@ -116,6 +116,8 @@ class WindowInfo(BaseModel):
     # None if the window should have one but it could not be read.
     accessible_name: str | None = ""
     minimized: bool = False
+    # With full control: no rule about which windows may be used applies to it.
+    unlimited: bool = False
 
 
 class InstalledApp(BaseModel):
@@ -212,6 +214,14 @@ class OSBackend(Protocol):
 
     def read_controls(self, window: int, *, text: bool = False) -> Reading:
         """Read the controls and, with `text`, also what else stands in the window."""
+
+    def find_again(self, window: int, control: Control) -> Control | None:
+        """Look only at this control of the last reading, which is quick. Returns None if it is not
+        certain that it is still the same."""
+
+    def has_changed(self, window: int, ignoring: Control | None = None) -> bool | None:
+        """Whether the window looks different than when it was last read or looked at. Returns None
+        if that cannot be told."""
 
     def press_control(self, control: Control) -> bool:
         """Press a control of the last reading. Returns False, having done nothing, if it has no
@@ -412,6 +422,12 @@ class WindowsBackend:
 
     def read_controls(self, window: int, *, text: bool = False) -> Reading:
         return screen_reader.read(window, text=text)
+
+    def find_again(self, window: int, control: Control) -> Control | None:
+        return screen_reader.find_again(window, control)
+
+    def has_changed(self, window: int, ignoring: Control | None = None) -> bool | None:
+        return screen_reader.has_changed(window, ignoring)
 
     def press_control(self, control: Control) -> bool:
         return screen_reader.press(control)

@@ -59,21 +59,22 @@ such as sending or buying. Only the approval of that click stands before it.
 
 ### Full control
 A mode that the user turns on. It is off by default, and only the page or the settings file can change
-it, never a tool. What the user asks for then runs without approval, also tier 2, and the tools for the
-window in front are offered. These still ask:
+it, never a tool. Nothing asks for approval then, also not
+buying, sending, deleting, closing, restarting or shutting down, and also not after the AI has read text
+from outside. Every window can be read and used, also private windows, password managers, terminals and
+the Start menu, and the AI gets the tools `click` and `press_key`.
 
-- restart, shut down, and paid images
-- a click on a control whose name says that it is final, such as Buy, Send, Delete, Install or Allow.
-  Only English names are recognised, and a button without such a name is clicked.
-- Enter, unless a search or address field is selected, and Space on such a control. These keys exist
-  only in this mode
-- after the AI has read text from outside: closing an app, opening a website, creating, renaming or
-  opening a file, saving a memory, writing to the clipboard and web research, unless the user's own last
-  three requests name it. For a website its registered name counts, and for a text most of its words
+What stays: every call goes through the registry and the audit log, tier 3 is blocked, an approval that
+the user set for a tool themselves is kept, and fields that a program marks as password fields are neither
+read nor filled in. In a program that does not say what is selected, Jarvis types without that check. File
+tools keep to their folders. There is still no tool that deletes files or runs a command, but Jarvis can
+type into a terminal. Moving the mouse into a corner of the screen, or pressing a key, stops an action.
 
-Tier 3 stays blocked, Read only wins, everything is audited, and private windows, password fields,
-password managers, terminals and launchers stay off limits. What remains: text on the screen can trick
-the AI into clicks, typing and other steps that are not on this list.
+The AI cannot close a program, lock, sleep, restart or shut down unless the user's words mention it.
+
+What remains is large, and the user chose it: a misheard request, or text on the screen that tricks the
+AI, can do anything that a click or a key can do. Only the instructions of the AI speak against that. Windows
+itself keeps Jarvis out of programs that run as administrator.
 
 ## Out of scope
 Malware already running as the user, and physical access to an unlocked PC.

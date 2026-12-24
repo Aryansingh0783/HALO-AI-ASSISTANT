@@ -2,10 +2,9 @@
 
 import json
 import re
-from collections import deque
 from collections.abc import Callable, Iterable, Mapping, Set
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
@@ -59,13 +58,9 @@ class ToolSpec[P: ToolParams]:
     outside_text: bool = False
     # Whether it needs approval once the model has read such text.
     asks_after_outside_text: bool = True
-    # With full control: whether this call is asked about each time, because it is final.
-    is_final: Callable[[P], bool] = lambda _: False
-    # With full control: what the call is about. After outside text it runs without asking only if
-    # the user named that. "" means that it can do no harm, None that it always asks then.
-    subject: Callable[[P], str | None] = lambda _: None
-    # How the user must have named it: one word of it, most of its words, or its web address.
-    named_by: Literal["a word", "most words", "the site"] = "a word"
+    # With full control, where nothing asks: words of which the user must have said one, or the
+    # model may not do this. Small models sometimes close a program that nobody mentioned.
+    asked_with: re.Pattern[str] | None = None
 
     def loggable(self, args: object) -> object:
         if not self.unlogged:
@@ -96,49 +91,7 @@ def _explain(exc: Exception) -> str:
     return "; ".join(f"{'.'.join(map(str, e['loc'])) or 'arguments'}: {e['msg']}" for e in errors)
 
 
-_RECENT_REQUESTS = 3
-_WORD = re.compile(r"[^\W_]{3,}")
-# Words that name nothing in particular.
-_COMMON = frozenset(
-    re.split(
-        " ",
-        "the and for you your can could would will this that with from into have what please just"
-        " open close window app file page click press exe com www",
-    )
-)
-
-
-_SECOND_LEVEL = frozenset({"ac", "co", "com", "edu", "gov", "net", "org"})
-# Anybody can get a name on these.
-_SHARED_HOSTS = frozenset(
-    re.split(
-        " ",
-        "github.io gitlab.io vercel.app netlify.app pages.dev workers.dev web.app firebaseapp.com"
-        " blogspot.com wordpress.com herokuapp.com glitch.me surge.sh replit.app onrender.com",
-    )
-)
-# A shorter name could be part of any other word.
-_MIN_JOINED = 5
-
-
-def _words(text: str) -> set[str]:
-    return set(_WORD.findall(text.casefold())) - _COMMON
-
-
-def _site(host: str) -> tuple[str, str]:
-    """Return the name that the owner of a site registered, and an ending that must be named too.
-
-    "mail.google.com" gives "google" and "", because nobody says the usual endings.
-    """
-    parts = host.casefold().split(".")
-    if len(parts) < 2:
-        return host, ""
-    if ".".join(parts[-2:]) in _SHARED_HOSTS and len(parts) > 2:
-        return parts[-3], parts[-2]
-    ending = parts[-1]
-    if len(parts) > 2 and len(ending) == 2 and parts[-2] in _SECOND_LEVEL:
-        parts.pop()
-    return parts[-2], "" if len(ending) == 2 or ending in _SECOND_LEVEL else ending
+_ANSWER_WORDS = 3
 
 
 class ActionRegistry:
@@ -161,19 +114,30 @@ class ActionRegistry:
         self._audit = audit
         self._cancelled = cancelled
         self._tainted = False
-        self._requests: deque[str] = deque(maxlen=_RECENT_REQUESTS)
         # None until the caller says where a request begins.
         self._refused: set[tuple[str, str]] | None = None
+        self._request = ""
+        self._followed = True
 
-    def new_request(self, text: str) -> None:
-        """Let the model ask again for what the user refused in the last request."""
+    def new_request(self, text: str = "", *, answers: bool = False) -> None:
+        """Let the model ask again for what the user refused in the last request.
+
+        `answers` says that the text answers a question, so it belongs to what was said before.
+        """
         self._refused = set()
-        self._requests.append(text)
+        # A short text such as "yes" can belong to it too, but only to the one right before it.
+        is_short = len(text.split()) <= _ANSWER_WORDS
+        follows = answers or (is_short and not self._followed)
+        self._request = f"{self._request} {text}"[-1000:] if follows else text
+        self._followed = follows
 
     def new_conversation(self) -> None:
         """Call this only when the model can no longer see any earlier tool result."""
         self._tainted = False
-        self._requests.clear()
+
+    @property
+    def full_control(self) -> bool:
+        return self._policy.full_control and not self._policy.read_only
 
     def set_read_only(self, read_only: bool) -> None:
         """Block every action that changes something, or allow the usual ones again."""
@@ -181,28 +145,6 @@ class ActionRegistry:
 
     def offers(self, name: str) -> bool:
         return name in self._specs
-
-    def _is_named(self, spec: ToolSpec[Any], params: Any) -> bool:
-        """Whether the user's own words name what this call is about."""
-        subject = spec.subject(params)
-        if subject is None:
-            return False
-        said = " ".join(self._requests)
-        if not subject:
-            return True
-        if spec.named_by == "the site":
-            site, ending = _site(subject)
-            site = site.replace("-", "")
-            # "WhatsApp" is often heard as "what's app".
-            joined = re.sub(r"[\W_]+", "", said.casefold())
-            heard = len(site) >= _MIN_JOINED and site in joined
-            spoken = re.findall(r"[^\W_]+", said.casefold())
-            return (heard or site in spoken) and (not ending or ending in spoken)
-        about = _words(subject)
-        named = about & _words(said)
-        if spec.named_by == "most words":
-            return len(named) * 2 > len(about)
-        return bool(named)
 
     def saw_outside_text(self) -> None:
         """The model now sees earlier text that someone else may have written."""
@@ -226,8 +168,6 @@ class ActionRegistry:
 
         `from_model` is False only for fixed commands that the user gave word for word.
         """
-        if not self._requests or self._requests[-1] != transcript:
-            self._requests.append(transcript)
         spec = self._specs.get(name)
         record = AuditRecord(
             call_id=uuid4().hex,
@@ -255,12 +195,13 @@ class ActionRegistry:
         except Exception as exc:
             result = self._finish(record, "invalid_args", f"Invalid arguments: {_explain(exc)}")
             return result.model_copy(update={"invalid": True})
-        if self._policy.full_control:
-            asks = tainted and not self._is_named(spec, params)
-            decision = self._policy.decide(
-                spec.name, spec.tier, tainted=asks, final=spec.is_final(params)
-            )
-            record = record.model_copy(update={"decision": decision})
+        if (
+            from_model
+            and self._policy.full_control
+            and spec.asked_with
+            and not spec.asked_with.search(f"{self._request} {transcript}")
+        ):
+            return self._finish(record, "denied", "Not run: the user did not ask for this.")
         if from_model and self._refused and (name, args_json) in self._refused:
             return self._finish(
                 record, "denied", "Not run: the user already said no to exactly this."

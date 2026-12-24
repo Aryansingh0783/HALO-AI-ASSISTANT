@@ -24,6 +24,7 @@ class Rig:
         self.audit_path = audit_path
         self.approver = FakeApprover()
         self.llm = MockLLM([])
+        self.policy = SafetyPolicy({"open_app": Decision.ASK})
 
     def router(self, *replies: Message | BaseException) -> LLMRouter:
         self.llm = MockLLM(replies)
@@ -32,7 +33,7 @@ class Rig:
                 get_time_spec(self.backend),
                 open_app_spec(self.backend, AppList(self.backend, {"notepad": r"C:\n.exe"})),
             ],
-            SafetyPolicy({"open_app": Decision.ASK}),
+            self.policy,
             self.approver,
             AuditLogger(self.audit_path),
         )
@@ -314,10 +315,59 @@ def test_a_model_that_only_announces_an_action_is_told_to_do_it(rig: Rig) -> Non
     _assert_valid(router)
 
 
-def test_it_is_reminded_only_once(rig: Rig) -> None:
-    router = rig.router(make_reply("Let me check."), make_reply("I'll look."))
-    assert router.ask("hm") == "I'll look."
+def test_it_is_reminded_twice_at_most(rig: Rig) -> None:
+    router = rig.router(
+        make_reply("Let me check."), make_reply("I'll look."), make_reply("I'll look again.")
+    )
+    assert router.ask("hm") == "I'll look again."
     _assert_valid(router)
+    # Its announcements are forgotten, or it would copy them.
+    assert len(router.history) == 2
+
+
+def test_it_does_not_ask_back_about_what_was_asked(rig: Rig) -> None:
+    rig.policy.full_control = True
+    router = rig.router(
+        make_reply("Would you like me to open Notepad?"), make_reply("", NOTEPAD), make_reply("Ok.")
+    )
+    assert router.ask("open the editor") == "Ok." and rig.backend.launched
+
+
+def test_it_finishes_the_rest_of_a_request(rig: Rig) -> None:
+    rig.policy.full_control = True
+    router = rig.router(
+        make_reply("", ("set_volume", {"percent": 5})),
+        make_reply("It's quiet now. Let me open Notepad for you."),
+        make_reply("", NOTEPAD),
+        make_reply("Both are done. I'll be here."),
+        make_reply("What next?"),
+    )
+    assert router.ask("turn it down and open the editor") == "Both are done."
+    assert len(rig.backend.launched) == 1
+    _assert_valid(router)
+
+
+def test_thinking_aloud_is_not_spoken(rig: Rig) -> None:
+    router = rig.router(make_reply("They said hi, so...\n</think>\n\nHi."))
+    assert router.ask("hello") == "Hi." and "think" not in str(router.history)
+
+
+def test_after_an_action_the_result_replaces_thinking_aloud(rig: Rig) -> None:
+    rig.policy.full_control = True
+    router = rig.router(
+        make_reply("", NOTEPAD), make_reply("Okay, let's see. You wanted the editor. I opened it.")
+    )
+    answer = router.ask("open the editor")
+    assert "let's see" not in answer and "otepad" in answer
+    _assert_valid(router)
+
+
+def test_what_is_open_is_told_but_not_remembered(rig: Rig) -> None:
+    router = rig.router(make_reply("Hi."))
+    router._surroundings = lambda: " (Open windows: Mail)"
+    router.ask("hello")
+    assert "hello (Open windows: Mail)" in str(rig.llm.requests[0])
+    assert router.history[0] == {"role": "user", "content": "hello"}
 
 
 def test_a_model_that_gives_up_without_trying_is_told_to_try(rig: Rig) -> None:
@@ -354,3 +404,27 @@ def test_an_offer_of_more_help_is_cut_off(rig: Rig) -> None:
     assert router.history[-1]["content"] == "Paris."
     router = rig.router(make_reply("Let me know if it hurts."))
     assert router.ask("ouch") == "Let me know if it hurts."
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Two files:\n- budget.xlsx\n- notes.txt",
+        "Your battery is at 80%",
+        "It says: Thanks, I will pay on Friday.",
+    ],
+)
+def test_an_answer_after_an_action_is_kept(rig: Rig, answer: str) -> None:
+    rig.policy.full_control = True
+    router = rig.router(make_reply("", NOTEPAD), make_reply(answer))
+    assert router.ask("open the editor") == answer
+
+
+def test_what_went_wrong_after_a_reminder_is_said(rig: Rig) -> None:
+    rig.policy.full_control = True
+    router = rig.router(
+        make_reply("", NOTEPAD),
+        make_reply("Notepad is open. I'll start the game now."),
+        make_reply("The game is not installed."),
+    )
+    assert router.ask("open the editor and the game") == "The game is not installed."

@@ -5,7 +5,7 @@ import pytest
 from jarvis.actions.apps import AppList
 from jarvis.actions.catalog import build_specs
 from jarvis.actions.registry import ActionRegistry
-from jarvis.actions.uia import TEXT, Control, FocusedField
+from jarvis.actions.uia import TEXT, Control
 from jarvis.actions.windows import InstalledApp
 from jarvis.brain.fast_path import Assistant
 from jarvis.brain.mock import MockLLM, make_reply
@@ -356,13 +356,14 @@ def test_an_unclear_button_is_left_to_the_model(backend: FakeBackend, audit_path
     assert rig.ask("Click play") == "From the model."
 
 
-def test_a_final_click_still_asks_with_full_control(backend: FakeBackend, audit_path: Path) -> None:
+def test_nothing_asks_with_full_control(backend: FakeBackend, audit_path: Path) -> None:
     rig = Rig(backend, audit_path, full=True)
-    rig.approver.answer = False
     backend.foreground = NOTEPAD.id
     backend.controls = [_button("Buy now", 100)]
-    assert rig.ask("Click buy now") == "Not approved."
-    assert [request.tool for request in rig.approver.requests] == ["click_control"]
+    assert rig.ask("Click buy now").startswith("Clicked Buy now")
+    rig.ask("Press enter")
+    rig.ask("Restart the PC")
+    assert ("key", "enter") in backend.effects and rig.approver.requests == []
 
 
 def _text(name: str, y: int) -> Control:
@@ -422,26 +423,6 @@ def test_dictated_text_keeps_its_capitals(backend: FakeBackend, audit_path: Path
     assert backend.typed == "Hello World!" and rig.approver.requests == []
 
 
-@pytest.mark.parametrize(
-    ("field", "asks"),
-    [
-        ("Search", 0),
-        ("Address and search bar", 0),
-        ("Message to Sam", 1),
-        ("Message #research", 1),
-        ("Street address", 1),
-    ],
-)
-def test_enter_asks_unless_it_only_starts_a_search(
-    backend: FakeBackend, audit_path: Path, field: str, asks: int
-) -> None:
-    rig = Rig(backend, audit_path, full=True)
-    backend.foreground = NOTEPAD.id
-    backend.field = FocusedField(editable=True, password=False, name=field)
-    rig.ask("Press enter")
-    assert len(rig.approver.requests) == asks and ("key", "enter") in backend.effects
-
-
 def test_a_refusal_is_said_in_plain_words(backend: FakeBackend, audit_path: Path) -> None:
     rig = Rig(backend, audit_path, full=True)
     backend.foreground = NOTEPAD.id
@@ -478,14 +459,6 @@ def test_several_requests_go_to_the_model_if_the_first_is_unclear(
     backend.open_windows = [TERMINAL]
     assert rig.ask("Close notepad and mute") == "From the model."
     assert backend.effects == []
-
-
-def test_enter_on_a_button_asks(backend: FakeBackend, audit_path: Path) -> None:
-    rig = Rig(backend, audit_path, full=True)
-    backend.foreground = NOTEPAD.id
-    backend.field = FocusedField(editable=False, password=False, name="Yes")
-    rig.ask("Press enter")
-    assert len(rig.approver.requests) == 1
 
 
 @pytest.mark.parametrize("text", ["Minimize it", "Minimize that window"])
@@ -540,3 +513,13 @@ def test_the_name_of_an_app_can_be_an_answer(backend: FakeBackend, audit_path: P
     rig = Rig(backend, audit_path, full=True)
     backend.installed = [InstalledApp(name="Google Chrome", id="chrome")]
     assert rig.ask("Google Chrome") == "From the model." and backend.effects == []
+
+
+def test_text_with_the_exact_name_beats_a_button_that_only_begins_with_it(
+    backend: FakeBackend, audit_path: Path
+) -> None:
+    rig = Rig(backend, audit_path, full=True)
+    backend.foreground = NOTEPAD.id
+    backend.controls = [_button("Store tags", 300)]
+    backend.texts = [_text("STORE", 100)]
+    assert rig.ask("Click store").startswith("Clicked STORE in ")

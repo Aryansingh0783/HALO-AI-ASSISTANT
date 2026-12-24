@@ -47,7 +47,7 @@ export const tabs = {
 const mark = `<img class="brand" src="./brand.svg" alt="">`
 const modeHint = {
   drive: 'Ask before sensitive actions',
-  full: 'Do what you ask. Only final things, such as buying or deleting, still ask',
+  full: 'Do what you ask in any window, without approval. Also buying, sending and deleting',
   background: 'Look and answer, but change nothing',
 }
 const mode = `<div class="modes" role="group" aria-label="Control mode">${Object.entries(modes)

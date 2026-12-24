@@ -4,6 +4,7 @@ It is for programs that do not describe their controls. The picture stays in mem
 """
 
 import ctypes
+import math
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -13,8 +14,6 @@ from uuid import UUID
 import numpy as np
 import numpy.typing as npt
 from pydantic import BaseModel
-
-from jarvis.actions import win32
 
 Picture = npt.NDArray[np.uint8]
 
@@ -32,6 +31,7 @@ _GRAY8 = 62
 _CREATE_BUFFER, _COPY_FROM_BUFFER, _CREATE_ENGINE, _MAX_SIDE = 9, 9, 10, 6
 _RECOGNIZE, _STATUS, _RESULTS = 6, 7, 8
 _LINES, _WORDS, _GET_AT, _SIZE, _BOUNDS, _TEXT = 6, 6, 6, 7, 6, 7
+_ANGLE, _VALUE = 7, 6
 _ASYNC_INFO = "00000036-0000-0000-c000-000000000046"
 _STARTED, _COMPLETED = 0, 1
 _POLL_S = 0.005
@@ -108,6 +108,14 @@ class _Objects:
         for index in range(count.value):
             yield self.get(vector, _GET_AT, ctypes.c_uint32(index))
 
+    def angle(self, result: Any) -> float:
+        found, degrees = ctypes.c_void_p(), ctypes.c_double()
+        _call(result, _ANGLE, ctypes.byref(found))
+        if found:
+            self._held.append(found)
+            _call(found, _VALUE, ctypes.byref(degrees))
+        return degrees.value
+
     def text(self, this: Any, place: int) -> str:
         found = ctypes.c_void_p()
         _call(this, place, ctypes.byref(found))
@@ -152,6 +160,23 @@ def join_words(words: list[Text]) -> list[Text]:
     return joined
 
 
+def turn_back(text: Text, angle: float, width: int, height: int) -> Text:
+    """Return where the text really is in a picture of this size.
+
+    Tilted artwork makes Windows straighten the whole picture by `angle` degrees around its middle.
+    The places that it gives belong to that straightened picture.
+    """
+    turn = math.radians(angle)
+    x = text.x + (text.width - width) / 2
+    y = text.y + (text.height - height) / 2
+    return text.model_copy(
+        update={
+            "x": round((width - text.width) / 2 + x * math.cos(turn) - y * math.sin(turn)),
+            "y": round((height - text.height) / 2 + x * math.sin(turn) + y * math.cos(turn)),
+        }
+    )
+
+
 def recognize(picture: Picture, deadline: float) -> list[Text]:
     """Return the text in a grey picture. Needs a thread that has COM started.
 
@@ -191,7 +216,9 @@ def recognize(picture: Picture, deadline: float) -> list[Text]:
         if status.value != _COMPLETED:
             raise OSError("text recognition failed")
         found: list[Text] = []
-        for line in objects.items(objects.get(objects.get(job, _RESULTS), _LINES)):
+        result = objects.get(job, _RESULTS)
+        angle = objects.angle(result)
+        for line in objects.items(objects.get(result, _LINES)):
             words = []
             for word in objects.items(objects.get(line, _WORDS)):
                 box = _Rect()
@@ -206,12 +233,12 @@ def recognize(picture: Picture, deadline: float) -> list[Text]:
                     )
                 )
             found += join_words(words)
-        return found
+        height, width = picture.shape
+        return [turn_back(text, angle, width, height) for text in found]
 
 
-def read_window(window: int, deadline: float) -> list[Text]:
-    """Return the text that a window shows, in physical screen pixels."""
-    left, top, picture = win32.window_picture(window)
+def read_picture(left: int, top: int, picture: Picture, deadline: float) -> list[Text]:
+    """Return the text in a picture of a window with this corner, in physical screen pixels."""
     return [
         text.model_copy(update={"x": text.x + left, "y": text.y + top})
         for text in recognize(picture, deadline)

@@ -37,7 +37,6 @@ def read_clipboard_spec(backend: OSBackend, *, model_is_local: bool) -> ToolSpec
         params=NoParams,
         tier=RiskTier.SENSITIVE,
         handler=run,
-        subject=lambda _: "",
         outside_text=True,
         irreversible=(
             "" if model_is_local else "The text leaves this PC and cannot be taken back."
@@ -64,8 +63,6 @@ def write_clipboard_spec(backend: OSBackend) -> ToolSpec[Any]:
         params=WriteClipboardParams,
         tier=RiskTier.LOW,
         handler=run,
-        subject=lambda params: params.text,
-        named_by="most words",
         irreversible="What is on the clipboard now is lost.",
         unlogged=frozenset({"text"}),
     )

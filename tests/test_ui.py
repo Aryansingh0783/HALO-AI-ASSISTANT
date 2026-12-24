@@ -658,3 +658,19 @@ def test_a_voice_from_voicestudio_can_be_chosen(
         dialog._save()
         settings = Settings()
         assert (settings.voice, settings.voicestudio_voice) == ("voicestudio", "abc")
+
+
+def test_a_settings_window_is_kept_until_its_thread_has_ended(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Or the thread could be the last to let go of it, and destroy it, which crashes Qt."""
+    release = Event()
+    monkeypatch.setattr(SettingsDialog, "_look_around", lambda _: release.wait(5))
+    first = SettingsDialog()
+    second = SettingsDialog()
+    assert {first, second} <= {window for window, _ in settings_dialog._kept}
+    release.set()
+    for _, thread in settings_dialog._kept:
+        thread.join(5)
+    third = SettingsDialog()
+    assert [window for window, _ in settings_dialog._kept] == [third]
