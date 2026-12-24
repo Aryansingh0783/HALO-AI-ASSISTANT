@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import Any
 
 from jarvis.actions.apps import AppList, list_apps_spec, open_app_spec
-from jarvis.actions.browser import open_url_spec, play_video_spec
+from jarvis.actions.browser import open_url_spec
 from jarvis.actions.clipboard import read_clipboard_spec, write_clipboard_spec
 from jarvis.actions.desktop import (
     close_app_spec,
@@ -29,6 +29,7 @@ from jarvis.actions.media import (
     set_volume_spec,
 )
 from jarvis.actions.memory import recall_memory_spec, save_memory_spec
+from jarvis.actions.play import play_on_spotify_spec, play_video_spec
 from jarvis.actions.registry import ToolSpec
 from jarvis.actions.screen import Target, screen_specs
 from jarvis.actions.system import (
@@ -116,7 +117,8 @@ def build_specs(
         create_file_spec(sandbox),
         rename_file_spec(sandbox),
         open_url_spec(backend),
-        play_video_spec(backend, cancelled, presses_play=settings.uses_screen),
+        play_video_spec(backend, cancelled),
+        play_on_spotify_spec(backend, cancelled),
         *memory,
         *screen,
     ]

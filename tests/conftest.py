@@ -4,7 +4,7 @@ import os
 import socket
 import subprocess
 import sys
-from collections.abc import Callable, Collection, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator
 from datetime import UTC, datetime
 from importlib import import_module
 from importlib.util import find_spec
@@ -23,7 +23,7 @@ from PySide6.QtWidgets import QApplication
 
 from jarvis import config, credentials
 from jarvis.actions import start_menu, uia, win32
-from jarvis.actions.uia import Control, FocusedField, Reading
+from jarvis.actions.uia import Control, FocusedField, Player, Reading
 from jarvis.actions.windows import (
     BatteryStatus,
     InstalledApp,
@@ -90,6 +90,8 @@ class FakeBackend:
         self.changed: bool | None = None
         self.on_read: Callable[[], None] = lambda: None
         self.read_error: OSError | None = None
+        self.players: dict[int, Player] = {}
+        self.player_buttons: dict[int, int] = {}
         self.can_press = True
         self.on_press: Callable[[], None] = lambda: None
         self.field_takes_text = True
@@ -211,15 +213,24 @@ class FakeBackend:
     def window_at(self, x: int, y: int) -> int | None:
         return self.covered_by or self.foreground
 
-    def read_controls(
-        self, window: int, *, text: bool = False, names: Sequence[str] = ()
-    ) -> Reading:
+    def read_player(self, window: int) -> Player | None:
+        self.on_read()
+        if self.read_error:
+            raise self.read_error
+        player = self.players.get(window)
+        if player is None or player.button is None:
+            return player
+        # As with the real one, a new reading ends the last one.
+        self.player_buttons[window] = self.player_buttons.get(window, 1000 * window) + 1
+        button = player.button.model_copy(update={"handle": self.player_buttons[window]})
+        return player.model_copy(update={"button": button})
+
+    def read_controls(self, window: int, *, text: bool = False) -> Reading:
         self.reads += 1
         self.on_read()
         if self.read_error:
             raise self.read_error
         shown = self.controls + (self.texts if text else [])
-        shown = [c for c in shown if not names or c.name in names]
         return Reading(controls=[c.model_copy() for c in shown], more=self.more_controls)
 
     def find_again(self, window: int, control: Control) -> Control | None:
@@ -234,6 +245,8 @@ class FakeBackend:
         return self.changed
 
     def press_control(self, control: Control) -> bool:
+        if self.player_buttons and control.handle not in self.player_buttons.values():
+            raise OSError("that control belongs to an earlier reading")
         if self.can_press:
             self.effects.append(("press", control.name))
             self.on_press()

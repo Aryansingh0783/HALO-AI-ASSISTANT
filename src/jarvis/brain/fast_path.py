@@ -138,30 +138,85 @@ _PLAY_FOUND = (
     r"| the (?:(?:first|top|best) )?(?:one|video|song|result|match)| the (?:first|top|best))?"
 )
 _THEN = r"(?:and then|and|then)"
-_YOUTUBE_AND = rf"(?:{_GO}|go on|open) youtube {_THEN}"
-_PLAY = re.compile(
-    r"(?:play|put on)(?: me)? (?P<what>.+) (?:on|from) youtube"
-    rf"|{_YOUTUBE_AND} (?:play|put on)(?: me)? (?P<what2>.+?)(?: (?:on|from) youtube)?"
-    rf"|{_YOUTUBE_AND} {_FIND} (?P<what3>.+) {_THEN} {_PLAY_FOUND}"
-    rf"|{_FIND} (?P<what4>.+) on youtube {_THEN} {_PLAY_FOUND}"
-    rf"|search youtube for (?P<what5>.+) {_THEN} {_PLAY_FOUND}"
+
+
+_LISTEN = r"(?:i (?:want|would like|wanna) (?:to )?|let me )?(?:hear|listen to)"
+
+
+def _plays_on(site: str, starts: str) -> re.Pattern[str]:
+    site = rf"(?:the )?{site}(?: app)?"
+    go_and = rf"(?:{_GO}|go on|open) {site} {_THEN}"
+    return re.compile(
+        rf"(?:{starts})(?: me)? (?P<what>.+) (?:on|from|in|using|use|via|with) {site}"
+        rf"|{go_and} (?:play|put on)(?: me)? (?P<what2>.+?)(?: (?:on|from|in) {site})?"
+        rf"|{go_and} {_FIND} (?P<what3>.+) {_THEN} {_PLAY_FOUND}"
+        rf"|{_FIND} (?P<what4>.+) on {site} {_THEN} {_PLAY_FOUND}"
+        rf"|search {site} for (?P<what5>.+) {_THEN} {_PLAY_FOUND}"
+    )
+
+
+_PLAYS = {
+    "play_video": _plays_on("youtube", rf"play|put on(?: some)?|{_LISTEN}"),
+    # "Put my video on YouTube" is not about playing it.
+    "play_on_spotify": _plays_on(
+        "spotify", rf"play|put(?: on)?(?: some)?|start(?: playing)?|{_LISTEN}"
+    ),
+}
+# "I want to hear a joke" is not about a video, so "hear" needs the name of a site.
+_PLAY_ANY = re.compile(
+    r"(?:play|put on some|(?:i (?:want|would like|wanna) (?:to )?|let me )?listen to)(?: me)? (.+)"
+)
+_GAMES = (
+    r"games?|chess|checkers|tic[ -]?tac[ -]?toe|hangman|trivia|quiz|riddles?"
+    r"|(?:20|twenty) questions|rock paper scissors|i spy|truth or dare|would you rather"
+    r"|word association"
+)
+# Such as "play a game with me", "play the last message", "play it louder" or "play dead".
+_NO_SONG = re.compile(
+    rf"\b(?:{_GAMES}|role|files?|folder|recordings?|messages?|voicemails?|e-?mails?|notes?"
+    r"|reminders?|schedule|calendar|sound|with me|for time|against|as|along|back|dead|dumb|safe"
+    r"|nice)\b"
+    r"|^(?:something|you|your|my|me|more|what|how|why|when|if|from|at|on|in|off|using|with|via|it"
+    r"|that|this|them|those|these|the (?:video|movie|film|song|music|clip|episode)"
+    r"|(?:louder|quieter|faster|slower)$)\b"
+    r"|\b(?:in|on|from) (?:my|the|this) (?:\w+ )?(?:downloads?|desktop|documents|videos|music"
+    r"|computer|pc|laptop|drive|usb)\b|\.\w{2,4}$"
+)
+_ROMAN = {"2": "ii", "3": "iii", "4": "iv", "5": "v", "6": "vi", "7": "vii", "8": "viii"}
+# Changes to the list or the way of playing, not something to search for.
+_NOT_ON_SPOTIFY = re.compile(
+    r"(?:on )?(?:shuffle|repeat|loop)|(?:a |an |my )?new playlist"
+    r"|.+ (?:in|into|to|on) (?:(?:the|my|a) )?(?:\w+ )?(?:queue|playlist|library)"
+)
+_LIKED = re.compile(
+    r"(?:play|put on|start) (?:all (?:of )?)?(my (?:liked|saved|favou?rite) (?:songs|music|tracks))"
+    r"(?: playlist)?"
+)
+_RESUMES = re.compile(
+    r"(?:(?:the |some |my |this )?(?:music|playback)|(?:and|or) (?:pause|resume|stop))"
 )
 # What these mean depends on what is open or was said before.
-_THING = r"(?:ones?|videos?|songs?|tracks?|results?|clips?)"
+_THING = (
+    r"(?:ones?|videos?|songs?|tracks?|results?|clips?|albums?|playlists?|artists?|bands?"
+    r"|podcasts?|episodes?)"
+)
 _POINTS = re.compile(
-    rf"(?:(?:it|that|this|them|those|these|something|{_THING}|(?:the |my |a |an |some |that |this "
+    rf"(?:(?:it|that|this|them|those|these|something|{_THING}"
+    r"|more (?:like|of) (?:this|that|it|them)|(?:the |my |a |an |some |that |this "
     r"|those |these )?(?:(?:first|second|third|fourth|fifth|last|next|previous|same|other|another"
     rf"|current|top|best) )?{_THING}|(?:the )?(?:first|second|third|next|previous|same))"
     r"(?: again)?(?: (?:we|you|i) .+)?)"
 )
 _OTHER_PLACE = re.compile(
-    r" (?:on|from|in) (?:(?:spotify|netflix|soundcloud|vlc|twitch|deezer|tidal|apple music"
-    r"|amazon music|prime video)\b|full ?screen$)"
+    r" (?:(?:on|from|in|using|use|via|with) (?:youtube|spotify|netflix|soundcloud|vlc|twitch|deezer"
+    r"|tidal|apple music|amazon music|prime video|disney|hulu|hbo|crunchyroll|plex|paramount"
+    r"|peacock|(?:windows )?media player)\b|(?:in )?full ?screen$)"
 )
 _SECOND = re.compile(
     r" (?:and then|and|then) (?:open|play|click|start|press|close|show|go|scroll|type|select|tell"
     r"|read|turn|set|mute|unmute|maximi[sz]e|minimi[sz]e|make|pause|resume|stop|skip|lock|restart"
-    r"|shut|search|find|look|put|switch|raise|lower|volume)\b"
+    r"|shut|search|find|look|put|switch|raise|lower|volume"
+    r"|quit|launch|write|add|save|shuffle|repeat|loop|like|queue|remind|send)\b"
 )
 _TYPE_END = re.compile(r"(?:,? (?:for me|please|jarvis|now))+[.?!]*$", re.I)
 _IN_APP = re.compile(r" (?:in|into|on|to) (?:the |my )?(.+)$")
@@ -395,6 +450,9 @@ class Assistant:
         if match := _CLICK.fullmatch(words):
             return self._click(match[1], text)
         call = self._find(words)
+        # Not in _find, because "open VLC and play my favorite music" is not about Spotify.
+        if (match := _LIKED.fullmatch(words)) and self._registry.offers("play_on_spotify"):
+            call = "play_on_spotify", {"query": match[1]}
         if call is None:
             answer = self._answer_parts(words, text)
             if answer is None and (match := _GO_TO.fullmatch(words)):
@@ -409,10 +467,19 @@ class Assistant:
 
     def _answer_parts(self, words: str, text: str) -> str | None:
         """Do several things, as in "open Steam and start Counter-Strike 2", if all are clear."""
+        for plays in _PLAYS.values():
+            # "Open YouTube and play how to make music on Spotify"
+            if (match := plays.fullmatch(words)) and _OTHER_PLACE.search(match["what2"] or ""):
+                return None
         parts = [_plain(part) for part in _AND.split(words)]
         calls = [call for part in parts if (call := self._find(part))]
         if not 1 < len(parts) == len(calls) <= _MAX_PARTS:
             return None
+        for number, call in enumerate(calls):
+            opened = [str(c[1]) for c in calls[:number] if c[0] in {"open_app", "open_url"}]
+            # "Open Netflix and play Stranger Things" is not about YouTube.
+            if call[0] == "play_video" and any("youtube" not in there.lower() for there in opened):
+                return None
         if any(call[0] in _NEEDS_WINDOW and call[1] == {"window": "front"} for call in calls[1:]):
             # The window of the app that opens first is not there yet.
             return None
@@ -496,11 +563,20 @@ class Assistant:
             window = match[2] or match[3] or "front"
             window = "front" if window in {"it", "that"} else window
             return "maximize_window" if bigger else "minimize_window", {"window": window}
-        if (match := _PLAY.fullmatch(words)) and not self._asked_back:
+        for tool, plays in _PLAYS.items():
+            if self._asked_back or not (match := plays.fullmatch(words)):
+                continue
             what = next(value for value in match.groups() if value)
-            if not (_POINTS.fullmatch(what) or _SECOND.search(what) or _OTHER_PLACE.search(what)):
-                return "play_video", {"query": what}
-            return None
+            if _POINTS.fullmatch(what) or _SECOND.search(what) or _OTHER_PLACE.search(what):
+                return None
+            if tool == "play_on_spotify" and (
+                _RESUMES.fullmatch(what) or _NOT_ON_SPOTIFY.fullmatch(what)
+            ):
+                return None
+            return tool, {"query": what}
+        any_song = None if self._asked_back else _PLAY_ANY.fullmatch(words)
+        if any_song and (song := self._find_song(any_song[1])):
+            return song
         is_app = self._apps is not None and self._apps.exact(words) is not None
         search = None if is_app or self._asked_back else _SEARCH.fullmatch(words)
         if search and not _SECOND.search(words):
@@ -528,6 +604,20 @@ class Assistant:
         if match[1] in {"close", "quit"}:
             return "close_app", {"window": match[2]}
         return "open_app", {"name": app.name}
+
+    def _find_song(self, what: str) -> _Call | None:
+        """Return how to play something without a named place, if it can only be a song or video."""
+        unclear = (_POINTS, _RESUMES)
+        parts = (_SECOND, _OTHER_PLACE, _NO_SONG)
+        if any(p.fullmatch(what) for p in unclear) or any(p.search(what) for p in parts):
+            return None
+        if self._apps is None or not self._registry.offers("play_video"):
+            return None
+        # "Play Counter-Strike 2" is about the game, and so is "play GTA 5" for "GTA V".
+        roman = re.sub(r"\b[2-8]$", lambda number: _ROMAN[number[0]], what)
+        if self._apps.search(what) or self._apps.search(roman):
+            return None
+        return "play_video", {"query": what}
 
     def _place(self, name: str) -> _Call | None:
         """Return how to open an app, a well-known site or a spoken web address."""

@@ -40,6 +40,7 @@ const names = {
   close_app: 'Close app',
   open_url: 'Open web page',
   play_video: 'Play video',
+  play_on_spotify: 'Play on Spotify',
   open_file: 'Open file',
   search_files: 'Search files',
   create_file: 'Create file',

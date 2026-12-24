@@ -26,7 +26,7 @@ ollama pull qwen3:8b
 The Connections page can switch to another local server, Claude, OpenAI or a compatible service instead.
 The online ones need an API key and receive your requests. Common commands such as "what time is it", "volume up", "open notepad" and
 "restart the PC" work at once, without the AI. So do "play Counter-Strike 2", "open Steam and start
-Counter-Strike 2", "go to my library in Steam", "search for lo-fi beats on YouTube", "play lo-fi beats on YouTube",
+Counter-Strike 2", "go to my library in Steam", "search for lo-fi beats on YouTube", "play lo-fi beats on YouTube", "play my liked songs on Spotify",
 "maximize the window" and "speak slower".
 
 Jarvis finds the apps installed on this PC and opens them without asking. It can also close them, set the volume, press media keys, lock, restart or shut down

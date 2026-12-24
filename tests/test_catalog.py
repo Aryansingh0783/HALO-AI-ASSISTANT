@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from jarvis.actions import play
 from jarvis.actions.catalog import OPTIONAL_TOOLS, build_specs
 from jarvis.actions.desktop import describe_windows
 from jarvis.actions.media import set_speaking_speed_spec
@@ -31,6 +32,7 @@ MATRIX: dict[str, tuple[int, Decision]] = {
     "open_app": (1, ALLOW),
     "open_url": (1, ASK),
     "play_video": (1, ASK),
+    "play_on_spotify": (1, ASK),
     "open_file": (1, ALLOW),
     "search_files": (1, ALLOW),
     "set_volume": (1, ALLOW),
@@ -63,6 +65,7 @@ ARGUMENTS: dict[str, dict[str, Any]] = {
     "open_app": {"name": "notepad"},
     "open_url": {"url": "https://example.com"},
     "play_video": {"query": "lofi"},
+    "play_on_spotify": {"query": "lofi"},
     "open_file": {"path": "note.txt"},
     "search_files": {"name": "note"},
     "set_volume": {"percent": 30},
@@ -77,6 +80,11 @@ ARGUMENTS: dict[str, dict[str, Any]] = {
     "create_file": {"path": "new.txt"},
     "rename_file": {"path": "note.txt", "new_name": "renamed.txt"},
 }
+
+
+@pytest.fixture(autouse=True)
+def no_waiting_for_pages(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(play, "_PAGE_S", 0.0)
 
 
 @pytest.fixture
@@ -233,6 +241,7 @@ def test_what_cannot_be_undone_is_marked(backend: FakeBackend) -> None:
         "close_app",
         "create_file",
         "open_url",
+        "play_on_spotify",
         "play_video",
         "read_clipboard",
         "restart_pc",
@@ -293,6 +302,7 @@ OUTSIDE_TEXT = {
     "list_windows",
     "search_files",
     "read_clipboard",
+    "play_on_spotify",
     "play_video",
     "focus_window",
     "minimize_window",

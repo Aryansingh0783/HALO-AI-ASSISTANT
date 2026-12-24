@@ -32,7 +32,11 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # Written by the settings window. The file tools cannot reach it.
 SAVED_PATH = PROJECT_ROOT / "data" / "settings.json"
 # An address can carry data out, so text that tricks the model must not be able to open one.
-_SHIPPED_OVERRIDES = {"open_url": Decision.ASK, "play_video": Decision.ASK}
+_SHIPPED_OVERRIDES = {
+    "open_url": Decision.ASK,
+    "play_video": Decision.ASK,
+    "play_on_spotify": Decision.ASK,
+}
 _MODEL_NAME = re.compile(r"[\w@][\w.:/+@-]{0,179}", re.ASCII)
 LOCAL_PROVIDERS = frozenset({"ollama", "local_server"})
 DEVICE_ONLY = (

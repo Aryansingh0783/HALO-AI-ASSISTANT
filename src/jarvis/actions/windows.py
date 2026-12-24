@@ -4,7 +4,7 @@ import os
 import subprocess
 import threading
 import time
-from collections.abc import Collection, Sequence
+from collections.abc import Collection
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol
@@ -17,6 +17,7 @@ from jarvis.actions import win32
 from jarvis.actions.uia import (
     Control,
     FocusedField,
+    Player,
     Reading,
     chromium_name,
     focused_field,
@@ -212,10 +213,11 @@ class OSBackend(Protocol):
     def window_at(self, x: int, y: int) -> int | None:
         """Return the window that a click at this place would reach. Physical pixels."""
 
-    def read_controls(
-        self, window: int, *, text: bool = False, names: Sequence[str] = ()
-    ) -> Reading:
+    def read_controls(self, window: int, *, text: bool = False) -> Reading:
         """Read the controls and, with `text`, also what else stands in the window."""
+
+    def read_player(self, window: int) -> Player | None:
+        """Look only for the player of a YouTube video or of Spotify."""
 
     def find_again(self, window: int, control: Control) -> Control | None:
         """Look only at this control of the last reading, which is quick. Returns None if it is not
@@ -422,10 +424,11 @@ class WindowsBackend:
     def window_at(self, x: int, y: int) -> int | None:
         return win32.window_at(x, y)
 
-    def read_controls(
-        self, window: int, *, text: bool = False, names: Sequence[str] = ()
-    ) -> Reading:
-        return screen_reader.read(window, text=text, names=names)
+    def read_controls(self, window: int, *, text: bool = False) -> Reading:
+        return screen_reader.read(window, text=text)
+
+    def read_player(self, window: int) -> Player | None:
+        return screen_reader.read_player(window)
 
     def find_again(self, window: int, control: Control) -> Control | None:
         return screen_reader.find_again(window, control)

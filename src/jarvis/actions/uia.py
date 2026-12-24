@@ -20,10 +20,10 @@ from jarvis.actions import ocr, win32
 from jarvis.actions.text import one_line
 from jarvis.safety.audit import contains_secret
 
-_EDIT, _COMBO_BOX, _DOCUMENT = 50004, 50003, 50030
+_BUTTON, _EDIT, _COMBO_BOX, _DOCUMENT = 50000, 50004, 50003, 50030
 _TEXT_KINDS = (_EDIT, _COMBO_BOX, _DOCUMENT)
 _ROLES = {
-    50000: "button",
+    _BUTTON: "button",
     50002: "check box",
     _COMBO_BOX: "drop-down list",
     _EDIT: "text field",
@@ -44,6 +44,7 @@ _HAS_TEXT, _HAS_VALUE, _VALUE, _IS_READ_ONLY = 30040, 30043, 30045, 30046
 _HAS_INVOKE, _HAS_SELECT, _HAS_TOGGLE = 30031, 30036, 30041
 _IS_SELECTED, _TOGGLE_STATE, _ARIA_PROPERTIES = 30079, 30086, 30102
 _CLASS_NAME, _BOUNDS = 30012, 30001
+_ELEMENT_ID, _ARIA_ROLE, _LANDMARK, _MAIN = 30011, 30101, 30157, 80002
 _CHILDREN, _DESCENDANTS = 2, 4
 _CACHED = (
     *(_KIND, _NAME, _IS_PASSWORD, _CLASS_NAME, _BOUNDS, _HAS_TEXT, _HAS_VALUE, _IS_READ_ONLY),
@@ -82,6 +83,10 @@ _HOVER_PX = 14
 # A blinking cursor or a clock is less than this part of a window.
 _CHANGED_SHARE = 0.0005
 _MAX_ELEMENTS = 2000
+_MAX_PAGES = 10
+_VIDEO_PAGE = "https://www.youtube.com/watch?"
+_SPOTIFY_PAGE = "https://open.spotify.com/"
+_PLAY_BUTTON = "ytp-play-button"
 _MAX_TEXT = 80
 _MIN_SIZE_PX = 4
 _READ_S = 1.5
@@ -137,6 +142,15 @@ class Reading(BaseModel):
     more: bool = False
 
 
+class Player(BaseModel):
+    """The player of a web page, found by marks that are the same in every language."""
+
+    address: str
+    # None if the page does not tell, or while it loads.
+    playing: bool | None = None
+    button: Control | None = None
+
+
 def _connect() -> Any:
     module = comtypes.client.GetModule("UIAutomationCore.dll")
     client = comtypes.client.CreateObject(module.CUIAutomation8, interface=module.IUIAutomation2)
@@ -185,6 +199,16 @@ def chromium_name(window: int) -> str | None:
         return str(root.CurrentName or "") if root else None
     except (COMError, OSError, ValueError):
         return None
+
+
+def _is_playing(marks: Sequence[str]) -> bool | None:
+    """Read the class names of YouTube's player."""
+    if "buffering-mode" in marks:
+        return None
+    # A video that the browser holds back is marked as playing, but also as not started.
+    if {"unstarted-mode", "paused-mode", "ended-mode"} & set(marks):
+        return False
+    return True if "playing-mode" in marks else None
 
 
 def _short(text: object) -> str:
@@ -287,6 +311,8 @@ class ScreenReader:
         self._client: Any = None
         self._elements: dict[int, Any] = {}
         self._next_handle = 1
+        # The last one of each window.
+        self._player_buttons: dict[int, int] = {}
         self._look: _Look | None = None
         # Browser windows without a page, so that not every reading waits for one.
         self._pageless: dict[int, float] = {}
@@ -295,14 +321,11 @@ class ScreenReader:
         self._text_handles: set[int] = set()
         self._recognizing: threading.Thread | None = None
 
-    def read(self, window: int, *, text: bool = False, names: Sequence[str] = ()) -> Reading:
-        """Read the controls and, with `text`, also what else stands in the window.
-
-        With `names`, only the controls with one of these exact names are looked for.
-        """
+    def read(self, window: int, *, text: bool = False) -> Reading:
+        """Read the controls and, with `text`, also what else stands in the window."""
         deadline = time.monotonic() + _READ_S
         if not text:
-            reading: Reading = self._run(lambda: self._read(window, deadline, names), _READ_S)
+            reading: Reading = self._run(lambda: self._read(window, deadline), _READ_S)
         else:
             last = deadline + _READ_TEXT_S
             reading = self._run(
@@ -311,6 +334,14 @@ class ScreenReader:
                 _READ_S + _READ_TEXT_S + _SPARE_S,
             )
         return reading
+
+    def read_player(self, window: int) -> Player | None:
+        """Look only for the player of a YouTube video or of Spotify.
+
+        Returns None if the window does not tell which page it shows.
+        """
+        player: Player | None = self._run(lambda: self._read_player(window), _READ_S)
+        return player
 
     def find_again(self, window: int, control: Control) -> Control | None:
         """Look only at one control of the last reading. Returns None if that does not settle it."""
@@ -470,18 +501,16 @@ class ScreenReader:
             request.AddProperty(number)
         return request
 
-    def _read(self, window: int, deadline: float, names: Sequence[str] = ()) -> Reading:
+    def _read(self, window: int, deadline: float) -> Reading:
         client = self._client
         request = self._request()
         kinds = [client.CreatePropertyCondition(_KIND, kind) for kind in _ROLES]
-        named = [client.CreatePropertyCondition(_NAME, name) for name in names]
         condition = reduce(
             client.CreateAndCondition,
             [
                 reduce(client.CreateOrCondition, kinds),
                 client.CreatePropertyCondition(_IS_ENABLED, True),
                 client.CreatePropertyCondition(_IS_OFFSCREEN, False),
-                *([reduce(client.CreateOrCondition, named)] if named else []),
             ],
         )
         root = client.ElementFromHandle(window)
@@ -494,7 +523,7 @@ class ScreenReader:
             if has_page:
                 self._pageless.pop(window, None)
             waited = time.monotonic() - self._pageless.get(window, -_PAGELESS_S) < _PAGELESS_S
-            if has_page or not is_chromium or waited or names:
+            if has_page or not is_chromium or waited:
                 break
             if time.monotonic() + _POLL_S > page_deadline:
                 self._pageless[window] = time.monotonic()
@@ -518,6 +547,67 @@ class ScreenReader:
                 self._elements[control.handle] = element
                 controls.append(control)
         return Reading(controls=controls, more=more)
+
+    def _read_player(self, window: int) -> Player | None:
+        is_a = self._client.CreatePropertyCondition
+        root = self._client.ElementFromHandle(window)
+        # Some browsers also list the tabs in the background.
+        shown = self._client.CreateAndCondition(is_a(_KIND, _DOCUMENT), is_a(_IS_OFFSCREEN, False))
+        documents = root.FindAll(_DESCENDANTS, shown)
+        other = None
+        for index in range(min(documents.Length, _MAX_PAGES)):
+            page = documents.GetElement(index)
+            address = str(page.GetCurrentPropertyValue(_VALUE) or "")
+            if address.startswith(_VIDEO_PAGE):
+                player = page.FindFirst(_DESCENDANTS, is_a(_ELEMENT_ID, "movie_player"))
+                if not player:
+                    return Player(address=address)
+                marks = str(player.CurrentClassName or "").split()
+                button = self._first_button(window, player, _PLAY_BUTTON)
+                return Player(address=address, playing=_is_playing(marks), button=button)
+            if address.startswith(_SPOTIFY_PAGE):
+                area = page.FindFirst(_DESCENDANTS, is_a(_LANDMARK, _MAIN))
+                # The first button of a search is for the best match, but above a list there can
+                # be others, so there it is the one of the first song.
+                if area and "/search/" not in address:
+                    area = self._first_song(area)
+                button = self._first_button(window, area) if area else None
+                return Player(address=address, button=button)
+            if address.startswith(("https://", "http://")):
+                other = other or Player(address=address)
+        return other
+
+    def _first_song(self, area: Any) -> Any:
+        is_a = self._client.CreatePropertyCondition
+        rows = area.FindAll(_DESCENDANTS, is_a(_ARIA_ROLE, "row"))
+        for index in range(min(rows.Length, _MAX_PAGES)):
+            row = rows.GetElement(index)
+            if row.FindFirst(_DESCENDANTS, is_a(_KIND, _BUTTON)):
+                return row
+        return None
+
+    def _first_button(self, window: int, area: Any, mark: str = "") -> Control | None:
+        is_button = self._client.CreatePropertyCondition(_KIND, _BUTTON)
+        found = area.FindAllBuildCache(_DESCENDANTS, is_button, self._request())
+        for index in range(min(found.Length, _MAX_ELEMENTS)):
+            element = found.GetElement(index)
+            if mark and mark not in str(element.GetCachedPropertyValue(_CLASS_NAME)).split():
+                continue
+            box = element.CachedBoundingRectangle
+            self._next_handle += 1
+            self._elements.pop(self._player_buttons.get(window, 0), None)
+            self._player_buttons[window] = self._next_handle
+            self._elements[self._next_handle] = element
+            return Control(
+                handle=self._next_handle,
+                role="button",
+                name=_short(element.GetCachedPropertyValue(_NAME)),
+                x=box.left,
+                y=box.top,
+                width=box.right - box.left,
+                height=box.bottom - box.top,
+            )
+        return None
 
     def _describe(self, element: Any, bounds: Any) -> Control | None:
         """Return None for what nobody can see or use."""

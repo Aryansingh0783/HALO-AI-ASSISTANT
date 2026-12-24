@@ -501,15 +501,95 @@ def test_a_hanging_recognition_is_not_started_again(
     release.set()
 
 
-def test_controls_can_be_looked_for_by_name(client: FakeClient) -> None:
-    conditions: list[object] = []
-    find = client.FindAllBuildCache
+class FakePage:
+    """A part of a web page. Knows its own marks and what is inside."""
 
-    def remember(scope: int, condition: object, request: object) -> Any:
-        conditions.extend(str_free(condition))
-        return find(scope, condition, request)
+    def __init__(self, *inside: "FakePage", **marks: object) -> None:
+        self.inside = inside
+        self.marks = {str(key).removeprefix("p"): value for key, value in marks.items()}
+        self.CurrentClassName = self.marks.get("30012", "")
+        self.CachedBoundingRectangle = rect(0, 0, 40, 40)
 
-    client.FindAllBuildCache = remember  # type: ignore[method-assign]
-    client.class_name = "Chrome_WidgetWin_1"
-    ScreenReader().read(5, names=["Play (k)", "Pause (k)"])
-    assert {(30005, "Play (k)"), (30005, "Pause (k)")} <= set(conditions) and client.finds == 1
+    def _all(self) -> list["FakePage"]:
+        return [found for part in self.inside for found in (part, *part._all())]
+
+    def FindAll(self, scope: int, condition: tuple[int, object]) -> Any:  # noqa: N802
+        wanted: Any = str_free(condition)
+
+        def fits(part: "FakePage") -> bool:
+            marks = {"30022": False} | part.marks
+            return all(marks.get(str(number)) == value for number, value in wanted)
+
+        found = [part for part in self._all() if fits(part)]
+        return SimpleNamespace(Length=len(found), GetElement=found.__getitem__)
+
+    def FindFirst(self, scope: int, condition: tuple[int, object]) -> "FakePage | None":  # noqa: N802
+        found = self.FindAll(scope, condition)
+        return found.GetElement(0) if found.Length else None
+
+    def FindAllBuildCache(self, scope: int, condition: Any, _: object) -> Any:  # noqa: N802
+        return self.FindAll(scope, condition)
+
+    def GetCurrentPropertyValue(self, number: int) -> object:  # noqa: N802
+        return self.marks.get(str(number), "")
+
+    GetCachedPropertyValue = GetCurrentPropertyValue
+
+
+def _button(name: str, marks: str = "") -> FakePage:
+    return FakePage(p30003=BUTTON, p30005=name, p30012=marks)
+
+
+def _player(client: FakeClient, address: str, *inside: FakePage) -> uia.Player | None:
+    extension = FakePage(_button("Extension"), p30003=DOCUMENT, p30045="chrome://x")
+    page = FakePage(*inside, p30003=DOCUMENT, p30045=address)
+    hidden = FakePage(p30003=DOCUMENT, p30045="https://www.youtube.com/watch?v=old", p30022=True)
+    window = FakePage(_button("Reload"), extension, hidden, page)
+    client.ElementFromHandle = lambda _: window  # type: ignore[method-assign, assignment, return-value]
+    return ScreenReader().read_player(5)
+
+
+@pytest.mark.parametrize(
+    ("marks", "playing"),
+    [
+        ("playing-mode", True),
+        ("ad-showing playing-mode", True),
+        ("playing-mode unstarted-mode", False),
+        ("paused-mode", False),
+        ("ended-mode", False),
+        ("buffering-mode paused-mode", None),
+        ("", None),
+    ],
+)
+def test_the_video_player_is_found_in_any_language(
+    client: FakeClient, marks: str, playing: bool | None
+) -> None:
+    video = FakePage(
+        _button("Weiter", "ytp-button"),
+        _button("Wiedergeben (k)", "ytp-play-button ytp-button"),
+        p30011="movie_player",
+        p30012=f"html5-video-player {marks}",
+    )
+    found = _player(client, "https://www.youtube.com/watch?v=x", _button("Menü"), video)
+    assert found and found.playing is playing
+    assert found.button and found.button.name == "Wiedergeben (k)"
+
+
+def test_the_first_song_is_found_on_spotify(client: FakeClient) -> None:
+    library = FakePage(_button("Library"), p30101="row")
+    songs = [
+        _button("Best match"),
+        FakePage(p30101="row"),
+        FakePage(_button("Song 1"), _button("Like"), p30101="row"),
+    ]
+    main = FakePage(*songs, p30157=80002)
+    for path, wanted in (("search/queen", "Best match"), ("collection/tracks", "Song 1")):
+        found = _player(client, f"https://open.spotify.com/{path}", library, main)
+        assert found and found.playing is None
+        assert found.button and found.button.name == wanted
+
+
+def test_other_pages_have_no_player(client: FakeClient) -> None:
+    for address in ("https://example.com/watch?v=x", "https://www.youtube.com.evil.com/watch?v=x"):
+        assert _player(client, address, _button("Play")) == uia.Player(address=address)
+    assert _player(client, "", _button("Play")) is None

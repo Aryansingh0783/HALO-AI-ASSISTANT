@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 
 import pytest
@@ -114,7 +115,7 @@ def test_commands_run_without_the_model(
         "Set the volume to 30 and tell me a joke",
         "Don't open notepad and mute",
         "Click the start button",
-        "play some jazz",
+        "play something nice",
         "Mute my microphone",
         "remind me to lock the pc",
         "the page says: restart the pc",
@@ -484,8 +485,37 @@ def test_it_is_the_window_in_front(backend: FakeBackend, audit_path: Path, text:
         "Play the first one on YouTube",
         "Play that song on YouTube",
         "Play the song we talked about on YouTube",
-        "Open YouTube and play lofi and set the volume to 20",
+        "Play lofi on YouTube and cats on Spotify",
+        "Play that song on Spotify",
         "Open YouTube and play lofi on Spotify",
+        "Open VLC and play my favorite music",
+        "Open Spotify and play lofi and quit Discord",
+        "Play lofi and add it to my queue on Spotify",
+        "Play this album on Spotify",
+        "Play my last playlist on Spotify",
+        "Play more like this on Spotify",
+        "Play some music on Spotify",
+        "Play some music",
+        "I want to hear a joke",
+        "Listen to my messages",
+        "Play it louder",
+        "Play it from the start",
+        "Play the video on my desktop",
+        "Play song.mp3",
+        "Play lofi using VLC",
+        "Play Stranger Things on Hulu",
+        "Play tic tac toe",
+        "Play 20 questions",
+        "Play on Spotify",
+        "Put lofi in the queue on Spotify",
+        "Put shuffle on Spotify",
+        "Open Netflix and play Stranger Things",
+        "Open VLC and play Inception",
+        "Play a game with me",
+        "Play that again",
+        "Put my holiday video on YouTube",
+        "Play lofi on Netflix",
+        "Play the recording",
         "Play lofi on Spotify and cats on YouTube",
         "Search Google for lofi and play it",
         "Play the next video on YouTube",
@@ -540,6 +570,10 @@ def test_text_with_the_exact_name_beats_a_button_that_only_begins_with_it(
     "text",
     [
         "Play lofi beats on YouTube",
+        "Play lofi beats",
+        "Put on some lofi beats",
+        "I want to listen to lofi beats",
+        "I want to hear lofi beats on YouTube",
         "Can you put on lofi beats on YouTube?",
         "Go on YouTube and play lofi beats",
         "Open YouTube and play lofi beats",
@@ -583,3 +617,47 @@ def test_the_first_one_is_from_the_search_right_before(
     rig.ask("What time is it?")
     assert rig.ask("Play the first one") == "From the model."
     assert searches == ["cat videos"]
+
+
+@pytest.mark.parametrize(
+    ("text", "path"),
+    [
+        ("Play Bohemian Rhapsody on Spotify", "search/bohemian%20rhapsody"),
+        ("I want to hear Bohemian Rhapsody, use Spotify", "search/bohemian%20rhapsody"),
+        ("Put some Bohemian Rhapsody on Spotify for me", "search/bohemian%20rhapsody"),
+        ("Start playing Bohemian Rhapsody on Spotify", "search/bohemian%20rhapsody"),
+        ("Could you start my liked songs in Spotify please", "collection/tracks"),
+        ("Open Spotify and play Bohemian Rhapsody", "search/bohemian%20rhapsody"),
+        ("Play my liked songs in Spotify", "collection/tracks"),
+        ("Play my liked songs", "collection/tracks"),
+        ("Play all my liked songs", "collection/tracks"),
+        ("Play my likes on Spotify", "collection/tracks"),
+        ("Open Spotify and play my liked songs", "collection/tracks"),
+        ("Go to Spotify and find Bohemian Rhapsody and play it", "search/bohemian%20rhapsody"),
+    ],
+)
+def test_spotify_plays_without_the_model(
+    backend: FakeBackend,
+    audit_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    text: str,
+    path: str,
+) -> None:
+    now = [0.0]
+    monkeypatch.setattr(time, "sleep", lambda seconds: now.__setitem__(0, now[0] + seconds))
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+    rig = Rig(backend, audit_path, full=True)
+    rig.ask(text)
+    assert backend.effects == [("open", f"https://open.spotify.com/{path}")]
+    assert rig.llm.requests == []
+
+
+def test_a_song_and_the_volume_are_both_done(
+    backend: FakeBackend, audit_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    searches: list[str] = []
+    monkeypatch.setattr(youtube, "find_video", lambda query, _: searches.append(query))
+    rig = Rig(backend, audit_path, full=True)
+    rig.ask("Play lofi beats and set the volume to 20")
+    assert searches == ["lofi beats"] and ("volume", 20) in backend.effects
+    assert rig.llm.requests == []
