@@ -31,7 +31,14 @@ jobs:
       - run: uv run --no-sync ruff check .
       - run: uv run --no-sync ruff format --check src tests installer
       - run: uv run --no-sync mypy src tests
-      - run: uv run --no-sync pytest -q
+      - name: Tests
+        # The log is only for people who are signed in, so the failures are also shown next to the run.
+        run: |
+          uv run --no-sync pytest -q --tb=short | Tee-Object -FilePath tests.txt
+          $code = $LASTEXITCODE
+          $failed = Select-String -Path tests.txt -Pattern '^(FAILED|ERROR|E  )' | Select-Object -First 60
+          if ($failed) { "::error::" + (($failed | ForEach-Object { $_.Line }) -join '%0A') }
+          exit $code
 
   page:
     runs-on: windows-latest
