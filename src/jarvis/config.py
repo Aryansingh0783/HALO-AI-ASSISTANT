@@ -160,6 +160,8 @@ class Settings(BaseSettings):
     display_name: str = Field(default="", max_length=32)
     # A name such as Europe/Paris, or "local" for the time zone of Windows.
     timezone: str = Field(default="local", min_length=1, max_length=64)
+    # Where the weather is for. Empty means that Jarvis never asks for any.
+    weather_city: str = Field(default="", max_length=80)
     theme: Literal["system", "light", "dark"] = "system"
 
     @classmethod
@@ -223,7 +225,7 @@ class Settings(BaseSettings):
             raise ValueError("must be the name of a model")
         return value
 
-    @field_validator("display_name", "timezone", "voicestudio_voice")
+    @field_validator("display_name", "timezone", "voicestudio_voice", "weather_city")
     @classmethod
     def _check_plain(cls, value: str) -> str:
         if not is_plain_line(value):
@@ -281,6 +283,10 @@ class Settings(BaseSettings):
         if "" in apps or len(apps) != len(value):
             raise ValueError("app names must be non-empty and unique")
         return apps
+
+    @property
+    def uses_weather(self) -> bool:
+        return bool(self.weather_city) and not self.local_only
 
     @property
     def uses_screen(self) -> bool:

@@ -25,7 +25,7 @@ class JarvisState(StrEnum):
 
 # Besides these, every state can end in IDLE (finished or stopped) or ERROR.
 _NEXT: dict[JarvisState, set[JarvisState]] = {
-    JarvisState.IDLE: {JarvisState.LISTENING, JarvisState.THINKING},
+    JarvisState.IDLE: {JarvisState.LISTENING, JarvisState.THINKING, JarvisState.SPEAKING},
     JarvisState.LISTENING: {JarvisState.TRANSCRIBING},
     JarvisState.TRANSCRIBING: {JarvisState.THINKING},
     JarvisState.THINKING: {
@@ -161,7 +161,7 @@ class JarvisController:
             return True
 
     def stop(self) -> None:
-        """Emergency stop: cancel speech, the running action and everything that waits."""
+        """Emergency stop: cancel speech, the running action and the requests that wait."""
         if conversation := self._conversation:
             conversation.cancel()
 

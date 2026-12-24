@@ -149,6 +149,7 @@ def _build_router(
         apps,
         on_close=local.close if local else lambda: None,
         cancelled=cancelled,
+        now=lambda: backend.now().replace(tzinfo=None),
     )
 
 

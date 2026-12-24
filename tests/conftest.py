@@ -5,7 +5,7 @@ import socket
 import subprocess
 import sys
 from collections.abc import Callable, Collection, Iterator
-from datetime import UTC, datetime
+from datetime import datetime
 from importlib import import_module
 from importlib.util import find_spec
 from pathlib import Path
@@ -23,6 +23,7 @@ from PySide6.QtWidgets import QApplication
 
 from jarvis import config, credentials
 from jarvis.actions import start_menu, uia, win32
+from jarvis.actions.registry import ActionRegistry, ActionResult, ToolSpec
 from jarvis.actions.uia import Control, FocusedField, Player, Reading
 from jarvis.actions.windows import (
     BatteryStatus,
@@ -38,6 +39,8 @@ from jarvis.actions.windows import (
 from jarvis.audio import devices
 from jarvis.config import Settings
 from jarvis.safety.approval import ApprovalRequest
+from jarvis.safety.audit import AuditLogger
+from jarvis.safety.policy import SafetyPolicy
 from jarvis.services import youtube
 from jarvis.ui import settings_dialog
 
@@ -97,9 +100,10 @@ class FakeBackend:
         self.field_takes_text = True
         self.shown: list[set[str]] = []
         self.texts: list[Control] = []
+        self.playing: bool | None = None
 
     def now(self) -> datetime:
-        return datetime(2026, 12, 23, 14, 5, tzinfo=UTC)
+        return datetime(2026, 12, 23, 14, 5).astimezone()
 
     def system_status(self) -> SystemStatus:
         return SystemStatus(
@@ -142,6 +146,9 @@ class FakeBackend:
     def set_muted(self, muted: bool) -> None:
         self.effects.append(("muted", muted))
         self.current_volume = Volume(percent=self.current_volume.percent, muted=muted)
+
+    def is_playing(self) -> bool | None:
+        return self.playing
 
     def press_media_key(self, key: MediaKey) -> None:
         self.effects.append(("media", key))
@@ -451,3 +458,12 @@ def audit_rows(audit_path: Path) -> Rows:
         return [json.loads(line) for line in audit_path.read_text("ascii").splitlines()]
 
     return read
+
+
+@pytest.fixture
+def run(audit_path: Path) -> Any:
+    def execute(spec: ToolSpec[Any], **args: object) -> ActionResult:
+        registry = ActionRegistry([spec], SafetyPolicy(), FakeApprover(), AuditLogger(audit_path))
+        return registry.execute(spec.name, args, transcript="said", from_model=spec.for_model)
+
+    return execute

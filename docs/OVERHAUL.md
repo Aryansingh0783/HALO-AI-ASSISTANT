@@ -45,7 +45,7 @@ Each stage ends with working software, tests, a check on the real PC and a commi
    "Read only", because approval prompts stay.
 3. **Hands-free.** "Hey Jarvis" found in the recognised text, without a wake model; muted while speaking;
    follow-up window; chime; sleep and wake.
-4. **Memory and daily tools.** Notes exist since stage 2, unencrypted. Edit and export; reminders,
+4. **Memory and daily tools.** Notes, unencrypted, with edit and export; reminders,
    timers, alarms, to-do; weather (off until a city is set); calculations and units; daily briefing.
 5. **Hand gestures.** Camera off by default, separate worker, skeleton preview, globe control, swipes,
    thumbs-up to listen, fist to sleep. A gesture can never approve an action.
@@ -62,8 +62,7 @@ Computer use from the old Phase 6 came with stage 2, one approved step at a time
   chosen model. Clipboard reading still asks.
 - Set the context length and answer length ourselves. Make the time the model stays loaded a setting, and
   unload it on exit, because it uses about 8 GB of graphics memory.
-- Put the current time in the newest user message. Consider speaking the first finished sentence early.
-- "Pause" now sends a play/pause toggle and can start music. Use separate commands.
+- Times are parsed in Python, so the current time is not put in the messages. Consider speaking the first finished sentence early.
 - Dashboard commands go through the controller's worker, never straight to the registry on the UI thread.
 - Notes: the audit log records the whole request, so an encrypted note would still be readable there.
   Hide the request for these tools. Offer an export, since a key tied to Windows does not move to a new PC.

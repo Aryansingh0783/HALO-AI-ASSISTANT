@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Callable, Sequence
+from datetime import datetime
 from urllib.parse import quote_plus
 
 from pydantic import BaseModel
@@ -9,6 +10,8 @@ from pydantic import BaseModel
 from jarvis.actions.apps import AppList
 from jarvis.actions.registry import NO_RETRY, ActionRegistry, ActionResult
 from jarvis.actions.screen import find_named
+from jarvis.actions.sums import SumError, calculate, find_conversion, write_numbers
+from jarvis.actions.when import parse_length, parse_schedule, split_request
 from jarvis.brain.provider import RequestCancelled, never_cancelled
 from jarvis.brain.router import DoneCall, LLMRouter
 
@@ -30,7 +33,8 @@ _CALLS: list[tuple[str, Callable[[re.Match[str]], _Call]]] = [
     ),
     (rf"mute(?: {_VOLUME}| the speakers?)?", lambda _: ("set_mute", {"muted": True})),
     (rf"unmute(?: {_VOLUME}| the speakers?)?", lambda _: ("set_mute", {"muted": False})),
-    (rf"(?:play|pause|resume){_MUSIC}", lambda _: ("press_media_key", {"key": "play_pause"})),
+    (rf"(?:play|resume|unpause){_MUSIC}", lambda _: ("press_media_key", {"key": "play"})),
+    (rf"pause{_MUSIC}", lambda _: ("press_media_key", {"key": "pause"})),
     (
         r"(?:play (?:the )?)?next(?: (?:song|track|video))?"
         r"|skip(?: (?:this |the )?(?:song|track|video))?",
@@ -251,6 +255,90 @@ _THANKS = re.compile(
     r"(?:ok |okay |great |cool )?(?:thanks|thank you)(?: (?:so|very) much| a lot)?"
 )
 
+_A = r"(?:(?:a|an|my|the|another) )?"
+_MAKE = r"(?:(?:set|start|create|make|add|put|give me)(?: up)?(?: me)? )?"
+_TIMER = re.compile(
+    rf"{_MAKE}{_A}timer (?:for |of )?(?P<when>.+?)(?: (?:for|called|named) (?P<about>.+))?"
+    rf"|{_MAKE}{_A}(?P<when2>.+?) timer(?: (?:for|called|named) (?P<about2>.+))?"
+    r"|time (?P<when3>.+)"
+)
+_ALARM = re.compile(
+    rf"{_MAKE}{_A}alarm (?P<when>(?:for|at|in|on|every|tomorrow|tonight) .+|\S+)"
+    r"|wake me(?: up)? (?P<when2>.+)"
+)
+_REMIND = re.compile(
+    rf"(?:(?P<before>.+) )??(?:remind me|{_MAKE}{_A}reminder(?: for)?) (?P<rest>.+)"
+)
+_SAID_BEFORE = re.compile(r"\b(?:it|that|this|them|those|these)\b")
+_BRIEFING = re.compile(
+    rf"(?:give me |read(?: me)? |what(?:'s| is) |start )?{_A}(?:daily |morning |evening )?briefing"
+    r"|brief me|what(?:'s| is) on(?: my (?:agenda|schedule))? (?:for )?today"
+    r"|(?:what does my day look like|how does my day look|what(?:'s| is) my day(?: look)? like)"
+    r"(?: today)?"
+)
+_BRIEF_LATER = re.compile(
+    rf"(?:{_MAKE}{_A}(?:daily |morning |evening )?briefing|brief me) (?P<when>.+)"
+)
+_KINDS = r"(?P<kind>timer|alarm|reminder|briefing)s?"
+_CANCEL = re.compile(
+    rf"(?:cancel|delete|remove|stop|clear|turn off|switch off|end) (?P<all>all )?(?:of )?"
+    rf"(?:my |the |that |this )?(?P<which>(?:(?!and\b|then\b)\S+ ){{0,5}}?)(?:daily )?{_KINDS}"
+    r"(?: (?:to|for|about|at|called) (?P<which2>.+))?"
+)
+_PLANS = re.compile(
+    r"(?:(?:what(?:'s| is| are)|list|show(?: me)?|read(?: me)?|tell me|check"
+    r"|do i have(?: any)?) )(?:all )?(?:of )?(?:my |the |any )?"
+    r"(?P<what>reminders|alarms|timers|(?:to[- ]?do|task)(?: ?list|s)?|tasks)"
+    r"(?: (?:do i have|are set|set))?"
+    r"|what(?:'s| is) on my (?P<list>(?:to[- ]?do |task )?list)"
+    r"|what (?P<what2>reminders|alarms|timers|tasks|to[- ]?dos) (?:do i have|are (?:set|running))"
+    r"|(?P<left>how (?:much time|long) (?:is |do i have )?left(?: on (?:the|my) timer)?"
+    r"|(?:how's|how is|check) (?:the|my) timer)"
+)
+_LIST = r"(?:my |the )?(?:to[- ]?do|todo|task|tasks)(?: list)?|my list"
+_ADD_TODO = re.compile(
+    rf"(?:add|put|write) (?P<item>.+) (?:to|on|onto|in) (?:{_LIST})"
+    rf"|(?:add|create|make) (?:a |an )?(?:new )?(?:to[- ]?do|todo|task)(?: item)?"
+    r" (?:to|called) (?P<item2>.+)"
+)
+_DONE_TODO = re.compile(
+    # "Check if the download is finished" is a question.
+    rf"(?:mark|tick|cross) (?:off )?(?P<item>.+?)"
+    r"(?: (?:as )?(?:done|finished|complete|completed|off))"
+    rf"(?: (?:from |on |off )?(?:{_LIST}))?"
+    rf"|(?:tick|check|cross) off (?P<item2>.+?)(?: (?:from|on) (?:{_LIST}))?"
+)
+_REMOVE_TODO = re.compile(rf"(?:remove|delete|take) (?P<item>.+) (?:from|off) (?:{_LIST})")
+_REMEMBER = re.compile(r"(?:remember|note(?: down)?|(?:make|take) a note)(?: that|:) (?P<text>.+)")
+_DAY = (
+    r"(?P<when>today|tonight|tomorrow|this week|(?:for )?the week|(?:for )?the next few days"
+    r"|now|right now)"
+)
+_NOT_CITY = (
+    r"\d|\b(?:today|tonight|tomorrow|now|morning|afternoon|evening|night|noon|midnight|week|weekend"
+    r"|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b"
+)
+_WEATHER = re.compile(
+    rf"(?:(?:what|how)(?:'s| is|s) |tell me |check |give me )?(?:the )?"
+    rf"(?:weather|forecast|temperature)(?: forecast)?(?: like)?(?: outside)?"
+    rf"(?: (?:in|for|at) (?!the\b|{_NOT_CITY})(?P<city>(?:(?!{_NOT_CITY}).)+?))?"
+    rf"(?: (?:for )?{_DAY})?"
+    rf"|(?:will it|is it going to|is it) (?:rain|snow|be (?:hot|cold|warm|sunny)|raining|snowing"
+    rf"|hot|cold|warm|sunny)(?: outside)?(?: {_DAY.replace('when', 'when2')})?"
+    rf"|how (?:hot|cold|warm) is it(?: outside)?(?: {_DAY.replace('when', 'when3')})?"
+    rf"|(?:do|will) i need (?:an umbrella|a coat|a jacket)(?: {_DAY.replace('when', 'when4')})?"
+)
+_NO_CITY = (
+    "The weather is off. Set your city in Connections, under Integrations. "
+    "It also needs Device only to be off."
+)
+_ASKS_SUM = re.compile(
+    r"(?:what(?:'s| is)|how much is|calculate|compute|work out|solve) (?P<sum>.+)"
+)
+_IS_SUM = re.compile(
+    r"\S+(?: (?:plus|minus|times|multiplied by|divided by|over|to the power of|[-+*/x×÷]) \S+)+"
+)
+
 # Words that stand in the names of apps but rarely mean one.
 _VAGUE = {
     # fmt: off
@@ -341,12 +429,15 @@ class Assistant:
         on_close: Callable[[], None] = lambda: None,
         cancelled: Callable[[], bool] = never_cancelled,
         on_new_chat: Callable[[], None] = lambda: None,
+        now: Callable[[], datetime] = datetime.now,
     ) -> None:
         self._router = router
         self._registry = registry
         self._apps = apps
         self._on_close = on_close
         self._cancelled = cancelled
+        # The local time, without a zone.
+        self._now = now
         # Called on the thread that asks.
         self.on_new_chat = on_new_chat
         self._chat: Sequence[tuple[str, str]] | None = None
@@ -444,6 +535,8 @@ class Assistant:
         if (match := _SPEED.fullmatch(words)) and self._registry.offers("set_speaking_speed"):
             change = "slower" if match[1] or match[2] else "faster"
             return _spoken(self._run(("set_speaking_speed", {"change": change}), text))
+        if (answer := self._answer_daily(words, text)) is not None:
+            return answer
         if keys := self._find_keys(words, text):
             result = self._run(keys, text)
             return _reason(result) if result.invalid else _spoken(result)
@@ -464,6 +557,94 @@ class Assistant:
             self._done = []
             return None
         return _spoken(result)
+
+    def _answer_daily(self, words: str, text: str) -> str | None:
+        """Answer sums, and what is about the weather, reminders, to-dos and notes."""
+        # An answer such as "tomorrow at 7" belongs to what the model asked.
+        if self._asked_back:
+            return None
+        call = self._find_daily(words, text)
+        if call is None:
+            return None
+        if call[0].startswith("get_weather") and not self._registry.offers(call[0]):
+            return _NO_CITY
+        if not self._registry.offers(call[0]):
+            return None
+        return _spoken(self._run(call, text))
+
+    def _find_daily(self, words: str, text: str) -> _Call | None:
+        if _SECOND.search(words):
+            return None
+        if (match := _BRIEF_LATER.fullmatch(words)) and self._is_time(match["when"], early=True):
+            return "set_reminder", {"kind": "briefing", "when": match["when"]}
+        if _BRIEFING.fullmatch(words):
+            return "get_briefing", {}
+        if call := self._find_reminder(words, text):
+            return call
+        if match := _CANCEL.fullmatch(words):
+            which = (match["which"] or match["which2"] or "").strip()
+            # "All alarms at 7" is asked about if there are several.
+            if not which and (match["all"] or words.endswith("s")):
+                which = "all"
+            return "cancel_reminder", {"kind": match["kind"], "which": which}
+        if match := _PLANS.fullmatch(words):
+            what = match["what"] or match["what2"] or ""
+            known = what if what in {"reminders", "alarms", "timers"} else "todos"
+            return "get_plans", {"what": "timers" if match["left"] else known}
+        for action, pattern in (
+            ("add", _ADD_TODO),
+            ("done", _DONE_TODO),
+            ("remove", _REMOVE_TODO),
+        ):
+            if match := pattern.fullmatch(words):
+                item = next(value for value in match.groups() if value)
+                # "Add it to my list" is about something said before.
+                if _POINTS.fullmatch(item):
+                    return None
+                return "change_todo", {"action": action, "item": _as_said(item, text)}
+        if match := _REMEMBER.fullmatch(words):
+            fact = _as_said(match["text"], text)
+            return "save_memory", {"text": f"{fact[:1].upper()}{fact[1:]}"}
+        if match := _WEATHER.fullmatch(words):
+            said = next((match[n] for n in ("when", "when2", "when3", "when4") if match[n]), "")
+            when = "week" if "week" in said or "days" in said else said
+            args: dict[str, object] = {"when": when if when in {"tomorrow", "week"} else "today"}
+            if match["city"]:
+                return "get_weather_in", {"city": _as_said(match["city"], text), **args}
+            return "get_weather", args
+        asked = _ASKS_SUM.fullmatch(words)
+        if asked or _IS_SUM.fullmatch(write_numbers(words)) or find_conversion(words):
+            expression = asked["sum"] if asked else words
+            try:
+                is_known = bool(find_conversion(expression)) or _is_sum(expression)
+            except SumError:
+                return None
+            return ("calculate", {"expression": expression}) if is_known else None
+        return None
+
+    def _find_reminder(self, words: str, text: str) -> _Call | None:
+        if match := _TIMER.fullmatch(words):
+            parts = match.groupdict()
+            when = parts["when"] or parts["when2"] or parts["when3"] or ""
+            if parse_length(when):
+                about = _as_said(parts["about"] or parts["about2"] or "", text)
+                return "set_reminder", {"kind": "timer", "when": when, "about": about}
+        if match := _ALARM.fullmatch(words):
+            when = re.sub(r"^for ", "", match["when"] or match["when2"])
+            if self._is_time(when, early=True):
+                return "set_reminder", {"kind": "alarm", "when": when}
+        if match := _REMIND.fullmatch(words):
+            rest = f"{match['before'] or ''} {match['rest']}".strip()
+            split = split_request(rest, self._now())
+            # "Remind me to do it at 7" is about something said before.
+            if split is None or _SAID_BEFORE.search(split[0]):
+                return None
+            about, when = split
+            return "set_reminder", {"when": when, "about": _as_said(about, text)}
+        return None
+
+    def _is_time(self, when: str, *, early: bool) -> bool:
+        return parse_schedule(when, self._now(), morning=early) is not None
 
     def _answer_parts(self, words: str, text: str) -> str | None:
         """Do several things, as in "open Steam and start Counter-Strike 2", if all are clear."""
@@ -643,5 +824,18 @@ class Assistant:
         return result
 
 
+def _as_said(words: str, text: str) -> str:
+    """Return the part of `text` that `words` came from, with its capitals and commas."""
+    pattern = r"\W+".join(re.escape(word) for word in words.split())
+    found = re.search(rf"(?<!\w){pattern}(?!\w)", text.replace("’", "'"), re.I)
+    return found[0] if found and words else words
+
+
+def _is_sum(expression: str) -> bool:
+    calculate(expression)
+    # "What is 42" and "what is 9/11" are no sums.
+    return re.fullmatch(r"[\d.,]+(?:/[\d.,]+)*", expression) is None
+
+
 def _spoken(result: ActionResult) -> str:
-    return result.message.removesuffix(NO_RETRY)
+    return f"{result.message.removesuffix(NO_RETRY)} {result.private}".strip()

@@ -39,6 +39,7 @@ export const tabs = {
   voice: ['microphone', 'Voice'],
   research: ['globe-hemisphere-west', 'Research'],
   studio: ['image-square', 'Studio'],
+  plans: ['calendar-check', 'Plans'],
   memory: ['stack', 'Memory'],
   code: ['code', 'Code'],
   connections: ['plugs', 'Connections'],
@@ -269,9 +270,31 @@ function studio() {
   </div>
 </section>`
 }
+const planKinds = { reminder: 'Reminder', alarm: 'Alarm', timer: 'Timer', briefing: 'Daily briefing' }
+function plans() {
+  return `<section class="page" id="plans" hidden>
+  ${header('Plans', 'What Jarvis tells you by itself, while it is running.')}
+  <div class="plan-columns">
+  <div>
+    <h2>Reminders</h2>
+    <form class="panel form-panel" id="new-plan">
+      <div class="field-grid"><label>Kind${select('plan-kind', planKinds, 'Kind')}</label><label>When<input id="plan-when" maxlength="100" placeholder="tomorrow at 7 pm" autocomplete="off" required></label></div>
+      <label id="plan-about-wrap">About<input id="plan-about" maxlength="300" placeholder="Call the dentist" autocomplete="off"></label>
+      <div class="button-row"><span class="hint">Also: in 20 minutes, every weekday at 8</span><button class="primary push">Add</button></div>
+    </form>
+    <div id="reminder-list"></div>
+  </div>
+  <div>
+    <h2>To-do</h2>
+    <form class="panel form-panel" id="new-todo"><label for="todo-item">New item</label><div class="button-row"><input id="todo-item" maxlength="300" placeholder="Buy milk" autocomplete="off" required><button class="primary">Add</button></div></form>
+    <div id="todo-list"></div>
+  </div>
+  </div>
+</section>`
+}
 function memory() {
   return `<section class="page" id="memory" hidden>
-  ${header('Memory', 'Notes saved on this device.')}
+  ${header('Memory', 'Notes saved on this device.', `<button class="soft" data-action="export-notes">${icon('download-simple')} Export</button>`)}
   <div class="search-row">${icon('magnifying-glass')}<input id="find-note" placeholder="Search notes" aria-label="Search notes"></div>
   <form class="panel form-panel" id="notes"><label for="fact">Remember a fact</label><textarea rows="2" id="fact" placeholder="What would you like to remember?" required></textarea>
     <div class="button-row"><span class="hint" id="memory-mode">Stored on this device</span><button class="primary push">Save memory</button></div></form>
@@ -317,7 +340,7 @@ export function consoleView() {
     ${nav('session')}
     ${nav('voice')}
     <div class="nav-group">Tools</div>
-    ${['research', 'studio', 'code', 'memory'].map(nav).join('')}</div>
+    ${['plans', 'memory', 'research', 'studio', 'code'].map(nav).join('')}</div>
     <div class="aside-foot">${nav('connections')}</div>
   </nav>
   <article>
@@ -329,7 +352,7 @@ export function consoleView() {
         <button type="button" data-tab="session">${icon('arrow-left')}Back to Session</button>
       </div>
     </header>
-    <div id="scroll">${session() + research() + studio() + memory() + codePanel()}<section id="connections" class="page" hidden></section></div>
+    <div id="scroll">${session() + research() + studio() + plans() + memory() + codePanel()}<section id="connections" class="page" hidden></section></div>
   </article>
   <div id="notice" role="status" hidden></div>
   <dialog id="dialog"></dialog>

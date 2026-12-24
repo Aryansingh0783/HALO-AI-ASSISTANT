@@ -10,6 +10,7 @@ import pytest
 from jarvis.actions.apps import AppList, open_app_spec
 from jarvis.actions.registry import ActionRegistry
 from jarvis.actions.system import get_time_spec
+from jarvis.audio.devices import AudioDeviceError
 from jarvis.audio.interfaces import Clip, SpeechError
 from jarvis.audio.loop import (
     AnnouncedApproval,
@@ -431,3 +432,74 @@ def test_close_cancels_the_answer_and_ends_the_loop() -> None:
 
 def test_clip_starts_unplayed() -> None:
     assert Clip(load_wav("stop.wav"), threading.Event()).started is None
+
+
+def test_an_announcement_is_spoken_without_a_request() -> None:
+    rig = Rig()
+    rig.loop.announce("Time's up.")
+    assert rig.loop._announce_next() and not rig.loop._announce_next()
+    assert rig.tts.spoken[-1] == "Time's up."
+    assert rig.states == ["speaking", "idle"] and rig.shown == ["Jarvis: Time's up."]
+
+
+def test_an_alarm_rings_until_it_is_stopped(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("jarvis.audio.loop._RING_GAP_S", 0.0)
+    rig = Rig()
+
+    def stop_the_third() -> None:
+        if rig.tts.spoken.count("It is 07:00.") == 3:
+            rig.loop.cancel()
+
+    rig.output.on_drain = stop_the_third
+    rig.loop.announce("It is 07:00.", rings=8)
+    rig.loop._announce_next()
+    assert rig.tts.spoken.count("It is 07:00.") == 3 and rig.states[-1] == "idle"
+
+
+def test_a_request_goes_before_an_announcement() -> None:
+    rig = Rig()
+    rig.loop.announce("Time's up.")
+    rig.loop.submit("hi")
+    assert not rig.loop._announce_next()
+    rig.loop.run_turn(rig.loop._presses.get_nowait(), StubAsker("Hello."))
+    assert rig.loop._announce_next() and rig.tts.spoken[-2:] == ["Hello.", "Time's up."]
+
+
+def test_stop_ends_only_the_announcement_that_is_being_said() -> None:
+    rig = Rig()
+    rig.output.on_drain = rig.loop.cancel
+    rig.loop.announce("It is 07:00.", rings=8)
+    rig.loop.announce("Good morning.")
+    assert rig.loop._announce_next() and rig.loop._announce_next()
+    assert rig.tts.spoken[-2:] == ["It is 07:00.", "Good morning."]
+
+
+@pytest.mark.parametrize("has_speech", [True, False])
+def test_an_announcement_waits_until_a_sentence_is_over(has_speech: bool) -> None:
+    rig = Rig()
+    waiting = Turn(rig.start, hands_free=True)
+    frames = rig.loop._listen(waiting)
+    next(frames)
+    rig.loop._segmenter.has_speech = has_speech
+    rig.loop.announce("Time's up.")
+    assert (next(frames, None) is not None) is has_speech
+    assert not waiting.cancelled.is_set()
+
+
+def test_an_alarm_survives_one_broken_speaker() -> None:
+    def fail() -> None:
+        raise AudioDeviceError("The speaker stopped.")
+
+    rig = Rig()
+    rig.output.on_drain = fail
+    rig.loop.announce("It is 07:00.", rings=8)
+    for left in (1, 0):
+        with pytest.raises(AudioDeviceError):
+            rig.loop._announce_next()
+        unsaid = rig.loop.take_unsaid()
+        assert len(unsaid) == left
+        rig = Rig()
+        rig.output.on_drain = fail
+        rig.loop.say_again(unsaid)
+        if not left:
+            assert not rig.loop._announce_next()

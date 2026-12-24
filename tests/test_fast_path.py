@@ -1,4 +1,5 @@
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -16,17 +17,25 @@ from jarvis.config import Settings
 from jarvis.safety.audit import AuditLogger
 from jarvis.safety.policy import SafetyPolicy
 from jarvis.services import youtube
+from jarvis.store import Store
 from tests.conftest import BROWSER, NOTEPAD, TERMINAL, FakeApprover, FakeBackend, Rows
 
 
 class Rig:
-    def __init__(self, backend: FakeBackend, audit_path: Path, *, full: bool = False) -> None:
+    def __init__(
+        self,
+        backend: FakeBackend,
+        audit_path: Path,
+        *,
+        full: bool = False,
+        store: Store | None = None,
+    ) -> None:
         settings = Settings().model_copy(update={"full_control": full})
         self.approver = FakeApprover()
         self.stopped = False
         self.llm = MockLLM([make_reply("From the model.")] * 3)
         registry = ActionRegistry(
-            build_specs(backend, settings, lambda: False),
+            build_specs(backend, settings, lambda: False, store=store),
             SafetyPolicy(settings.policy_overrides(), full_control=full),
             self.approver,
             AuditLogger(audit_path),
@@ -37,6 +46,7 @@ class Rig:
             registry,
             AppList(backend, settings.allowed_apps),
             cancelled=lambda: self.stopped,
+            now=lambda: backend.now().replace(tzinfo=None),
         )
 
     def ask(self, text: str) -> str:
@@ -661,3 +671,84 @@ def test_a_song_and_the_volume_are_both_done(
     rig.ask("Play lofi beats and set the volume to 20")
     assert searches == ["lofi beats"] and ("volume", 20) in backend.effects
     assert rig.llm.requests == []
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Iterator[Store]:
+    store = Store(tmp_path / "jarvis.db")
+    yield store
+    store.close()
+
+
+@pytest.fixture
+def daily(backend: FakeBackend, audit_path: Path, store: Store) -> Rig:
+    return Rig(backend, audit_path, store=store)
+
+
+@pytest.mark.parametrize(
+    ("text", "answer"),
+    [
+        ("Set a timer for 10 minutes", "Timer set for 10 minutes."),
+        ("Set a timer for 5 minutes for the pasta.", "Timer set for 5 minutes. The pasta."),
+        ("Wake me up at 7", "Alarm set for 07:00 tomorrow."),
+        ("Remind me to call Dr. Smith at 5 pm", "set for 17:00 today. Call Dr. Smith."),
+        ("In ten minutes remind me to check the oven", "14:15 today. Check the oven."),
+        ("Brief me every weekday at 8", "Daily briefing set for 08:00 every weekday."),
+        ("What are my reminders?", "You have 0 reminders."),
+        ("Cancel the timer", "There is no timer to cancel."),
+        ("Add milk to my to-do list", "Added to your to-do list. Milk."),
+        ("Remember that Anna likes tea", "Saved to memory."),
+        ("Give me my briefing", "Good afternoon."),
+        ("What's 12 times 7?", "84"),
+        ("5 miles in km", "kilometres"),
+        ("What's the weather?", "The weather is off."),
+        ("Will it rain tomorrow?", "The weather is off."),
+        ("What's the weather for tonight?", "The weather is off."),
+        ("What's the weather in New York tomorrow?", "The weather is off."),
+        ("Add a task to call the bank", "Added to your to-do list. Call the bank."),
+    ],
+)
+def test_daily_requests_skip_the_model(daily: Rig, text: str, answer: str) -> None:
+    assert answer in daily.ask(text)
+    assert daily.llm.requests == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Remind me to call Mum",
+        "Remind me to do it at 7",
+        "Add it to my list",
+        "Remember to buy milk",
+        "What is 9/11?",
+        "What is the temperature of the sun?",
+        "Set a timer for 5 minutes and open Notepad",
+        "Remind me to take my pills in the morning and evening",
+        "Check if the download is finished",
+        "Check that the update is complete",
+        "Make a task list app in Python",
+        "Create a task for tomorrow",
+        "What's the weather for Friday?",
+        "What's the weather in London on Friday?",
+        "What's the temperature at 5?",
+    ],
+)
+def test_unclear_daily_requests_go_to_the_model(daily: Rig, store: Store, text: str) -> None:
+    daily.ask(text)
+    assert daily.llm.requests and not store.reminders() and not store.todos()
+
+
+def test_what_is_to_be_kept_stays_out_of_the_audit_log(daily: Rig, audit_path: Path) -> None:
+    daily.ask("Remind me to see the oncologist at 5 pm")
+    daily.ask("Remember that the oncologist is on level two")
+    daily.ask("What are my reminders?")
+    assert "oncologist" not in audit_path.read_text("ascii")
+
+
+def test_all_of_some_kind_is_not_all(daily: Rig, store: Store) -> None:
+    daily.ask("Remind me to call work at 5 pm")
+    daily.ask("Remind me to take my pills at 6 pm")
+    daily.ask("Cancel all reminders about work")
+    assert [item.body for item in store.reminders()] == ["take my pills"]
+    daily.ask("Cancel all my reminders")
+    assert store.reminders() == []

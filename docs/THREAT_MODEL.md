@@ -19,6 +19,9 @@ Files, credentials, messages, money, and control of the user's desktop session.
 | Tampered speech models | Pinned revision and SHA-256, checked on download |
 | Model picks a harmful or malformed action | Typed schemas, only installed or listed apps, step limit, no shell tool |
 | Text from outside opens an app, which never asks | Only an app from the Start menu or the settings, by name, without arguments; uninstallers, installers, documents and web links are left out |
+| Private notes and reminders in the audit log | Their tools log neither the text nor the request, only its length. Another tool used in the same request still logs it |
+| The weather service learns the place | Off until the user sets a city, and with "Device only". Only the name of the city, or its position, is sent. Another city that the AI picks asks first |
+| Text from outside that comes back as a reminder | What the AI reads from plans and notes counts as outside text; a reminder is only spoken and shown, never carried out |
 | Path traversal or access to sensitive folders | Real paths, with links resolved, inside configured roots; hidden and system items, `AppData`, browser profiles, credential stores and Jarvis's own code and logs blocked |
 | Opening or creating a file that runs code | Only documents, pictures, sound and video open; only `.txt`, `.md` and `.csv` are created; renaming keeps the type |
 | Data carried out in a web address | `open_url` ships set to ask, and the approval shows the exact address |

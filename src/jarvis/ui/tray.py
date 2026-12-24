@@ -36,6 +36,10 @@ class Tray(QObject):
         self.icon.setIcon(state_icon(JarvisState(state)))
         self.icon.setToolTip(f"Jarvis: {state}")
 
+    def show_message(self, text: str) -> None:
+        """Show it as a Windows notification, for when no window of Jarvis is in sight."""
+        self.icon.showMessage("Jarvis", text, state_icon(JarvisState.IDLE), 10_000)
+
     def _on_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason is QSystemTrayIcon.ActivationReason.Trigger:
             self.toggle_requested.emit()

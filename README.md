@@ -33,6 +33,13 @@ Turn on "Listen for Hey Jarvis" in Connections, Voice, to talk without a click o
 You can add something for a few seconds after an answer. "That's all" ends the conversation. Other speech is
 checked on this PC and forgotten at once.
 
+Jarvis can also remind you: "remind me to call Anna at 5", "set a timer for 10 minutes", "wake me up at 7",
+"add milk to my to-do list", "remember that the car is on level three", "what's 15% of 80" and "give me my
+briefing every weekday at 8". The Plans and Memory pages show and change all of it. Reminders go off only while
+Jarvis runs; one that was missed is told at the next start. Stop, Esc or the talk key ends an alarm. For the
+weather, set your city in Connections, Integrations. Its name is then sent to
+[Open-Meteo](https://open-meteo.com).
+
 Jarvis finds the apps installed on this PC and opens them without asking. It can also close them, set the volume, press media keys, lock, restart or shut down
 the PC or put it to sleep, save screenshots, manage windows, type a line of text, use the clipboard, open web addresses,
 and find, open, create and rename files in `data/files` and the folders you list in

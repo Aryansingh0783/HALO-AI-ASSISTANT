@@ -7,7 +7,7 @@ from pydantic import Field
 
 from jarvis.actions.registry import ActionResult, ToolParams, ToolSpec
 from jarvis.actions.system import NoParams
-from jarvis.actions.windows import MediaKey, OSBackend
+from jarvis.actions.windows import OSBackend
 from jarvis.safety.policy import RiskTier
 
 
@@ -69,12 +69,20 @@ def set_mute_spec(backend: OSBackend) -> ToolSpec[Any]:
 
 def press_media_key_spec(backend: OSBackend) -> ToolSpec[Any]:
     class PressMediaKeyParams(ToolParams):
-        key: MediaKey
+        key: Literal["play", "pause", "next", "previous", "stop"]
 
     def run(params: PressMediaKeyParams) -> ActionResult:
+        if params.key in {"play", "pause"}:
+            # Windows has one key for both, which would start the music when asked to pause it.
+            is_playing = backend.is_playing()
+            if is_playing is (params.key == "play"):
+                state = "Something is already playing." if is_playing else "Nothing is playing."
+                return ActionResult(ok=True, message=state)
+            backend.press_media_key("play_pause")
+            return ActionResult(ok=True, message=f"Pressed {params.key}.")
         backend.press_media_key(params.key)
         # Windows does not report whether a player reacted.
-        return ActionResult(ok=True, message=f"Pressed the {params.key.replace('_', '/')} key.")
+        return ActionResult(ok=True, message=f"Pressed the {params.key} key.")
 
     return ToolSpec(
         name="press_media_key",

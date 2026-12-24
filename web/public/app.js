@@ -1310,6 +1310,16 @@ function event(kind, payload) {
     case 'result':
       answer(payload)
       break
+    case 'alert':
+      if (main) notify(payload.text)
+      else {
+        if (payload.opens) setWidgetView('expanded', true)
+        pushFeed({ kind: 'assistant', text: payload.text })
+      }
+      break
+    case 'plans':
+      ui?.plansChanged()
+      break
     case 'notice':
       notify(payload.message, payload.error !== false)
       break

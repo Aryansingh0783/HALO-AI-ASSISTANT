@@ -46,12 +46,45 @@ def save_memory_spec(store: Store) -> ToolSpec[Any]:
         tier=RiskTier.LOW,
         handler=run,
         unlogged=frozenset({"text"}),
+        hides_request=True,
+    )
+
+
+def edit_memory_spec(store: Store) -> ToolSpec[Any]:
+    """Only for the Memory page, like the next one. The model is never offered them."""
+
+    class EditMemoryParams(ToolParams):
+        note: int = Field(ge=1)
+        text: str = Field(min_length=1, max_length=MAX_NOTE)
+
+        @field_validator("text")
+        @classmethod
+        def _check(cls, value: str) -> str:
+            return plain_text(value).strip()
+
+    def run(params: EditMemoryParams) -> ActionResult:
+        if contains_secret(params.text):
+            return ActionResult(
+                ok=False, message="Not saved, as it seems to hold a password or key."
+            )
+        try:
+            found = store.edit_note(params.note, params.text)
+        except ValueError as exc:
+            return ActionResult(ok=False, message=str(exc))
+        return ActionResult(ok=found, message="Changed." if found else "Memory not found")
+
+    return ToolSpec(
+        name="edit_memory",
+        description="Change one note.",
+        params=EditMemoryParams,
+        tier=RiskTier.LOW,
+        handler=run,
+        unlogged=frozenset({"text"}),
+        for_model=False,
     )
 
 
 def forget_memory_spec(store: Store) -> ToolSpec[Any]:
-    """Only for the Memory page. The model is never offered it."""
-
     class ForgetMemoryParams(ToolParams):
         note: int = Field(ge=1)
 
@@ -67,6 +100,7 @@ def forget_memory_spec(store: Store) -> ToolSpec[Any]:
         tier=RiskTier.LOW,
         handler=run,
         irreversible="The note cannot be brought back.",
+        for_model=False,
     )
 
 
@@ -100,6 +134,8 @@ def recall_memory_spec(store: Store) -> ToolSpec[Any]:
         params=RecallMemoryParams,
         tier=RiskTier.READ,
         handler=run,
+        unlogged=frozenset({"query"}),
+        hides_request=True,
         # A note can hold text from a web page or another program.
         outside_text=True,
     )

@@ -27,6 +27,8 @@ class ActionResult(BaseModel):
     ok: bool
     message: str
     data: JsonValue = None
+    # Said after `message`, but not written to the audit log, such as what a reminder is about.
+    private: str = ""
     # The arguments were refused, so nothing ran.
     invalid: bool = False
 
@@ -61,6 +63,11 @@ class ToolSpec[P: ToolParams]:
     # With full control, where nothing asks: words of which the user must have said one, or the
     # model may not do this. Small models sometimes close a program that nobody mentioned.
     asked_with: re.Pattern[str] | None = None
+
+    # Whether the audit log holds only the length of the request, because it repeats such text.
+    hides_request: bool = False
+    # Whether the model may use it. The others are for the pages and for fixed commands.
+    for_model: bool = True
 
     def loggable(self, args: object) -> object:
         if not self.unlogged:
@@ -158,7 +165,7 @@ class ActionRegistry:
                 input_schema=spec.params.model_json_schema(),
             )
             for _, spec in sorted(self._specs.items())
-            if self._policy.decide(spec.name, spec.tier) is not Decision.BLOCK
+            if spec.for_model and self._policy.decide(spec.name, spec.tier) is not Decision.BLOCK
         ]
 
     def execute(
@@ -173,10 +180,12 @@ class ActionRegistry:
             call_id=uuid4().hex,
             event="intent",
             tool=name,
-            transcript=transcript,
+            transcript=(
+                f"[{len(transcript)} characters]" if spec and spec.hides_request else transcript
+            ),
             args=spec.loggable(raw_args) if spec else _mask(raw_args),
         )
-        if spec is None:
+        if spec is None or (from_model and not spec.for_model):
             return self._finish(record, "unknown_tool", "Unknown tool.")
 
         tainted = self._tainted and from_model and spec.asks_after_outside_text

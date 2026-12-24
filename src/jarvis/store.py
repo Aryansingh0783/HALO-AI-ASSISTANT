@@ -8,13 +8,20 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Lock
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel
+
+from jarvis.actions.when import next_repeat
 
 MAX_TURNS = 30
 MAX_STEPS = 500
 MAX_NOTE = 4096
+MAX_REMINDERS = 200
+MAX_TODOS = 500
+MAX_ITEM = 300
+# How long a reminder that went off stays in the list.
+_KEEP_FIRED_S = 7 * 86400
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS facts(
     id INTEGER PRIMARY KEY, body TEXT UNIQUE NOT NULL, created TEXT NOT NULL);
@@ -29,6 +36,11 @@ CREATE TABLE IF NOT EXISTS chats(id INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS conversation(
     id INTEGER PRIMARY KEY, chat_id INTEGER NOT NULL, payload TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS conversation_chat ON conversation(chat_id, id);
+CREATE TABLE IF NOT EXISTS reminders(
+    id INTEGER PRIMARY KEY, kind TEXT NOT NULL, body TEXT NOT NULL, due REAL NOT NULL,
+    repeat TEXT NOT NULL, made REAL NOT NULL, fired REAL);
+CREATE TABLE IF NOT EXISTS todos(
+    id INTEGER PRIMARY KEY, body TEXT NOT NULL, made REAL NOT NULL, done REAL);
 CREATE TABLE IF NOT EXISTS place(name TEXT PRIMARY KEY, value TEXT NOT NULL);
 -- Otherwise the search index keeps the words of a removed note.
 INSERT INTO terms(terms, rank) VALUES ('secure-delete', 1);
@@ -49,8 +61,40 @@ class ChatTurn(BaseModel):
     local: bool = True
 
 
+class Reminder(BaseModel):
+    """Something that goes off by itself. Times are seconds since 1970."""
+
+    id: int
+    kind: Literal["reminder", "alarm", "timer", "briefing"]
+    body: str
+    due: float
+    repeat: Literal["", "daily", "weekdays", "weekends", "weekly"] = ""
+    made: float
+    fired: float | None = None
+
+    @property
+    def at(self) -> datetime:
+        """The local time, without a zone."""
+        return datetime.fromtimestamp(self.due)
+
+
+class Todo(BaseModel):
+    id: int
+    body: str
+    made: float
+    done: float | None = None
+
+
 def timestamp() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds")
+
+
+def _reminder(row: tuple[Any, ...]) -> Reminder:
+    return Reminder(**dict(zip(Reminder.model_fields, row, strict=True)))
+
+
+def _todo(row: tuple[Any, ...]) -> Todo:
+    return Todo(**dict(zip(Todo.model_fields, row, strict=True)))
 
 
 def _grams(text: str) -> set[str]:
@@ -111,6 +155,30 @@ class Store:
         self._wipe()
         return removed
 
+    def edit_note(self, note: int, text: str) -> bool:
+        """Return whether it was there. Raises ValueError if another note says the same."""
+        body = text.strip()
+        if not body or len(body.encode()) > MAX_NOTE:
+            raise ValueError("Keep a memory under 4 KB")
+        with self._change() as db:
+            row = db.execute("SELECT body, created FROM facts WHERE id = ?", (note,)).fetchone()
+            if row is None or row[0] == body:
+                return row is not None
+            if db.execute("SELECT 1 FROM facts WHERE body = ?", (body,)).fetchone():
+                raise ValueError("Another note says this already")
+            # Removed and added, because the search index follows only these two.
+            db.execute("DELETE FROM facts WHERE id = ?", (note,))
+            db.execute(
+                "INSERT INTO facts(id, body, created) VALUES (?, ?, ?)", (note, body, row[1])
+            )
+        self._wipe()
+        return True
+
+    def all_notes(self) -> list[dict[str, str]]:
+        """Return the oldest first."""
+        rows = self._rows("SELECT body, created FROM facts ORDER BY id")
+        return [{"body": body, "at": at} for body, at in rows]
+
     def find_notes(self, query: str = "", limit: int = 12) -> list[dict[str, Any]]:
         """Return the best matches first, or the newest notes for an empty query."""
         if not query.strip():
@@ -131,6 +199,84 @@ class Store:
             if score > 0.18:
                 found.append({"id": i, "body": body, "at": at, "score": score})
         return sorted(found, key=lambda note: -note["score"])[:limit]
+
+    # Reminders, alarms and timers
+
+    def add_reminder(self, kind: str, body: str, due: float, repeat: str, now: float) -> Reminder:
+        with self._change() as db:
+            count = db.execute("SELECT count(*) FROM reminders WHERE fired IS NULL").fetchone()[0]
+            if count >= MAX_REMINDERS:
+                raise ValueError("There are too many reminders. Remove some first")
+            row = db.execute(
+                "INSERT INTO reminders(kind, body, due, repeat, made) VALUES (?, ?, ?, ?, ?)"
+                " RETURNING *",
+                (kind, body, due, repeat, now),
+            ).fetchall()[0]
+        return _reminder(row)
+
+    def reminders(self, *, fired: bool = False) -> list[Reminder]:
+        """Return those that wait, the next first, or those that went off, the last first."""
+        waiting = "SELECT * FROM reminders WHERE fired IS NULL ORDER BY due, id"
+        gone_off = "SELECT * FROM reminders WHERE fired IS NOT NULL ORDER BY fired DESC, id"
+        return [_reminder(row) for row in self._rows(gone_off if fired else waiting)]
+
+    def remove_reminder(self, reminder: int) -> bool:
+        with self._change() as db:
+            removed = db.execute("DELETE FROM reminders WHERE id = ?", (reminder,)).rowcount == 1
+        self._wipe()
+        return removed
+
+    def take_due(self, now: float) -> list[Reminder]:
+        """Return what goes off now. Each one is returned only once."""
+        if not self._rows("SELECT 1 FROM reminders WHERE fired IS NULL AND due <= ? LIMIT 1", now):
+            return []
+        local = datetime.fromtimestamp(now)
+        with self._change() as db:
+            rows = db.execute(
+                "SELECT * FROM reminders WHERE fired IS NULL AND due <= ? ORDER BY due, id", (now,)
+            ).fetchall()
+            due = [_reminder(row) for row in rows]
+            for item in due:
+                if again := next_repeat(item.at, item.repeat, local):
+                    db.execute(
+                        "UPDATE reminders SET due = ? WHERE id = ?", (again.timestamp(), item.id)
+                    )
+                else:
+                    db.execute("UPDATE reminders SET fired = ? WHERE id = ?", (now, item.id))
+            db.execute("DELETE FROM reminders WHERE fired < ?", (now - _KEEP_FIRED_S,))
+        return due
+
+    # To-do list
+
+    def add_todo(self, body: str, now: float) -> Todo:
+        """Return the open item, which may have been there already."""
+        with self._change() as db:
+            same = db.execute(
+                "SELECT * FROM todos WHERE done IS NULL AND lower(body) = lower(?)", (body,)
+            ).fetchone()
+            if same is None:
+                if db.execute("SELECT count(*) FROM todos").fetchone()[0] >= MAX_TODOS:
+                    raise ValueError("The list is full. Remove some items first")
+                same = db.execute(
+                    "INSERT INTO todos(body, made) VALUES (?, ?) RETURNING *", (body, now)
+                ).fetchall()[0]
+        return _todo(same)
+
+    def todos(self) -> list[Todo]:
+        """Return the open ones first, in the order they were added."""
+        return [
+            _todo(row) for row in self._rows("SELECT * FROM todos ORDER BY done IS NOT NULL, id")
+        ]
+
+    def tick_todo(self, todo: int, done: float | None) -> bool:
+        with self._change() as db:
+            return db.execute("UPDATE todos SET done = ? WHERE id = ?", (done, todo)).rowcount == 1
+
+    def remove_todo(self, todo: int) -> bool:
+        with self._change() as db:
+            removed = db.execute("DELETE FROM todos WHERE id = ?", (todo,)).rowcount == 1
+        self._wipe()
+        return removed
 
     # Chats
 

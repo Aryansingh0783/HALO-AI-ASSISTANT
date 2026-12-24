@@ -152,3 +152,20 @@ body.live .talk .halo { color: var(--theme-red); }
 .instrument:not(.compact, .pebble, .resting) { background: var(--theme-background); }
 .confirm-card { background: var(--theme-background); border-color: var(--line-hi); }
 .confirm-card h1 { font-size: 20px; }
+
+/* Plans and notes */
+.plan-columns { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 28px; }
+.plan-columns h2 { margin-bottom: 12px; font-size: 17px; font-weight: 600; letter-spacing: -.02em; color: var(--ink); }
+.plan-columns .panel { margin-bottom: 10px; }
+.plan-columns .button-row input { flex: 1; min-width: 0; }
+.plan-columns .result-row > .ico { flex: none; font-size: 18px; color: var(--theme-accent); }
+.plan-columns .result-row > div, .plan-columns .todo { flex: 1; min-width: 0; }
+#new-plan .field-grid { align-items: end; }
+#new-plan .field-grid label:last-child { flex: 1; min-width: 0; }
+.result-row p { color: var(--ink); }
+.result-row .row-tools { display: flex; flex: none; gap: 2px; }
+.todo { display: flex; flex-direction: row; align-items: center; font-weight: 450; gap: 12px; font-size: 14px; color: var(--ink); overflow-wrap: anywhere; cursor: pointer; }
+.todo input { flex: none; appearance: auto; -webkit-appearance: auto; width: 17px; height: 17px; margin: 0; accent-color: var(--theme-accent); }
+.result-row.done .todo span { color: var(--dim); text-decoration: line-through; }
+.edit-note { flex: 1; display: grid; gap: 10px; }
+@media (max-width: 1020px) { .plan-columns { grid-template-columns: minmax(0, 1fr); } }

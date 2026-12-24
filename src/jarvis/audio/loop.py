@@ -3,9 +3,10 @@
 import json
 import sys
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections import deque
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from queue import Empty, SimpleQueue
@@ -47,6 +48,8 @@ _FOLLOW_UP_S = 6.0
 _MAX_FOLLOW_UPS = 5
 # Heard again after a cut, so that "Hey Jarvis" is not split in two.
 _OVERLAP_S = 1.5
+# Between two rings of an alarm.
+_RING_GAP_S = 2.0
 _ACK_TEXT = "One moment."
 _APPROVAL_TEXT = "Please check the screen to approve this."
 
@@ -109,6 +112,14 @@ def summarize(timings: Sequence[TurnTimings]) -> str:
     return f"Median delay over {len(timings)} turns: {', '.join(parts)}." if parts else ""
 
 
+@dataclass(frozen=True, slots=True)
+class Announcement:
+    text: str
+    rings: int = 1
+    # Whether a speaker already failed while it was being said.
+    failed: bool = False
+
+
 class VoiceLoop:
     """Runs turns on the calling thread. Key events may arrive on any thread."""
 
@@ -158,6 +169,8 @@ class VoiceLoop:
         self._latency_path = latency_path
         self._ack_delay = ack_delay
         self._presses: SimpleQueue[Turn] = SimpleQueue()
+        # What Jarvis says by itself.
+        self._announcements: deque[Announcement] = deque()
         self._latest: Turn | None = None
         self._turn: Turn | None = None
         self._latest_lock = Lock()
@@ -187,6 +200,22 @@ class VoiceLoop:
         turn = Turn(time.perf_counter(), text, call=call)
         turn.id = request or turn.id
         self._start(turn)
+
+    def announce(self, text: str, *, rings: int = 1) -> None:
+        """Say something that nobody asked for just now, after what is being said or done.
+
+        `cancel` ends only the one that is being said, so that none is lost.
+        """
+        self._announcements.append(Announcement(text, rings))
+
+    def take_unsaid(self) -> list[Announcement]:
+        """Return what this loop can no longer say, for the next one."""
+        unsaid = list(self._announcements)
+        self._announcements.clear()
+        return unsaid
+
+    def say_again(self, unsaid: Iterable[Announcement]) -> None:
+        self._announcements.extend(unsaid)
 
     def start_call(self, *, muted: bool = False) -> None:
         """Listen without the talk key until `end_call`. A silence ends each sentence."""
@@ -233,7 +262,7 @@ class VoiceLoop:
         with self._latest_lock:
             waits = self._wake_word and not self._resting
             is_on = not self._muted if self._in_call else waits
-            if not is_on or not self._presses.empty():
+            if not is_on or self._announcements or not self._presses.empty():
                 return None
             now, heard, self._heard_until = time.perf_counter(), self._heard_until, None
             standby = not self._in_call
@@ -283,11 +312,47 @@ class VoiceLoop:
                 # Windows delivers Ctrl+C only between waits.
                 turn = self._presses.get(timeout=0.01 if self._in_call else 0.1)
             except Empty:
+                if self._announce_next():
+                    continue
                 waiting = self._next_hands_free()
                 if waiting is None:
                     continue
                 turn = waiting
             self.run_turn(turn, router)
+
+    def _announce_next(self) -> bool:
+        with self._latest_lock:
+            if not self._announcements or not self._presses.empty():
+                return False
+            item = self._announcements.popleft()
+            text = item.text
+            # Newest, so that Stop, the talk key and a typed request end it.
+            turn = self._latest = Turn(time.perf_counter(), text)
+        self._turn = turn
+        self._show(f"Jarvis: {text}")
+        self._on_state(JarvisState.SPEAKING)
+        try:
+            for ring in range(item.rings):
+                if ring and turn.cancelled.wait(_RING_GAP_S):
+                    break
+                for _ in range(2):
+                    self._write(turn, chime(self._tts.sample_rate))
+                for samples in self._tts.synthesize(text):
+                    if turn.cancelled.is_set():
+                        break
+                    if samples.size:
+                        self._write(turn, samples)
+                self._output.drain(turn.cancelled)
+        except SpeechError as exc:
+            self._show(str(exc))
+        except AudioDeviceError:
+            # The next session may have a speaker that works. Only once, or it would never end.
+            if not item.failed:
+                self._announcements.appendleft(replace(item, failed=True))
+            raise
+        finally:
+            self._on_state(JarvisState.IDLE)
+        return True
 
     def run_turn(self, turn: Turn, router: Asker) -> None:
         self._turn = turn
@@ -461,6 +526,8 @@ class VoiceLoop:
     def _listen(self, turn: Turn) -> Iterator[Frame]:
         for frame in self._source.stream(turn.pressed - PRE_ROLL_S):
             if turn.cancelled.is_set():
+                return
+            if turn.hands_free and self._announcements and not self._segmenter.has_speech:
                 return
             if turn.hands_free and turn.released is not None and frame.end > turn.released:
                 return

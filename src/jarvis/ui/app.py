@@ -19,7 +19,7 @@ from jarvis.actions.screen import Target
 from jarvis.audio.devices import AudioDeviceError
 from jarvis.audio.hotkey import HotkeyMonitor
 from jarvis.audio.interfaces import TTS, SpeechError
-from jarvis.audio.loop import AnnouncedApproval, VoiceLoop, is_stop_phrase
+from jarvis.audio.loop import AnnouncedApproval, Announcement, VoiceLoop, is_stop_phrase
 from jarvis.audio.session import open_loop
 from jarvis.brain.fast_path import Assistant
 from jarvis.brain.provider import LLMError
@@ -150,6 +150,7 @@ class Engine(QObject):
         self.tray = Tray(console=self.has_console)
         self._store = store
         self._loop: VoiceLoop | None = None
+        self._unsaid: list[Announcement] = []
         self._relay: Relay | None = None
         # Why the running session has no microphone although it is on in the settings.
         self._microphone_problem = ""
@@ -269,6 +270,8 @@ class Engine(QObject):
                     on_escape=controller.stop,
                 )
             )
+            loop.say_again(self._unsaid)
+            self._unsaid = []
             self._loop, self._relay = loop, relay
             stack.callback(self._forget_session)
             self._show(
@@ -278,6 +281,8 @@ class Engine(QObject):
             yield loop, relay
 
     def _forget_session(self) -> None:
+        if self._loop is not None:
+            self._unsaid = self._loop.take_unsaid()
         self._loop = self._relay = None
 
     def _open_loop(

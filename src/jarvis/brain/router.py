@@ -124,7 +124,7 @@ def _reminder(answer: str, used: set[str], *, full_control: bool) -> str | None:
 
 
 def _describe(result: ActionResult) -> str:
-    text = result.message
+    text = f"{result.message} {result.private}".strip()
     if result.data is not None:
         text += f"\n{json.dumps(result.data, ensure_ascii=False)}"
     # Half an emoji, as in some file names, would make this and every later request fail.
@@ -343,7 +343,7 @@ class LLMRouter:
                 result["content"] = _describe(outcome)
                 result["is_error"] = not outcome.ok
                 if outcome.ok and call.name not in _LOOKS:
-                    self._last_done = outcome.message
+                    self._last_done = f"{outcome.message} {outcome.private}".strip()
         finally:
             # Added together, because a tool call without its result makes the history invalid.
             self.history += [message.to_param(), {"role": "user", "content": results}]

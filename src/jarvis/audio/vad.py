@@ -83,6 +83,8 @@ class UtteranceSegmenter:
     def __init__(self, vad: VAD, clock: Callable[[], float] = time.perf_counter) -> None:
         self._vad = vad
         self._clock = clock
+        # Whether someone has started to talk. Another thread may read it.
+        self.has_speech = False
 
     def segment(
         self,
@@ -98,6 +100,7 @@ class UtteranceSegmenter:
         At the time limit, `goes_on` can double it once.
         """
         self._vad.reset()
+        self.has_speech = False
         kept: list[Frame] = []
         first: int | None = None
         last = 0
@@ -116,6 +119,7 @@ class UtteranceSegmenter:
                 spoken += 1
                 settled = None
 
+            self.has_speech = first is not None
             if first is None:
                 del kept[: -_frames(PRE_ROLL_S)]
 

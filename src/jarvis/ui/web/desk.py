@@ -20,9 +20,19 @@ from PySide6.QtCore import QStandardPaths, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 
 from jarvis import __version__, credentials, preferences
-from jarvis.actions.memory import forget_memory_spec, save_memory_spec
-from jarvis.actions.registry import ActionRegistry, ToolSpec
+from jarvis.actions.catalog import daily_briefing
+from jarvis.actions.memory import edit_memory_spec, forget_memory_spec, save_memory_spec
+from jarvis.actions.plans import (
+    announce,
+    change_todo_spec,
+    remove_reminder_spec,
+    remove_todo_spec,
+    set_reminder_spec,
+    tick_todo_spec,
+)
+from jarvis.actions.registry import ActionRegistry, ActionResult, ToolSpec
 from jarvis.actions.screen import Target
+from jarvis.actions.windows import OSBackend, WindowsBackend
 from jarvis.audio.devices import AudioDeviceError, count_microphones, devices_in_use, list_devices
 from jarvis.audio.interfaces import SpeechError
 from jarvis.audio.levels import BANDS, Levels
@@ -39,7 +49,7 @@ from jarvis.safety.policy import RiskTier, SafetyPolicy
 from jarvis.services.code import holds_key
 from jarvis.services.models import list_models, open_provider, test_model
 from jarvis.services.research import Format, Table, export_table
-from jarvis.store import ChatTurn, Store, timestamp
+from jarvis.store import ChatTurn, Reminder, Store, timestamp
 from jarvis.ui.app import Engine, RouterFactory
 from jarvis.ui.approval_card import ApprovalCard, describe_arguments
 from jarvis.ui.settings_dialog import device_names
@@ -65,6 +75,9 @@ _MAX_TABLES = 5
 _METER_MS = 33
 _ACK_MS = 45_000
 _MIC_CHECK_MS = 5000
+_CLOCK_MS = 1000
+# How often each kind is repeated until someone presses Stop, Esc or the talk key.
+_RINGS = {"alarm": 8, "timer": 2}
 # Between attempts to open a lost microphone again, unless one was plugged in.
 _MIC_RETRY_S, _MAX_MIC_RETRY_S = 30.0, 900.0
 _BUSY = "Finish the current task first"
@@ -109,7 +122,11 @@ _AUDIO = {
     *("voice", "ptt_key", "stt_engine"),
 }
 _COSMETIC = {"theme", "display_name", "timezone", "onboarded", "start_muted"}
-_TABS = {"session", "voice", "research", "studio", "memory", "code", "connections"}
+_PLAN_TOOLS = {
+    *("set_reminder", "cancel_reminder", "change_todo"),
+    *("remove_reminder", "tick_todo", "remove_todo"),
+}
+_TABS = {"session", "voice", "research", "studio", "plans", "memory", "code", "connections"}
 _IMAGE = re.compile(r"data:image/(?:png|jpeg|webp);base64,")
 _CONFIRM_ONLY = {"card", "review"}
 _WIDGET_ONLY = {
@@ -227,6 +244,7 @@ class Desk(Engine):
         *,
         open_page: Callable[[str], None] = os.startfile,
         downloads: Path | None = None,
+        backend: OSBackend | None = None,
     ) -> None:
         super().__init__(build_router, settings, store)
         self.store = store
@@ -235,6 +253,7 @@ class Desk(Engine):
         # Used when the web card cannot be shown.
         self.fallback_card = ApprovalCard()
         self._open_page = open_page
+        self._backend = backend or WindowsBackend()
         self._downloads = downloads or Path(
             QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation)
         )
@@ -267,6 +286,9 @@ class Desk(Engine):
         self._mic_check = QTimer(self)
         self._mic_check.setInterval(_MIC_CHECK_MS)
         self._mic_check.timeout.connect(self._recover_microphone)
+        self._clock = QTimer(self)
+        self._clock.setInterval(_CLOCK_MS)
+        self._clock.timeout.connect(self._ring_due)
         self._mic_count = 0
         self._mic_retry_at = 0.0
         self._mic_delay = _MIC_RETRY_S
@@ -307,6 +329,7 @@ class Desk(Engine):
 
     def start(self) -> None:
         self._mic_check.start()
+        self._clock.start()
         self._read_keys()
         self._run_job(None, _microphone_names, self._set_microphones)
         self._follow_theme()
@@ -323,6 +346,7 @@ class Desk(Engine):
         self._quitting = True
         self._stop_jobs()
         self._meter.stop()
+        self._clock.stop()
         self.controller.shut_down()
         for request in self._requests.values():
             self._refuse_caller(request, "Jarvis is closing.")
@@ -965,6 +989,8 @@ class Desk(Engine):
             "source": "Jarvis",
         }
         self._tell("step", step)
+        if record.tool in _PLAN_TOOLS:
+            self._tell("plans", None, "console")
         if self._is_in_call(request):
             tool = self._tool_event("tool", record)
             self._tell("voice", {**tool, "ok": record.event == "ok"})
@@ -1476,7 +1502,7 @@ class Desk(Engine):
         why: str,
         cancelled: Callable[[], bool] = lambda: False,
         secrets: Sequence[str] = (),
-    ) -> None:
+    ) -> ActionResult:
         """Run what the user pressed through the same checks as everything else.
 
         Only for jobs, because it waits while the user is asked.
@@ -1495,6 +1521,7 @@ class Desk(Engine):
         result = registry.execute(spec.name, args, transcript=why, from_model=False)
         if not result.ok:
             raise Refused(result.message)
+        return result
 
     def _log_step(self, record: AuditRecord) -> None:
         if record.event != "intent":
@@ -1599,6 +1626,92 @@ class Desk(Engine):
             caller, lambda stop: self._use_tool(spec, args, "Memory page", stop), lambda _: None
         )
 
+    def _op_edit_note(self, caller: Caller, data: Data) -> object:
+        note = int(data.number("id", 1, 2**62))
+        return self._change_item(
+            caller, edit_memory_spec(self.store), {"note": note, "text": data.text("text")}
+        )
+
+    def _change_item(
+        self, caller: Caller, spec: ToolSpec[Any], args: Mapping[str, object]
+    ) -> object:
+        """Change a note or plan. The reply is what the tool says."""
+
+        def work(stop: Callable[[], bool]) -> str:
+            result = self._use_tool(spec, args, "Page", stop)
+            return f"{result.message} {result.private}".strip()
+
+        return self._run_job(caller, work, lambda message: {"message": message})
+
+    # Plans
+
+    def _op_plans(self, caller: Caller, data: Data) -> object:
+        return {
+            "reminders": [item.model_dump() for item in self.store.reminders()],
+            "todos": [item.model_dump() for item in self.store.todos()],
+        }
+
+    def _op_add_plan(self, caller: Caller, data: Data) -> object:
+        args = {name: data.text(name, 300) for name in ("kind", "when", "about")}
+        return self._change_item(caller, set_reminder_spec(self._backend, self.store), args)
+
+    def _op_remove_plan(self, caller: Caller, data: Data) -> object:
+        args = {"id": int(data.number("id", 1, 2**62))}
+        return self._change_item(caller, remove_reminder_spec(self.store), args)
+
+    def _op_add_todo(self, caller: Caller, data: Data) -> object:
+        args = {"action": "add", "item": data.text("item", 300)}
+        return self._change_item(caller, change_todo_spec(self._backend, self.store), args)
+
+    def _op_tick_todo(self, caller: Caller, data: Data) -> object:
+        args = {"id": int(data.number("id", 1, 2**62)), "done": data.get("done") is True}
+        return self._change_item(caller, tick_todo_spec(self.store, time.time), args)
+
+    def _op_remove_todo(self, caller: Caller, data: Data) -> object:
+        args = {"id": int(data.number("id", 1, 2**62))}
+        return self._change_item(caller, remove_todo_spec(self.store), args)
+
+    @Slot()
+    def _ring_due(self) -> None:
+        """Say what is due, once Jarvis can speak."""
+        if self.controller.opening:
+            return
+        try:
+            due = self.store.take_due(self._backend.now().timestamp())
+        except sqlite3.Error:
+            return
+        for item in due:
+            if item.kind == "briefing":
+                self._brief()
+            else:
+                self._ring(item)
+
+    def _ring(self, item: Reminder) -> None:
+        text = announce(item, self._backend.now().replace(tzinfo=None)).strip()
+        self._speak_up(text, rings=_RINGS.get(item.kind, 1))
+
+    def _brief(self) -> None:
+        settings = self._read_settings()
+
+        def work(cancelled: Callable[[], bool]) -> str:
+            spec = daily_briefing(self._backend, settings, self.store, cancelled)
+            result = self._use_tool(spec, {}, "Daily briefing", cancelled)
+            return f"{result.message} {result.private}".strip()
+
+        self._run_job(None, work, self._speak_up)
+
+    def _speak_up(self, text: str, *, rings: int = 1) -> None:
+        """Say something without a request, and show it wherever the user may be looking."""
+        if self._loop is not None:
+            self._loop.announce(text, rings=rings)
+        self.tray.show_message(text)
+        opens = self._is_idle()
+        if opens:
+            self._resize("expanded")
+            self.host.show_widget()
+        self._tell("alert", {"text": text, "opens": opens})
+        self._tell("plans", None, "console")
+
     def _op_workflows(self, caller: Caller, data: Data) -> object:
         return []
 
@@ -1634,6 +1747,12 @@ class Desk(Engine):
                 raise Refused("No actions to export yet")
             content = "".join(json.dumps(step) + "\n" for step in steps).encode()
             name = "actions"
+        elif kind == "md":
+            notes = self.store.all_notes()
+            if not notes:
+                raise Refused("No notes to export yet")
+            content = "".join(f"- {n['at'][:10]}: {n['body']}\n" for n in notes).encode()
+            name = "notes"
         elif kind == "png":
             prefix, _, encoded = data.text("data", 50_000_000).partition(",")
             if prefix != "data:image/png;base64":

@@ -117,6 +117,7 @@ class Rig(PlainRig):
             cast(WebHost, self.host),
             open_page=self.opened_pages.append,
             downloads=tmp_path,
+            backend=backend,
         )
         self.calls = 0
 
@@ -579,6 +580,11 @@ def test_memories_are_saved_found_and_forgotten(rig: Rig) -> None:
     assert note["body"] == "My desk is blue"
     with pytest.raises(RuntimeError):
         rig.ask("console", "memory", save=True, query="password: hunter2-very-secret")
+    rig.ask("console", "edit_note", id=note["id"], text="My desk is green")
+    (note,) = rig.ask("console", "memory", save=False, query="desk")["matches"]
+    assert note["body"] == "My desk is green"
+    file = rig.ask("console", "export", format="md")["file"]
+    assert "My desk is green" in (rig.desk._downloads / file).read_text("utf-8")
     rig.ask("console", "forget", id=note["id"])
     assert rig.ask("console", "memory", save=False, query="")["matches"] == []
 
@@ -592,6 +598,11 @@ def test_memories_are_saved_found_and_forgotten(rig: Rig) -> None:
         ("bridge", {"enabled": True}),
         ("login", {"name": "codex"}),
         ("export", {"format": "exe"}),
+        ("add_plan", {"kind": "bomb", "when": "in 5 minutes", "about": "x"}),
+        ("add_plan", {"kind": "alarm", "when": "whenever", "about": ""}),
+        ("remove_plan", {"id": 7}),
+        ("tick_todo", {"id": "1", "done": True}),
+        ("edit_note", {"id": 7, "text": "x"}),
         ("export", {"format": "png", "data": "data:image/png;base64,AAAA"}),
         ("resume", {}),
         ("run", {"id": "a"}),
@@ -874,3 +885,43 @@ def test_trying_again_does_not_start_over_what_is_opening(
             rig.ask("widget", "run", id=f"r{opening}", goal="hello")
         assert len(restarts) == (not opening)
     monkeypatch.undo()
+
+
+def test_plans_are_changed_on_their_page(rig: Rig) -> None:
+    rig.start()
+    said = rig.ask("console", "add_plan", kind="reminder", when="in 5 minutes", about="Call Anna")
+    assert said == {"message": "Reminder set for 14:10 today. Call Anna."}
+    rig.ask("console", "add_todo", item="Buy milk")
+    plans = rig.ask("console", "plans")
+    (reminder,), (todo,) = plans["reminders"], plans["todos"]
+    assert (reminder["body"], todo["body"], todo["done"]) == ("Call Anna", "Buy milk", None)
+    rig.ask("console", "tick_todo", id=todo["id"], done=True)
+    assert rig.ask("console", "plans")["todos"][0]["done"]
+    rig.ask("console", "remove_todo", id=todo["id"])
+    rig.ask("console", "remove_plan", id=reminder["id"])
+    assert rig.ask("console", "plans") == {"reminders": [], "todos": []}
+
+
+def test_what_is_due_is_said_and_shown(
+    rig: Rig, backend: FakeBackend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig.start()
+    said: list[tuple[str, int]] = []
+    shown: list[str] = []
+    assert rig.desk._loop is not None
+    monkeypatch.setattr(
+        rig.desk._loop, "announce", lambda text, rings=1: said.append((text, rings))
+    )
+    monkeypatch.setattr(rig.desk.tray, "show_message", shown.append)
+    now = backend.now().timestamp()
+    rig.store.add_reminder("timer", "tea", now, "", now)
+    rig.store.add_reminder("briefing", "", now, "daily", now)
+    rig.desk._ring_due()
+    rig.wait(lambda: len(said) == 2)
+    assert said[0] == ("Time's up. Tea.", 2)
+    assert said[1][0].startswith("Good afternoon.") and said[1][1] == 1
+    assert shown == [text for text, _ in said]
+    alerts = [payload for _, kind, payload in rig.host.told if kind == "alert"]
+    assert alerts[0]["text"] == "Time's up. Tea."
+    rig.desk._ring_due()
+    assert len(said) == 2

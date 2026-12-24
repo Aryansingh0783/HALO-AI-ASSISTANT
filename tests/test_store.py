@@ -173,3 +173,15 @@ def test_a_failed_change_is_undone(store: Store) -> None:
         store.log_step({"bad": object()})
     store.log_step({"step": 1})
     assert len(store.steps()) == 1
+
+
+def test_a_note_can_be_changed(store: Store, path: Path) -> None:
+    note = store.save_note("The spare key is under the zebra mat")
+    store.save_note("Another note")
+    assert store.edit_note(note, "The spare key is with Anna")
+    assert not store.edit_note(99, "Nothing there")
+    with pytest.raises(ValueError, match="says this already"):
+        store.edit_note(note, "Another note")
+    assert store.find_notes("zebra") == [] and store.find_notes("Anna")[0]["id"] == note
+    assert not _is_on_disk(path, "zebra")
+    assert [n["body"] for n in store.all_notes()] == ["The spare key is with Anna", "Another note"]

@@ -4,6 +4,7 @@ import os
 import subprocess
 import threading
 import time
+from _ctypes import COMError
 from collections.abc import Collection
 from datetime import datetime
 from pathlib import Path
@@ -25,6 +26,7 @@ from jarvis.actions.uia import (
 )
 from jarvis.config import system_directory
 
+_SILENCE = 0.001
 MediaKey = Literal["play_pause", "next", "previous", "stop"]
 _MEDIA_KEYS: dict[MediaKey, int] = {
     "next": 0xB0,
@@ -160,6 +162,8 @@ class OSBackend(Protocol):
     def set_volume(self, percent: int) -> None: ...
 
     def set_muted(self, muted: bool) -> None: ...
+
+    def is_playing(self) -> bool | None: ...
 
     def press_media_key(self, key: MediaKey) -> None: ...
 
@@ -337,6 +341,24 @@ class WindowsBackend:
 
     def set_muted(self, muted: bool) -> None:
         self._speakers().SetMute(muted, None)
+
+    def is_playing(self) -> bool | None:
+        """Whether any sound plays, or None if Windows does not say."""
+        from pycaw.api.endpointvolume import IAudioMeterInformation
+        from pycaw.utils import AudioUtilities
+
+        try:
+            speakers: Any = AudioUtilities.GetSpeakers()
+            meter = speakers._dev.Activate(IAudioMeterInformation._iid_, 23, None).QueryInterface(
+                IAudioMeterInformation
+            )
+            for _ in range(8):
+                if meter.GetPeakValue() > _SILENCE:
+                    return True
+                time.sleep(0.05)
+        except (COMError, OSError, AttributeError):
+            return None
+        return False
 
     def press_media_key(self, key: MediaKey) -> None:
         win32.press_key(_MEDIA_KEYS[key])

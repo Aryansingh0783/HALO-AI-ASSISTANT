@@ -28,6 +28,11 @@ const clockTotal = (c) => Object.keys(clockNames).reduce((t, k) => t + (c?.[k] |
 const toolIcons = new Map([
   ['save_memory', 'stack'],
   ['recall_memory', 'stack'],
+  ['set_reminder', 'calendar-check'],
+  ['cancel_reminder', 'calendar-check'],
+  ['change_todo', 'calendar-check'],
+  ['get_plans', 'calendar-check'],
+  ['get_briefing', 'calendar-check'],
   ['inspect_screen', 'monitor'],
   ['run_desktop_task', 'cursor-click'],
   ['control_app_ui', 'squares-four'],
@@ -183,6 +188,7 @@ export function consoleUI(ctx) {
       if (input) $(input).value = goal
     }
     if (name === 'memory') protect(null, find)
+    if (name === 'plans') protect(null, showPlans)
   }
   const checkButton = '<button type="button" class="soft" data-tab="connections" data-destination="check">Check Jarvis</button>'
   let visibleError = ''
@@ -497,13 +503,105 @@ export function consoleUI(ctx) {
       ? matches
           .map(
             (m) =>
-              `<div class="result-row"><div><p>${safe(m.body)}</p><small>${safe(formatWhen(m.at))}</small></div>${button('forget', 'trash', 'Forget this note', 'forget-' + Number(m.id))}</div>`,
+              `<div class="result-row"><div><p>${safe(m.body)}</p><small>${safe(formatWhen(m.at))}</small></div><div class="row-tools">${button('edit-note', 'pencil-simple', 'Edit this note', 'note-' + Number(m.id))}${button('forget', 'trash', 'Forget this note', 'forget-' + Number(m.id))}</div></div>`,
           )
           .join('')
       : $('#find-note').value.trim()
         ? empty('stack', 'No matching notes', 'Try a different word or phrase.')
         : empty('stack', 'Keep a detail handy', 'Save a preference or a fact to find it here later.')
+    // An open edit survives a search, a save next to it or a look at another page.
+    for (const id of drafts.keys()) {
+      const pencil = $('#saved .note-' + id)
+      if (pencil) editNote(pencil, true)
+    }
   }
+  // Notes are edited in place, so that the text stays where it was read.
+  const drafts = new Map()
+  function editNote(b, isBack = false) {
+    const row = b.closest('.result-row')
+    const id = Number(b.className.match(/note-(\d+)/)[1])
+    const text = row.querySelector('p').textContent
+    row.innerHTML = `<form class="edit-note"><textarea rows="3" maxlength="4096" aria-label="Note" required></textarea><div class="button-row"><button type="button" class="quiet push" data-action="cancel-edit">Cancel</button><button class="primary">Save</button></div></form>`
+    const field = row.querySelector('textarea')
+    field.value = drafts.get(id) ?? text
+    drafts.set(id, field.value)
+    field.oninput = () => drafts.set(id, field.value)
+    row.querySelector('[data-action="cancel-edit"]').dataset.id = id
+    if (!isBack) field.focus()
+    row.firstElementChild.onsubmit = (e) => {
+      e.preventDefault()
+      protect(e.submitter, async () => {
+        await send('edit_note', { id, text: field.value.trim() })
+        drafts.delete(id)
+        await find()
+        notify('Note changed')
+      })
+    }
+  }
+  const dueText = (item) => {
+    const at = new Date(item.due * 1000)
+    const clock = at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    const every = { daily: 'every day', weekdays: 'every weekday', weekends: 'at weekends' }[item.repeat]
+    if (every) return `${clock} ${every}`
+    const day = at.toLocaleDateString([], { weekday: 'long' })
+    if (item.repeat) return `${clock} every ${day}`
+    const days = Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5)
+    if (days < 2) return `${clock} ${days < 1 ? 'today' : 'tomorrow'}`
+    return `${clock}, ${at.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })}`
+  }
+  const planNames = { reminder: 'Reminder', alarm: 'Alarm', timer: 'Timer', briefing: 'Daily briefing' }
+  const planIcons = { reminder: 'bell', alarm: 'alarm', timer: 'timer', briefing: 'sun' }
+  let plansId = 0
+  async function showPlans() {
+    const id = ++plansId
+    const { reminders, todos } = await send('plans', {})
+    if (id !== plansId) return
+    $('#reminder-list').innerHTML = reminders.length
+      ? reminders
+          .map(
+            (item) =>
+              `<div class="result-row">${icon(planIcons[item.kind])}<div><p>${safe(item.body || planNames[item.kind])}</p><small>${safe(dueText(item))}</small></div><button type="button" class="icon-button" data-action="remove-plan" data-id="${Number(item.id)}" title="Remove" aria-label="Remove ${safe(item.body || planNames[item.kind])}">${icon('trash')}</button></div>`,
+          )
+          .join('')
+      : empty('calendar-check', 'Nothing planned', 'Say “remind me to call Anna at 5” or add it here.')
+    $('#todo-list').innerHTML = todos.length
+      ? todos
+          .map(
+            (item) =>
+              `<div class="result-row${item.done ? ' done' : ''}"><label class="todo"><input type="checkbox" data-todo="${Number(item.id)}"${item.done ? ' checked' : ''}><span>${safe(item.body)}</span></label><button type="button" class="icon-button" data-action="remove-todo" data-id="${Number(item.id)}" title="Remove" aria-label="Remove ${safe(item.body)}">${icon('trash')}</button></div>`,
+          )
+          .join('')
+      : empty('check-circle', 'All done', 'Say “add milk to my to-do list” or add it here.')
+  }
+  submit('#new-plan', async () => {
+    const kind = $('#plan-kind').value
+    const { message } = await send('add_plan', {
+      kind,
+      when: $('#plan-when').value.trim(),
+      about: kind === 'briefing' ? '' : $('#plan-about').value.trim(),
+    })
+    $('#plan-when').value = ''
+    $('#plan-about').value = ''
+    await showPlans()
+    notify(message)
+  })
+  submit('#new-todo', async () => {
+    await send('add_todo', { item: $('#todo-item').value.trim() })
+    $('#todo-item').value = ''
+    await showPlans()
+    $('#todo-item').focus()
+  })
+  $('#plan-kind').onchange = (e) => {
+    $('#plan-about-wrap').hidden = e.target.value === 'briefing'
+  }
+  $('#todo-list').onchange = (e) =>
+    protect(e.target, async () => {
+      try {
+        await send('tick_todo', { id: Number(e.target.dataset.todo), done: e.target.checked })
+      } finally {
+        await showPlans()
+      }
+    })
   function submit(form, fn) {
     $(form).onsubmit = (e) => {
       e.preventDefault()
@@ -586,6 +684,21 @@ export function consoleUI(ctx) {
       inspect(entries[Number(entry)])
       return
     }
+    if (action === 'edit-note') return editNote(b)
+    if (action === 'cancel-edit') {
+      drafts.delete(Number(b.dataset.id))
+      return protect(null, find)
+    }
+    if (['remove-plan', 'remove-todo'].includes(action))
+      return protect(b, async () => {
+        await send(action.replace('-', '_'), { id: Number(b.dataset.id) })
+        await showPlans()
+      })
+    if (action === 'export-notes')
+      return protect(b, async () => {
+        const { file } = await send('export', { format: 'md' })
+        notify('Saved to ' + file)
+      })
     if (!['replay', 'clear', 'jsonl', 'forget', 'skip'].includes(action)) return
     protect(b, async () => {
       if (action === 'skip') {
@@ -710,5 +823,8 @@ export function consoleUI(ctx) {
       stopReplay()
     },
     active: () => active,
+    plansChanged() {
+      if (active === 'plans') protect(null, showPlans)
+    },
   }
 }

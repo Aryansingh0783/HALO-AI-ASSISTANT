@@ -13,20 +13,8 @@ from jarvis.actions.media import (
     set_mute_spec,
     set_volume_spec,
 )
-from jarvis.actions.registry import ActionRegistry, ActionResult, ToolSpec
 from jarvis.actions.system import lock_pc_spec, sleep_pc_spec
-from jarvis.safety.audit import AuditLogger
-from jarvis.safety.policy import SafetyPolicy
-from tests.conftest import FakeApprover, FakeBackend
-
-
-@pytest.fixture
-def run(audit_path: Path) -> Any:
-    def execute(spec: ToolSpec[Any], **args: object) -> ActionResult:
-        registry = ActionRegistry([spec], SafetyPolicy(), FakeApprover(), AuditLogger(audit_path))
-        return registry.execute(spec.name, args, transcript="said")
-
-    return execute
+from tests.conftest import FakeBackend
 
 
 def test_volume(run: Any, backend: FakeBackend) -> None:
@@ -42,10 +30,24 @@ def test_volume_stays_in_range(run: Any, backend: FakeBackend, percent: object) 
 
 
 def test_media_keys(run: Any, backend: FakeBackend) -> None:
-    result = run(press_media_key_spec(backend), key="play_pause")
-    assert result.message == "Pressed the play/pause key."
+    assert run(press_media_key_spec(backend), key="next").ok
     assert not run(press_media_key_spec(backend), key="enter").ok
-    assert backend.effects == [("media", "play_pause")]
+    assert backend.effects == [("media", "next")]
+
+
+@pytest.mark.parametrize(
+    ("key", "playing", "presses"),
+    [
+        *(("pause", True, 1), ("pause", False, 0), ("pause", None, 1)),
+        *(("play", False, 1), ("play", True, 0), ("play", None, 1)),
+    ],
+)
+def test_pause_never_starts_music_and_play_never_stops_it(
+    run: Any, backend: FakeBackend, key: str, playing: bool | None, presses: int
+) -> None:
+    backend.playing = playing
+    assert run(press_media_key_spec(backend), key=key).ok
+    assert backend.effects == [("media", "play_pause")] * presses
 
 
 def test_lock_and_sleep(run: Any, backend: FakeBackend) -> None:

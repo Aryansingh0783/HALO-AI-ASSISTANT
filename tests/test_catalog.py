@@ -27,6 +27,7 @@ MATRIX: dict[str, tuple[int, Decision]] = {
     "get_time": (0, ALLOW),
     "get_system_status": (0, ALLOW),
     "get_volume": (0, ALLOW),
+    "calculate": (0, ALLOW),
     "list_windows": (0, ALLOW),
     "list_apps": (0, ALLOW),
     "open_app": (1, ALLOW),
@@ -71,6 +72,7 @@ ARGUMENTS: dict[str, dict[str, Any]] = {
     "set_volume": {"percent": 30},
     "set_mute": {"muted": True},
     "press_media_key": {"key": "next"},
+    "calculate": {"expression": "2 + 2"},
     "focus_window": {"window": "notepad"},
     "minimize_window": {"window": "notepad"},
     "maximize_window": {"window": "notepad"},
@@ -164,7 +166,7 @@ def test_read_only_wins_over_full_control(backend: FakeBackend, audit_path: Path
 def test_memory_tools_exist_only_with_a_store(backend: FakeBackend, tmp_path: Path) -> None:
     store = Store(tmp_path / "store.db")
     specs = build_specs(backend, Settings(), lambda: False, store=store)
-    assert len({s.name for s in specs} - MATRIX.keys()) == 2
+    assert len({s.name for s in specs} - MATRIX.keys()) == 7
     store.close()
 
 
@@ -386,7 +388,7 @@ def test_every_tool_that_can_be_missing_is_known(
             set_speaking_speed_spec(lambda: 1.0, lambda _: None),
         )
     }
-    assert (names(full_control=True) - names()) | pages == OPTIONAL_TOOLS
+    assert (names(full_control=True, weather_city="Paris") - names()) | pages == OPTIONAL_TOOLS
 
 
 def test_only_full_control_offers_keys_such_as_enter(backend: FakeBackend) -> None:

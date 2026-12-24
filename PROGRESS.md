@@ -10,7 +10,7 @@ The user then asked for a complete overhaul. Its stages replace phases 5 to 8; s
 - [x] Stage 1: Local AI, instant commands, restart and shutdown
 - [x] Stage 2: Hover interface (check on the real screen still to do, see below)
 - [x] Stage 3: Hands-free (check with a real voice still to do, see below)
-- [ ] Stage 4: Memory and daily tools
+- [x] Stage 4: Memory and daily tools (check with sound still to do, see below)
 - [ ] Stage 5: Hand gestures
 - [ ] Stage 6: Installer
 
@@ -198,6 +198,24 @@ Overhaul stage 3:
 - Jarvis does not listen while it speaks, so "Hey Jarvis" cannot interrupt an answer. Esc and the talk
   key can.
 
+Overhaul stage 4:
+- Times are parsed in Python, for the instant commands and for the AI, which passes on the user's own words.
+  So the current time is not added to each message, which would invite the AI to mention it.
+- "At 7" is the next 7 o'clock for a reminder and 7 in the morning for an alarm or a briefing. Repeats and
+  hours before 7 are read as daytime, whenever they are said.
+- Reminders only go off while Jarvis runs. One that was missed is told at the next start. Repeats that were
+  missed are told once.
+- An alarm rings up to 8 times and a timer twice, until Stop, Esc or the talk key. What the user is saying or
+  has asked goes first. Stop ends only the one that is being said, and one that a failing speaker cut off is said
+  again once in the next session.
+- The audit log holds neither the text nor the request for notes, reminders and to-dos, only its length.
+  If one request also uses another tool, that tool's entry still holds the request.
+- Notes stay unencrypted, like the chats beside them. They can be exported as a text file.
+- The weather is off until a city is set, and with "Device only". The saved city needs no question. Another
+  city that the AI picks asks, because the name leaves the PC. The briefing cannot be started by the AI.
+- "Play" and "pause" look first whether a program makes sound, so "pause" no longer starts music.
+- Reminders need the app (`jarvis ui`). `jarvis chat` and `jarvis listen` have no store.
+
 ## Phase 2 measurements
 Real microphone and speaker timing, key polling and models, with a recorded question fed into the
 microphone stream and the offline demo model. 7 turns, from key release:
@@ -208,9 +226,13 @@ microphone stream and the offline demo model. 7 turns, from key release:
 - `jarvis listen` writes every turn to `data/latency.jsonl` and prints the medians on exit.
 
 ## Next
-Stage 4: memory and daily tools.
-- "Play" and "pause" still send the same toggle key. Give them separate commands.
+Stage 5: hand gestures. It needs `mediapipe`, a download, and the user's camera.
 - Starting Ollama automatically belongs to stage 6.
+
+## Stage 4 checks
+About 200 phrases for times, sums, conversions and instant commands were tried by hand. The fields of a real
+Open-Meteo answer for an example city were compared with the code. The Plans and Memory pages were looked at
+in both themes. Nothing was played aloud.
 
 ## Stage 3 checks
 A spoken scene from the synthetic voice, in real time, with the real speech detection and recognition:
@@ -257,6 +279,8 @@ The demo for the user, in `jarvis chat --mock` in Windows Terminal, answering `y
 `stop`.
 
 ## Not yet checked
+- Stage 4 with sound: an alarm, stopping it, and a reminder during a call or while music plays. Whether
+  "pause" sees every player, for example one that is muted.
 - Stage 3 with a real voice and microphone: from across the room, with music on, with an accent, and how
   often a television wakes Jarvis.
 - Stage 2 on the real screen: transparency, dragging, resizing, display scaling, the global shortcut and
