@@ -453,9 +453,9 @@ def test_a_newer_overlay_cancels_the_end_of_the_older(host: WebHost) -> None:
 def test_themes(host: WebHost) -> None:
     try:
         assert host.set_theme("dark") is True
-        assert host._pages["console"].backgroundColor().name() == "#0f1622"
+        assert host._pages["console"].backgroundColor().name() == "#0e1113"
         assert host.set_theme("light") is False
-        assert host._pages["console"].backgroundColor().name() == "#f9fbfe"
+        assert host._pages["console"].backgroundColor().name() == "#ffffff"
         with pytest.raises(ValueError, match="theme"):
             host.set_theme("pink")
     finally:

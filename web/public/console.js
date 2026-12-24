@@ -14,6 +14,7 @@ import {
   routeNote,
   modelUse,
   fireIcon,
+  core,
 } from './layout.js'
 import { coding } from './coding.js'
 import { studio } from './studio.js'
@@ -359,7 +360,7 @@ export function consoleUI(ctx) {
         }).join('')
       : `<div class="voice-tools-empty">
           <div class="tool-orbit" aria-hidden="true">
-            <img src="./brand.svg" alt="">
+            ${core()}
             ${['globe', 'image-square', 'cursor-click', 'stack'].map((glyph) => `<span>${icon(glyph)}</span>`).join('')}
           </div>
           <p>When Jarvis uses a tool, you’ll see its progress and results here.</p>

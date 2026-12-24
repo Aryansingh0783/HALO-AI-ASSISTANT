@@ -1,18 +1,4 @@
 @font-face {
-  font-family: Newsreader;
-  font-style: normal;
-  font-weight: 200 800;
-  font-display: swap;
-  src: url(./display-normal.woff2) format('woff2');
-}
-@font-face {
-  font-family: Newsreader;
-  font-style: italic;
-  font-weight: 200 800;
-  font-display: swap;
-  src: url(./display-italic.woff2) format('woff2');
-}
-@font-face {
   font-family: Geist;
   font-weight: 100 900;
   font-style: normal;
@@ -31,27 +17,27 @@
 :root {
   --theme-scheme: light;
   --theme-background: #ffffff;
-  --theme-foreground: #09101d;
+  --theme-foreground: #12171b;
   --theme-shadow: #000000;
-  --theme-accent: #2468b5;
+  --theme-accent: #0b7189;
   --theme-red: #b53226;
   --theme-green: #27836c;
   --theme-yellow: #e6c17c;
   --theme-orange: #f96b1a;
-  --theme-magenta: #a78bfa;
-  --theme-cyan: #38bdf8;
+  --theme-magenta: #b7791f;
+  --theme-cyan: #2bb3cf;
 }
 :root[data-theme='dark'] {
   --theme-scheme: dark;
-  --theme-background: #0f1622;
-  --theme-foreground: #eef3fa;
-  --theme-accent: #6aa5ee;
+  --theme-background: #0e1113;
+  --theme-foreground: #eef2f3;
+  --theme-accent: #5fd0e8;
   --theme-red: #f0796d;
   --theme-green: #4cc3a0;
   --theme-yellow: #e9c47e;
   --theme-orange: #ff8b4d;
-  --theme-magenta: #b7a1ff;
-  --theme-cyan: #5ccff8;
+  --theme-magenta: #f0bd58;
+  --theme-cyan: #5fd0e8;
 }
 :root {
   font:
@@ -64,7 +50,7 @@
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
-  --display: Newsreader, Georgia, serif;
+  --display: Geist, 'Segoe UI', sans-serif;
   --mono: GeistMono, ui-monospace, monospace;
   --night: color-mix(in oklab, var(--theme-foreground) 2%, var(--theme-background));
   --panel: var(--theme-background);

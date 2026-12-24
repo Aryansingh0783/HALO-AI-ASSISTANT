@@ -12,7 +12,6 @@
   "dependencies": {
     "@fontsource-variable/geist": "5.3.1",
     "@fontsource-variable/geist-mono": "5.3.1",
-    "@fontsource-variable/newsreader": "5.3.1",
     "@phosphor-icons/core": "2.1.1",
     "diff": "9.0.0",
     "dompurify": "3.5.1",

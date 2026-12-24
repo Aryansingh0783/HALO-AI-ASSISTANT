@@ -2,7 +2,7 @@
 export const SPEECH_BANDS = 20
 
 // Neon Jarvis-inspired luminous acoustic filament instrument for the dual
-// Voice channels (Mic Input in electric cyan, Jarvis Output in electric violet),
+// Voice channels (Mic Input in electric cyan, Jarvis Output in warm amber),
 // plus the ambient Session home ribbon and compact floating pill bars.
 const TAU = Math.PI * 2
 const FILAMENTS = 33 // Odd count centers bar 16 directly on canvas width / 2.
@@ -10,30 +10,30 @@ const mix = (a, b, t) => a + (b - a) * t
 
 const CHANNEL_PALETTES = {
   input: {
-    top: [186, 230, 253],
-    mid: [56, 189, 248],
-    bot: [2, 132, 199],
-    glow: [56, 189, 248],
-    rest: [125, 211, 252],
+    top: [207, 243, 250],
+    mid: [95, 208, 232],
+    bot: [28, 140, 165],
+    glow: [95, 208, 232],
+    rest: [143, 227, 242],
   },
   output: {
-    top: [237, 233, 254],
-    mid: [167, 139, 250],
-    bot: [124, 58, 237],
-    glow: [167, 139, 250],
-    rest: [196, 181, 253],
+    top: [254, 243, 199],
+    mid: [245, 190, 80],
+    bot: [205, 125, 30],
+    glow: [245, 190, 80],
+    rest: [250, 214, 130],
   },
 }
 
 const azure = [
-  [0, '#598ee000'], [0.09, '#598ee032'], [0.19, '#598ee0bb'], [0.31, '#77caed'],
-  [0.38, '#77caed'], [0.48, '#598ee0'], [0.56, '#598ee08c'], [0.67, '#77caed'],
-  [0.75, '#366bb4'], [0.86, '#598ee0ac'], [0.96, '#598ee029'], [1, '#598ee000'],
+  [0, '#3fb4cc00'], [0.09, '#3fb4cc32'], [0.19, '#3fb4ccbb'], [0.31, '#8fe3f2'],
+  [0.38, '#8fe3f2'], [0.48, '#3fb4cc'], [0.56, '#3fb4cc8c'], [0.67, '#8fe3f2'],
+  [0.75, '#23798c'], [0.86, '#3fb4ccac'], [0.96, '#3fb4cc29'], [1, '#3fb4cc00'],
 ]
 const pearl = [
-  [0, '#598ee000'], [0.12, '#598ee034'], [0.27, '#366bb48a'], [0.38, '#77caed'],
-  [0.49, '#598ee0c2'], [0.58, '#598ee03e'], [0.69, '#366bb4db'], [0.78, '#77caed'],
-  [0.89, '#366bb478'], [1, '#598ee000'],
+  [0, '#3fb4cc00'], [0.12, '#3fb4cc34'], [0.27, '#23798c8a'], [0.38, '#8fe3f2'],
+  [0.49, '#3fb4ccc2'], [0.58, '#3fb4cc3e'], [0.69, '#23798cdb'], [0.78, '#8fe3f2'],
+  [0.89, '#23798c78'], [1, '#3fb4cc00'],
 ]
 
 const cacheMap = new WeakMap()
@@ -48,9 +48,9 @@ function getCache(canvas, g, w, h, d, style) {
   let c = cacheMap.get(canvas)
   if (c && c.w === w && c.h === h && c.d === d && c.style === style) return c
   const glow = g.createRadialGradient(0.54, 0.48, 0, 0.54, 0.48, 0.47)
-  glow.addColorStop(0, '#6cbff831')
-  glow.addColorStop(0.5, '#78b9ee18')
-  glow.addColorStop(1, '#89b2ec00')
+  glow.addColorStop(0, '#5fd0e831')
+  glow.addColorStop(0.5, '#5fd0e818')
+  glow.addColorStop(1, '#5fd0e800')
   const frontGrad = g.createLinearGradient(0, 0, w, 0)
   for (const [position, color] of azure) frontGrad.addColorStop(position, color)
   const backGrad = g.createLinearGradient(0, 0, w, 0)
@@ -65,7 +65,7 @@ function getCache(canvas, g, w, h, d, style) {
       dg.setTransform(d, 0, 0, d, 0, 0)
       let seed = 871
       const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296)
-      dg.fillStyle = '#5c9bd4'
+      dg.fillStyle = '#4fb3c9'
       for (let i = 0; i < 610; i++) {
         const x = random()
         const alpha = Math.sin(x * Math.PI) ** 2

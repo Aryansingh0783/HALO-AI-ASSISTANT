@@ -3,9 +3,9 @@
 const draw = (n, fn) => Array.from({ length: n }, (_, i) => fn(i, n === 1 ? 0 : i / (n - 1))).join('')
 const q = (n) => Number(n.toFixed(2))
 function glint(x, y, size = 1) {
-  return `<path transform="translate(${x} ${y}) scale(${size})" stroke="none" fill="#a1c8ec" d="M0 -6Q.6 -.8 5 0Q.6 .8 0 6Q-.6 .8 -5 0Q-.6 -.8 0 -6"/>`
+  return `<path transform="translate(${x} ${y}) scale(${size})" stroke="none" fill="#9fdfec" d="M0 -6Q.6 -.8 5 0Q.6 .8 0 6Q-.6 .8 -5 0Q-.6 -.8 0 -6"/>`
 }
-function frame(body, ink = '#a1c8ec', edge = '#396caa') {
+function frame(body, ink = '#9fdfec', edge = '#2a7f93') {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 124" width="240" height="124">
 <defs>
 <linearGradient id="metal" gradientUnits="userSpaceOnUse" x1="64" x2="174" y1="15" y2="101">
@@ -33,23 +33,23 @@ ${draw(13, (_, a) => {
 })}
 <path d="M78 53C10 42 40 88 132 84S221 46 162 54" stroke-width="1.25"/>
 <path d="M74 58C14 55 61 96 145 85S207 55 169 57" opacity=".45" stroke-width=".65"/>
-<circle cx="181" cy="77" r="3.8" fill="#a1c8ec" stroke="#a1c8ec" stroke-width=".6"/>
+<circle cx="181" cy="77" r="3.8" fill="#9fdfec" stroke="#9fdfec" stroke-width=".6"/>
 </g>${glint(63, 44, 1.1) + glint(164, 19, 0.68) + glint(136, 54, 0.68)}`,
-  '#a1c8ec',
-  '#396caa',
+  '#9fdfec',
+  '#2a7f93',
 )
 const notes = frame(`
 ${draw(
   3,
   (i) => `<g transform="translate(0 ${(2 - i) * 15})">
-<path d="M66 43 120 17 174 43 174 54 120 80 66 54Z" fill="#193862"/>
+<path d="M66 43 120 17 174 43 174 54 120 80 66 54Z" fill="#14464f"/>
 ${draw(4, (k) => `<path d="M67 ${44 + 2.6 * k} 120 ${70 + 2.6 * k} 173 ${44 + 2.6 * k}" stroke-width=".7" opacity=".75"/>`)}
-<path d="M66 43 120 17 174 43 120 69Z" fill="#193862"/>
+<path d="M66 43 120 17 174 43 120 69Z" fill="#14464f"/>
 <path d="M66 43 120 17 174 43 120 69Z" fill="url(#shade)" stroke-width="1.3"/>
 </g>`,
 )}
 <path d="M102 35l33 16m-40-13 33 16m-40-13 24 12" opacity=".88"/>
-<path d="M129 21l-16 8 4.5 .75 .5 2.5L135 24Z" fill="#a1c8ec"/>
+<path d="M129 21l-16 8 4.5 .75 .5 2.5L135 24Z" fill="#9fdfec"/>
 ${glint(71, 20, 0.8) + glint(180, 73, 1.25)}`)
 const hills = frame(`
 <circle cx="137" cy="46" r="23" fill="url(#shade)"/>

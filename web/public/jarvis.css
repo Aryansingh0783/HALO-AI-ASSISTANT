@@ -1,0 +1,154 @@
+/* The look of Jarvis on top of the ported page: one mark, neutral surfaces, one accent. */
+:root {
+  --ink: color-mix(in oklab, var(--theme-foreground) 97%, var(--theme-background));
+  --muted: color-mix(in oklab, var(--theme-foreground) 70%, var(--theme-background));
+  --dim: color-mix(in oklab, var(--theme-foreground) 66%, var(--theme-background));
+  --line: color-mix(in oklab, var(--theme-foreground) 9%, transparent);
+  --line-hi: color-mix(in oklab, var(--theme-foreground) 16%, transparent);
+  --surface: color-mix(in oklab, var(--theme-foreground) 4%, var(--theme-background));
+  --surface-hi: color-mix(in oklab, var(--theme-foreground) 8%, var(--theme-background));
+  --primary-fill: var(--theme-accent);
+}
+
+/* The mark: three arcs around a core. */
+.core { display: block; flex: none; overflow: visible; }
+.core-ring {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 5.5;
+  stroke-linecap: round;
+  stroke-dasharray: 78 42;
+  transform: rotate(-129deg);
+  transform-origin: center;
+}
+.core-dot { fill: var(--theme-accent); }
+.logo, .voice-brand { color: var(--ink); }
+.logo { gap: 11px; padding-left: 9px; }
+.logo .brand, .voice-brand .brand { width: 27px; height: 27px; }
+.voice-brand { gap: 10px; }
+.tool-orbit .core { width: 38%; color: var(--ink); }
+
+/* On the desktop the mark needs its own backing, whatever the wallpaper. */
+.iris { border-radius: 50%; background: #0e1113; box-shadow: inset 0 0 0 1px #ffffff2e; filter: none; }
+.iris .core { width: 68%; height: 68%; color: #eef2f3; }
+.iris .core-dot { fill: #5fd0e8; }
+.pebble .iris, .pebble .cursor-button:hover .iris, .pebble .cursor-button:focus-visible .iris, .pebble.moving .iris {
+  opacity: 1;
+  filter: drop-shadow(0 1px 2px #0006);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .listening .iris .core-ring, body[data-status='running'] .iris .core-ring,
+  body:is(.live, .voice-starting, [data-status='running']) .halo .core-ring {
+    animation: core-turn 3.2s linear infinite;
+  }
+  @keyframes core-turn { to { transform: rotate(231deg); } }
+}
+
+/* Headings */
+h1, #session-name, #voice-chooser .panel-head h2, #library-title, .empty:has(.sketch) b, #voice-title,
+[data-section='planner'] h2, .desktop .section-head h1, #session[data-view='voice'] .voice-room-title {
+  color: var(--ink);
+  font-weight: 600;
+  letter-spacing: -.03em;
+}
+#session-name { font-size: clamp(36px, 3.7vw, 52px); }
+#session-name em, .voice-room-title em { color: inherit; font-style: normal; font-weight: inherit; }
+.desktop .section-head h1 { font-size: 32px; }
+#session[data-view='voice'] .voice-room-title { font-size: clamp(30px, min(3.4vw, 5vh), 48px); }
+[data-section='planner'] h2, #voice-chooser .panel-head h2 { font-size: 20px; letter-spacing: -.02em; }
+
+/* Workspace */
+.desktop { background: var(--theme-background); }
+.desktop nav { background: var(--surface); border-right-color: var(--line); }
+nav button { height: 40px; font-size: 14px; color: var(--muted); }
+nav button.active { color: var(--ink); background: var(--surface-hi); box-shadow: none; }
+nav button.active .ico { color: var(--theme-accent); }
+nav button:hover:not(.active) { background: color-mix(in oklab, var(--theme-foreground) 5%, transparent); color: var(--ink); }
+.nav-group { color: var(--dim); }
+.desktop .app-head { background: none; }
+.app-head .float-launch, .app-head .float-launch:hover { background: var(--surface); border-color: var(--line); color: var(--ink); }
+.app-head .float-launch:hover { background: var(--surface-hi); }
+.app-head kbd { background: var(--surface-hi); }
+.desktop .group, .desktop .panel, .desktop .intro, .desktop .studio-left { background: var(--surface); box-shadow: none; border-color: var(--line); }
+
+/* Session */
+.voice-stage { height: clamp(200px, 30vh, 280px); }
+#mode-hint { font-size: 14px; color: var(--muted); }
+.talk:before, .talk:after { display: none; }
+.talk .halo {
+  position: absolute;
+  inset: -25px;
+  width: auto;
+  height: auto;
+  color: var(--theme-accent);
+  pointer-events: none;
+}
+.talk .halo .core-ring { stroke-width: 1.6; }
+.talk .halo .core-dot { display: none; }
+.talk .mic, #session[data-view='voice'] .talk .mic {
+  width: 68px;
+  height: 68px;
+  border: 0;
+  color: var(--theme-background);
+  background: var(--theme-accent);
+  box-shadow: none;
+}
+.talk .mic:hover:not(:disabled), #session[data-view='voice'] .talk .mic:hover:not(:disabled) {
+  color: var(--theme-background);
+  background: color-mix(in oklab, var(--theme-accent) 85%, var(--theme-foreground));
+  box-shadow: none;
+}
+body.live .talk .halo { color: var(--theme-red); }
+.voice-switch { gap: 34px; }
+#session[data-view='voice'] .voice-switch { gap: 30px; padding-block: 26px 4px; }
+.voice-switch .voice-menu { background: var(--surface); }
+#session .composer { background: var(--surface); border-color: var(--line-hi); box-shadow: none; }
+#session .composer #goal { font-size: 18px; color: var(--ink); }
+#session .composer #goal::placeholder { color: var(--dim); }
+#session .composer .go { background: var(--surface-hi); color: var(--ink); box-shadow: none; border-color: transparent; }
+#session .composer:has(#goal:not(:placeholder-shown)) .go { color: var(--theme-background); }
+#session .command-footer .modes { background: color-mix(in oklab, var(--theme-foreground) 6%, transparent); }
+#session .command-footer .modes button { color: var(--muted); }
+#session .command-footer .modes button[aria-pressed='true'] { color: var(--ink); background: color-mix(in oklab, var(--theme-foreground) 20%, var(--theme-background)); box-shadow: none; }
+.desktop .entry.selected { background: var(--surface); border-color: var(--line); }
+
+.starters { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.starters[hidden] { display: none; }
+.starters h2 { grid-column: 1 / -1; margin: 0; }
+.starters button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-column: span 2;
+  align-items: center;
+  gap: 1px 13px;
+  min-height: 66px;
+  padding: 10px 14px;
+  text-align: left;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.starters button:nth-of-type(n + 4) { grid-column: span 3; }
+.starters button span { grid-row: span 2; }
+.starters button b { align-self: end; }
+.starters button small { align-self: start; margin: 0; color: var(--dim); }
+.starters button:hover { background: var(--surface-hi); }
+.starters button > .ico { display: none; }
+@media (max-width: 1020px) {
+  .starters button, .starters button:nth-of-type(n + 4) { grid-column: span 3; }
+  .starters button:nth-of-type(5) { grid-column: 1 / -1; }
+}
+
+/* Voice */
+#session[data-view='voice'] .sound { background: none; border: 0; padding: 0; box-shadow: none; }
+#session[data-view='voice'] .voice-channel { color: #8fe3f2; background: #0b0e10; border-color: #ffffff17; box-shadow: none; }
+#session[data-view='voice'] .voice-output { color: #f3cd84; }
+#session[data-view='voice'] .voice-output span { inset: 14px auto auto 18px; }
+#session[data-view='voice'] .voice-tools { background: var(--surface); border-color: var(--line); box-shadow: none; }
+
+/* Command bar and approval card */
+.instrument:not(.compact, .pebble, .resting) { background: var(--theme-background); }
+.confirm-card { background: var(--theme-background); border-color: var(--line-hi); }
+.confirm-card h1 { font-size: 20px; }

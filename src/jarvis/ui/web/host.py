@@ -73,7 +73,7 @@ _CONSOLE_MIN = (940, 660)
 # Room for the frame that Windows draws around the console.
 _FRAME = (16, 40)
 _CLEAR = 12
-_DARK, _LIGHT = QColor(15, 22, 34), QColor(249, 251, 254)
+_DARK, _LIGHT = QColor(14, 17, 19), QColor(255, 255, 255)
 _MAX_RELOADS, _RELOAD_WINDOW_S = 3, 60.0
 _RELOAD_MS = 200
 _SCHEMES = {

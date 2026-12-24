@@ -147,6 +147,9 @@ Overhaul stage 1:
 - New direct dependency: `httpx2` (BSD), already installed by the Anthropic SDK.
 
 Overhaul stage 2:
+- On 2026-12-24 the user asked for a better look and no plain "J". Hover's layout and behaviour stay. The
+  look on top is Jarvis's own, in `web/public/jarvis.css`: its mark (also drawn in `ui/theme.py` for
+  Windows), neutral colours and one accent.
 - The user chose the look and behaviour of Hover 0.9.10. Its own page runs in Qt WebEngine, and only the
   engine behind it is Jarvis's. `web/` holds the source, `ui/web/page/` the built page, so Node is
   needed only to change it: `npm ci`, `npm run build` and `npm test` in `web`.

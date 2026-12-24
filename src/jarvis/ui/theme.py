@@ -3,7 +3,7 @@
 import re
 
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 
 from jarvis.controller import JarvisState
 
@@ -69,18 +69,32 @@ def title_of(tool: str) -> str:
 
 
 def state_icon(state: JarvisState) -> QIcon:
-    pixmap = QPixmap(64, 64)
+    """Draw the Jarvis mark, three arcs around a core, in the colour of the state."""
+    icon = QIcon()
+    for size in (16, 20, 24, 32, 48, 64, 128, 256):
+        icon.addPixmap(_mark(size, state))
+    return icon
+
+
+def _mark(size: int, state: JarvisState) -> QPixmap:
+    resting = state is JarvisState.IDLE
+    colour = QColor("#5fd0e8" if resting else STATE_COLOURS[state])
+    pixmap = QPixmap(size, size)
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.scale(size / 64, size / 64)
     painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor(STATE_COLOURS[state]))
-    painter.drawEllipse(QRectF(4, 4, 56, 56))
-    painter.setPen(QColor("#10141a"))
-    font = painter.font()
-    font.setPixelSize(40)
-    font.setBold(True)
-    painter.setFont(font)
-    painter.drawText(QRectF(4, 2, 56, 56), Qt.AlignmentFlag.AlignCenter, "J")
+    painter.setBrush(QColor("#0e1113"))
+    painter.drawRoundedRect(QRectF(0, 0, 64, 64), 15, 15)
+    painter.setBrush(colour)
+    painter.drawEllipse(QRectF(23, 23, 18, 18))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    pen = QPen(QColor("#eef2f3") if resting else colour, 6.5)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    painter.setPen(pen)
+    for middle in (90, 210, 330):
+        # Qt counts in sixteenths of a degree.
+        painter.drawArc(QRectF(11, 11, 42, 42), (middle - 38) * 16, 76 * 16)
     painter.end()
-    return QIcon(pixmap)
+    return pixmap

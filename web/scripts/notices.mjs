@@ -14,7 +14,6 @@ const packages = [
   '@phosphor-icons/core',
   '@fontsource-variable/geist',
   '@fontsource-variable/geist-mono',
-  '@fontsource-variable/newsreader',
 ]
 
 async function licenseTerms(name, file) {
@@ -48,7 +47,6 @@ const uses = {
   '@phosphor-icons/core': 'Icons.',
   '@fontsource-variable/geist': 'Font Geist.',
   '@fontsource-variable/geist-mono': 'Font Geist Mono.',
-  '@fontsource-variable/newsreader': 'Font Newsreader.',
 }
 
 export async function thirdPartyNotices() {

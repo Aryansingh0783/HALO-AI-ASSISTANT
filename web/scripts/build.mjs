@@ -42,7 +42,6 @@ for (const name of icons) {
   const missing = [...used].filter((name) => !(name in collection)).sort()
   if (missing.length) throw new Error('Icons used by the interface but missing from the sprite: ' + missing.join(', '))
 }
-const svg = await text('scripts/brand.svg')
 const entries = Object.entries(collection)
   .map(
     ([name, s]) =>
@@ -58,7 +57,6 @@ const html = (await text('public/index.html')).replace(
   '<body><svg class="symbols" aria-hidden="true" width="0" height="0">' + entries + '</svg>',
 )
 await writeFile(target('index.html'), html)
-await writeFile(target('brand.svg'), svg)
 await copyFile('public/firecrawl.png', target('firecrawl.png'))
 for (const [name, source] of Object.entries(illustrations)) {
   if (/NaN|undefined|Infinity/.test(source)) throw Error('Invalid artwork in ' + name)
@@ -69,14 +67,9 @@ for (const folder of ['geist', 'geist-mono'])
     'node_modules/@fontsource-variable/' + folder + '/files/' + folder + '-latin-wght-normal.woff2',
     target(folder + '.woff2'),
   )
-for (const face of ['normal', 'italic'])
-  await copyFile(
-    'node_modules/@fontsource-variable/newsreader/files/newsreader-latin-standard-' + face + '.woff2',
-    target('display-' + face + '.woff2'),
-  )
 const theme = await text('public/theme.css')
-async function stylesheet(source, destination) {
-  const styles = await text(source)
+async function stylesheet(sources, destination) {
+  const styles = (await Promise.all(sources.map(text))).join('\n')
   const css = await transform(theme + styles, {
     loader: 'css',
     minify: true,
@@ -84,7 +77,7 @@ async function stylesheet(source, destination) {
   })
   await writeFile(destination, css.code)
 }
-await stylesheet('public/app.css', target('app.css'))
+await stylesheet(['public/app.css', 'public/jarvis.css'], target('app.css'))
 
 const bundle = await build({
   metafile: true,

@@ -1,5 +1,6 @@
 """Connects the windows to the controller. The web windows are in `jarvis.ui.web.desk`."""
 
+import ctypes
 import gc
 import signal
 import sqlite3
@@ -393,6 +394,8 @@ def run_ui(build_router: RouterFactory) -> int:
         raise
     app.setQuitOnLastWindowClosed(False)
     app.setWindowIcon(state_icon(JarvisState.IDLE))
+    # Without a name of its own, the taskbar can show the icon of Python.
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Jarvis.Assistant")
     jarvis = _open_web_windows(build_router, settings) or JarvisApp(build_router, settings)
 
     def leave() -> None:

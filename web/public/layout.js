@@ -44,7 +44,10 @@ export const tabs = {
   connections: ['plugs', 'Connections'],
 }
 
-const mark = `<img class="brand" src="./brand.svg" alt="">`
+// The Jarvis mark. The window and tray icons draw the same shape in theme.py.
+export const core = (name = '') =>
+  `<svg class="core ${name}" viewBox="0 0 48 48" aria-hidden="true"><circle class="core-ring" cx="24" cy="24" r="18" pathLength="360"/><circle class="core-dot" cx="24" cy="24" r="7.5"/></svg>`
+const mark = core('brand')
 const modeHint = {
   drive: 'Ask before sensitive actions',
   full: 'Do what you ask in any window, without approval. Also buying, sending and deleting',
@@ -85,7 +88,7 @@ const chatToolbar = `<div class="chat-toolbar">
   ${button('clear-chat', 'trash', 'Clear this chat', 'clear-chat')}
 </div>`
 // The same small mark opens the conversation at rest and the controls during a call.
-const iris = `<span class="iris" aria-hidden="true"><i></i><i></i><i></i><svg viewBox="0 0 24 24"><path d="M5.3 3.4 20 9.6a1.7 1.7 0 0 1 .1 3.1l-5.4 2.1-2.2 5.4a1.7 1.7 0 0 1-3.1-.1L3.2 5.4a1.6 1.6 0 0 1 2.1-2Z"/></svg></span>`
+const iris = `<span class="iris" aria-hidden="true">${core()}</span>`
 export function widget() {
   return `<div class="instrument bar">
   <h1 class="screen-reader">Floating controls</h1>
@@ -162,7 +165,7 @@ export const routeNote = (via, trace) => {
   return `<small class="route-note"${detail ? ` title="${safe(detail)}"` : ''}>${via.startsWith('Firecrawl') ? fireIcon : ''}${safe(via)}${use ? `<span class="model-use"> · ${safe(use)}</span>` : ''}</small>`
 }
 const nav = (id) =>
-  `<button data-tab="${id}">${id === 'research' ? fireIcon : icon(tabs[id][0])}<span>${tabs[id][1]}</span></button>`
+  `<button data-tab="${id}">${icon(tabs[id][0])}<span>${tabs[id][1]}</span></button>`
 const header = (label, hint, extra = '') =>
   `<header class="section-head"><div><h1>${label}</h1><p>${hint}</p></div>${extra}</header>`
 
@@ -176,8 +179,8 @@ const setup = `<section class="intro" id="setup" hidden>
 </section>`
 const starters = `<div class="starters">
   <h2>Try a task</h2>
-  <button data-starter="Go on YouTube and search for AI agents"><span>${icon('cursor-click')}</span><b>Control your browser or apps</b><small>Desktop</small>${icon('arrow-up-left')}</button>
-  <button data-starter="studio"><span>${icon('image-square')}</span><b>Create a Nano Banana image in Studio</b><small>Studio</small>${icon('arrow-right')}</button>
+  <button data-starter="Play lofi beats on YouTube"><span>${icon('play')}</span><b>Play music or a video</b><small>YouTube or Spotify</small>${icon('arrow-up-left')}</button>
+  <button data-starter="studio"><span>${icon('image-square')}</span><b>Create an image</b><small>Studio</small>${icon('arrow-right')}</button>
   <button data-starter="What time is it?"><span>${icon('lightning')}</span><b>Ask for the time</b><small>Works offline</small>${icon('arrow-up-left')}</button>
   <button data-starter="research"><span>${icon('globe-hemisphere-west')}</span><b>Turn a web page into a table</b><small>Research</small>${icon('arrow-right')}</button>
   <button data-starter="memory"><span>${icon('notebook')}</span><b>Save a note for later</b><small>Memory</small>${icon('arrow-right')}</button>
@@ -194,7 +197,7 @@ function session() {
     </div>
     <div class="sound">${wave}
       <div class="voice-channel voice-input"><span>${icon('microphone')}Mic input</span><canvas class="input-wave" aria-hidden="true"></canvas></div>
-      <div class="voice-switch"><div class="talk">${mic}${mute}</div>
+      <div class="voice-switch"><div class="talk">${core('halo')}${mic}${mute}</div>
         ${voiceMenu}</div>
       <div class="voice-channel voice-output"><span>${icon('speaker-high')}Jarvis output</span><canvas class="output-wave" aria-hidden="true"></canvas></div>
     </div>
