@@ -1,6 +1,7 @@
 import { setupChecks, setupDialog } from './check-setup.js'
 import { MicCheck } from './mic-check.js'
 import { handView } from './hand.js'
+import { setupPanel, setupView } from './setup.js'
 import { providerForm, providerPanel } from './providers.js'
 import { $, all, icon, safe, option, select, sw, header, voices, fireIcon } from './layout.js'
 
@@ -14,6 +15,7 @@ const services = {
 }
 const themes = { system: 'Match system', light: 'Light', dark: 'Dark' }
 const sections = {
+  setup: 'Set-up',
   planner: 'Execution',
   voice: 'Voice',
   gestures: 'Gestures',
@@ -56,6 +58,7 @@ function form() {
       )
       .join('')}</div>
     <form id="preferences" aria-label="Connection preferences"><div class="group-wrap">
+    <div data-section="setup" hidden>${setupPanel()}</div>
     <div data-section="planner">${providerForm()}</div>
     <div data-section="voice" hidden>
        <div class="group voice-setup">
@@ -148,6 +151,7 @@ export function connections({ send, save, refresh, current, notify, protect }) {
     activePanel = 'planner',
     version = null
   const hand = handView($('#hand'))
+  const parts = setupView({ send, notify, refresh })
   const provider = providerPanel({ current, send, values, changed })
   for (const x of all('[data-section]')) {
     x.id = 'settings-' + x.dataset.section
@@ -175,6 +179,8 @@ export function connections({ send, save, refresh, current, notify, protect }) {
       x.tabIndex = selected ? 0 : -1
     }
     watchHand(name === 'gestures' && !root.hidden)
+    $('#preferences .save-bar').hidden = name === 'setup' && !dirty
+    if (name === 'setup') parts.load().catch((e) => notify(e, true))
     if (focus) target.focus({ preventScroll: true })
     $('#scroll').scrollTop = 0
   }
@@ -461,6 +467,7 @@ export function connections({ send, save, refresh, current, notify, protect }) {
       return protect(el, () => provider.action(el))
     }
     if (key) return editKey(key)
+    if (el.dataset.setup) return void protect(el, () => parts.act(el.dataset.setup))
     if (!permission && !action) return
     e.preventDefault()
     protect(el, async () => {
@@ -472,13 +479,14 @@ export function connections({ send, save, refresh, current, notify, protect }) {
       }
       if (action === 'open-settings') await send('open_settings')
       if (action === 'hand-models') {
-        await send('get_hand_models')
+        await send('setup_get', { part: 'hands' })
         notify('Hand tracking is ready. Turn it on and save.')
       }
       if (permission) await send('permission', { kind: permission })
       if (action === 'refresh') {
         await send('reload_keys', { expected: current().settings_id })
         await probe()
+        if (!$('[data-section=setup]').hidden) await parts.load()
         notify('Connection status updated')
       }
       if (action === 'quit') await send('quit')
@@ -495,6 +503,7 @@ export function connections({ send, save, refresh, current, notify, protect }) {
     },
     camera,
     hand: hand.show,
+    download: parts.moved,
     leave() {
       watchHand(false)
       this.stopPreview()

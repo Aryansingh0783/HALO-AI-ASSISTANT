@@ -44,6 +44,12 @@ Files, credentials, messages, money, and control of the user's desktop session.
 | Private text on the screen reaching an online model | "Share text" is off by default; private windows, password managers, credential dialogs and administrator windows are refused; password fields and values that look secret are hidden. Other visible names, values and recognised text are sent. A chat with the AI on this PC is not passed on when an online one is chosen |
 | A key sent to the wrong server | A key for an address the user typed is kept with that address; redirects are refused |
 | Money spent or data sent by a model through research or images | Approval every time when the model picks them; not offered without a key or in device only |
+| A download that was tampered with or broke off | Speech and hand files get their name only once their pinned checksum is right; Set-up can check them again. Ollama checks its own models. The model name is checked and cloud models are refused |
+| Halo starting a planted program as Ollama | Only `ollama.exe` in Ollama's two usual folders, never looked up by name |
+| Another program giving orders to the running Halo | The local pipe is open to the same user only and knows two words: show and quit |
+| Starting with Windows without the user knowing | Off by default; only a click in the installer or on the Set-up page changes it, and it is logged |
+| Uninstalling deletes something of the user | Data stays unless the user says so, and then only what Halo made is deleted |
+| A changed Setup.exe | Not signed and not published. GitHub builds it only as a check and does not keep it |
 | Damage beyond the user's own rights | Runs as a standard user, never as administrator |
 | Typing into a password field or private window | Detected and blocked, best effort. Unknown text fields are refused. Private windows are recognised by English names only |
 | Clipboard secrets sent to the model | Reading needs approval every time; text marked by a password manager, or that looks like a secret, is refused |

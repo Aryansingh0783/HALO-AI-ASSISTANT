@@ -1,5 +1,5 @@
 [project]
-name = "jarvis"
+name = "halo"
 version = "0.1.0"
 description = "Windows-first, policy-gated voice assistant"
 readme = "README.md"
@@ -26,7 +26,7 @@ dependencies = [
 ]
 
 [project.scripts]
-jarvis = "jarvis.cli:main"
+halo = "halo.cli:main"
 
 [project.optional-dependencies]
 whisper = [
@@ -44,6 +44,9 @@ dev = [
     "ruff>=0.17.8",
     "types-psutil>=7.2.2.20261217",
     "types-pyperclip>=1.11.0.20261216",
+]
+package = [
+    "pyinstaller>=6.22.3",
 ]
 
 [tool.ruff]

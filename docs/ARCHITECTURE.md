@@ -16,7 +16,7 @@ This is the target design. `PROGRESS.md` records which phases are built.
 | `actions` | Tool specs, registry, OS adapters | `safety`, config |
 | `safety` | Risk policy, approval, audit, file sandbox | config |
 | `controller` | State machine, and the worker thread that runs one session at a time | `audio` and `safety` interfaces |
-| `services` | Model lists, research, images, code proposals | `brain` providers, config |
+| `services` | Model lists, research, images, code proposals; `pc.py` hardware, Ollama and autostart; `check.py` the self-test | `brain` providers, config |
 | `store.py` | Chats, activity and notes in `data/halo.db` | - |
 | `ui` | Plain windows, approval card, tray, settings | controller, `audio`, `safety`, config, `actions/win32.py` |
 | `ui/web` | The web windows, and `desk.py`, which answers them | `ui`, `services`, `store.py`, `actions` |

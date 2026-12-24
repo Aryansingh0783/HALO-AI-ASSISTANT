@@ -5,10 +5,13 @@ The pages and their windows are replaced by `FakeHost`.
 
 import json
 import sqlite3
+import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from threading import Event
 from typing import Any, cast
 
+import httpx2
 import pytest
 from pydantic import SecretStr
 from PySide6.QtCore import QObject, Signal
@@ -19,17 +22,20 @@ from halo.actions.screen import Target
 from halo.audio.devices import AudioDevice, AudioDeviceError
 from halo.audio.mic_test import MicTestResult
 from halo.brain.fast_path import Assistant
+from halo.brain.provider import RequestCancelled
 from halo.config import Settings
 from halo.controller import HaloState
 from halo.safety.approval import PendingApproval
 from halo.safety.audit import AuditRecord
+from halo.services import pc
+from halo.services.pc import Ollama
 from halo.services.research import Table
 from halo.store import ChatTurn, Store, timestamp
 from halo.ui import app as ui_app
 from halo.ui import settings_dialog
 from halo.ui.camera import Seen
 from halo.ui.web import desk as desk_module
-from halo.ui.web import panels
+from halo.ui.web import panels, setup
 from halo.ui.web.desk import Desk
 from halo.ui.web.host import WebHost
 from halo.ui.web.placement import Box
@@ -104,13 +110,53 @@ class FakeHost(QObject):
         return False
 
 
+class FakeOllama(Ollama):
+    """Not installed, unless a test says so."""
+
+    def __init__(self) -> None:
+        super().__init__(httpx2.MockTransport(lambda _: pytest.fail("Ollama was asked")))
+        self.installed: list[str] | None = None
+        self.is_there = False
+        self.steps: list[str] = []
+        self.on_pull: Callable[[Callable[[], bool]], None] = lambda _: None
+
+    def program(self) -> Path | None:
+        return Path("ollama.exe") if self.is_there else None
+
+    def models(self) -> list[str] | None:
+        return self.installed
+
+    def start(self, cancelled: Callable[[], bool] = lambda: False) -> bool:
+        self.steps.append("start")
+        if self.is_there and self.installed is None:
+            self.installed = []
+        return self.is_there
+
+    def pull(
+        self,
+        model: str,
+        progress: Callable[[int, int], None],
+        cancelled: Callable[[], bool] = lambda: False,
+    ) -> None:
+        self.steps.append(f"pull {model}")
+        progress(3_000_000_000, 5_000_000_000)
+        self.on_pull(cancelled)
+        progress(5_000_000_000, 5_000_000_000)
+        self.installed = [*(self.installed or []), model]
+
+    def close(self) -> None:
+        self.steps.append("close")
+
+
 class Rig(PlainRig):
     def __init__(self, backend: FakeBackend, tmp_path: Path) -> None:
         super().__init__(backend)
         self.host = FakeHost()
         self.store = Store(tmp_path / "halo.db")
         self.opened_pages: list[str] = []
+        self.ollama = FakeOllama()
         self.assistants = 0
+        self.ready = {"speech"}
         self.extra: list[str] = []
         self.desk = Desk(
             self.build,
@@ -120,6 +166,7 @@ class Rig(PlainRig):
             open_page=self.opened_pages.append,
             downloads=tmp_path,
             backend=backend,
+            ollama=self.ollama,
         )
         self.calls = 0
 
@@ -191,6 +238,7 @@ def rig(
     monkeypatch.setattr(ui_app, "HotkeyMonitor", rig.monitor)
     monkeypatch.setattr(settings_dialog, "list_devices", lambda: [])
     monkeypatch.setattr(desk_module, "list_devices", lambda: [])
+    monkeypatch.setattr(setup, "is_ready", lambda _, part: part in rig.ready)
     yield rig
     if rig.desk.controller._thread.is_alive():
         rig.desk.shut_down()
@@ -1032,10 +1080,10 @@ def test_the_hand_files_are_downloaded_after_a_click(
     rig: Rig, monkeypatch: pytest.MonkeyPatch, audit_rows: Rows
 ) -> None:
     fetched: list[str] = []
-    monkeypatch.setattr(panels, "download", lambda file, *_: fetched.append(file.path))
+    monkeypatch.setattr(setup, "download", lambda file, *_: fetched.append(file.path))
     rig.start()
     assert fetched == []
-    rig.ask("console", "get_hand_models")
+    rig.ask("console", "setup_get", part="hands")
     assert len(fetched) == 2
 
 
@@ -1044,3 +1092,94 @@ def test_the_page_says_listening_only_if_halo_listens(rig: Rig, watching: FakeCa
     rig.desk._change({"microphone": False})
     rig.desk._on_gesture("thumbs_up")
     assert told(rig, "gesture") == []
+
+
+def test_the_first_start_leads_to_the_set_up(rig: Rig) -> None:
+    rig.ready = set()
+    rig.start()
+    assert rig.host.is_visible("console")
+    assert rig.ask("console", "snapshot")["lacks_parts"] is True
+
+
+def test_a_hidden_start_opens_no_window(rig: Rig) -> None:
+    rig.ready = set()
+    rig.desk.start(hidden=True)
+    pump()
+    assert rig.host.visible == set()
+    rig.desk.come_forward()
+    assert rig.host.visible == {"console"}
+
+
+def test_ollama_is_started_for_the_local_ai_and_ended_again(rig: Rig) -> None:
+    rig.ollama.is_there = True
+    rig.start()
+    rig.wait(lambda: rig.ollama.steps == ["start"])
+    rig.desk.shut_down()
+    assert rig.ollama.steps == ["start", "close"]
+
+
+def test_a_missing_ollama_is_not_a_problem(rig: Rig) -> None:
+    rig.start()
+    assert rig.ollama.steps == []
+    with pytest.raises(RuntimeError, match="Is it installed"):
+        rig.ask("console", "setup_ollama")
+    rig.ask("console", "ollama_site")
+    assert rig.opened_pages == ["https://ollama.com/download/windows"]
+
+
+def test_a_downloaded_model_is_used_and_the_action_logged(rig: Rig, audit_rows: Rows) -> None:
+    rig.ollama.is_there = True
+    rig.start()
+    reply = rig.ask("console", "setup_get", part="model", model="qwen3:4b")
+    assert reply == {"message": "qwen3:4b is ready."}
+    assert rig.desk.settings.ollama_model == "qwen3:4b"
+    assert rig.events("console", "download")[0] == {
+        "part": "model",
+        "done": 3_000_000_000,
+        "total": 5_000_000_000,
+    }
+    assert "download_model" in {row["tool"] for row in audit_rows()}
+    assert rig.desk._loads == {}
+
+
+def test_stop_leaves_a_download_alone_but_pause_ends_it(rig: Rig) -> None:
+    def wait(cancelled: Callable[[], bool]) -> None:
+        started.set()
+        while not cancelled():
+            time.sleep(0.01)
+        raise RequestCancelled
+
+    started = Event()
+    rig.ollama.on_pull = wait
+    rig.ollama.is_there = True
+    rig.start()
+    call = rig.send("console", "setup_get", part="model", model="qwen3:4b")
+    rig.wait(started.is_set)
+    with pytest.raises(RuntimeError, match="already"):
+        rig.ask("console", "setup_get", part="model", model="qwen3:4b")
+    rig.desk.stop_everything()
+    pump()
+    assert call not in rig.host.replies
+    rig.ask("console", "setup_stop", part="model")
+    rig.wait(lambda: call in rig.host.replies)
+    assert rig.host.replies[call] == (False, "Paused. Press Download to go on.")
+    assert rig.desk.settings.ollama_model == "qwen3:8b"
+
+
+def test_only_the_console_can_change_the_set_up(rig: Rig) -> None:
+    rig.start()
+    for op in ("setup", "setup_get", "setup_repair", "setup_ollama", "autostart", "ollama_site"):
+        with pytest.raises(RuntimeError, match="console"):
+            rig.ask("widget", op, part="speech", on=True)
+
+
+def test_autostart_goes_through_the_checks(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, audit_rows: Rows
+) -> None:
+    chosen: list[bool] = []
+    monkeypatch.setattr(pc, "start_with_windows", chosen.append)
+    rig.start()
+    rig.ask("console", "autostart", on=True)
+    rig.ask("console", "autostart", on=False)
+    assert chosen == [True, False]
+    assert "set_autostart" in {row["tool"] for row in audit_rows()}

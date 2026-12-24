@@ -29,6 +29,8 @@ from halo.safety.approval import ApprovalProvider, CardApprovalProvider
 from halo.safety.audit import AuditRecord
 from halo.store import Store
 from halo.ui.approval_card import ApprovalCard
+from halo.ui.crash_log import log_crashes
+from halo.ui.instance import Instance
 from halo.ui.overlay import Overlay
 from halo.ui.settings_dialog import SettingsDialog
 from halo.ui.theme import state_icon
@@ -179,9 +181,12 @@ class Engine(QObject):
         """Show it at once. Only for the thread of the windows."""
         self._bridge.message.emit(message)
 
-    def start(self) -> None:
+    def start(self, *, hidden: bool = False) -> None:
         self.tray.icon.show()
         self.controller.start()
+
+    def come_forward(self) -> None:
+        """Show the main window, because the user started Halo once more."""
 
     def close_windows(self) -> None:
         """Remove windows that would keep the application from quitting."""
@@ -337,9 +342,13 @@ class HaloApp(Engine):
     def notify(self, message: str) -> None:
         self.overlay.add_message(message)
 
-    def start(self) -> None:
-        self.overlay.show()
+    def start(self, *, hidden: bool = False) -> None:
+        self.overlay.setVisible(not hidden)
         super().start()
+
+    def come_forward(self) -> None:
+        self.overlay.show()
+        self.overlay.activateWindow()
 
     @Slot(str)
     def _submit(self, text: str) -> None:
@@ -384,7 +393,7 @@ def _collect_garbage() -> None:
             return
 
 
-def run_ui(build_router: RouterFactory) -> int:
+def run_ui(build_router: RouterFactory, *, hidden: bool = False) -> int:
     """Show the windows until the user quits. Raises ValueError if the settings are unusable."""
     with suppress(ImportError):
         # Qt only accepts it before the application exists.
@@ -397,6 +406,10 @@ def run_ui(build_router: RouterFactory) -> int:
     except ValueError as exc:
         QMessageBox.critical(None, "Halo cannot start", preferences.explain(exc))
         raise
+    instance = Instance(settings.data_dir)
+    if not instance.claim():
+        return 0
+    log_crashes(settings.data_dir / "logs")
     app.setQuitOnLastWindowClosed(False)
     app.setWindowIcon(state_icon(HaloState.IDLE))
     # Without a name of its own, the taskbar can show the icon of Python.
@@ -408,6 +421,8 @@ def run_ui(build_router: RouterFactory) -> int:
         app.quit()
 
     halo.tray.quit_requested.connect(leave)
+    instance.on("show", halo.come_forward)
+    instance.on("quit", leave)
 
     gc.disable()
     # Python handles Ctrl+C only while its own code runs, which this timer also makes sure of.
@@ -416,9 +431,10 @@ def run_ui(build_router: RouterFactory) -> int:
     ticker.timeout.connect(_collect_garbage)
     ticker.start(200)
 
-    halo.start()
+    halo.start(hidden=hidden)
     try:
         return app.exec()
     finally:
         halo.shut_down()
+        instance.release()
         gc.enable()

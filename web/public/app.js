@@ -785,6 +785,8 @@ function renderStatus() {
   }
   voiceUI?.update()
 }
+// Whether the first look at the settings has happened, which leads to the set-up if it is needed.
+let guided = false
 function renderSettings(data) {
   if (main && data.settings_recovery && !state?.settings_recovery)
     notify('Saved settings could not be read. Review Connections before saving.', true)
@@ -816,6 +818,8 @@ function renderSettings(data) {
       .replaceAll('+', ' ')
     $('#fire-status').textContent = k.firecrawl ? 'Firecrawl · Key available' : 'Connect Firecrawl'
     ui.config.render(state)
+    if (data.lacks_parts && !guided) ui.tab('connections', '', 'setup')
+    guided = true
   } else if (!elapsed) {
     $('.latency span').textContent = 'Model targeting'
   }
@@ -1415,6 +1419,9 @@ function event(kind, payload) {
       break
     case 'hand':
       ui?.config.hand(payload.points, payload.pose)
+      break
+    case 'download':
+      ui?.config.download(payload)
       break
     case 'swipe':
       ui?.turn(payload.to)

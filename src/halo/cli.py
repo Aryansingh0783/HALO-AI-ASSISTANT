@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from halo import __version__
 from halo.audio.devices import AudioDevice, AudioDeviceError, list_devices
+from halo.config import IS_PACKAGED
 
 if TYPE_CHECKING:
     from halo.actions.registry import ToolSpec
@@ -316,7 +317,7 @@ def _listen(*, mock: bool) -> int:
             print(summarize(loop.timings))
 
 
-def _ui(*, mock: bool) -> int:
+def _ui(*, mock: bool, hidden: bool) -> int:
     from functools import partial
 
     from pydantic_settings import SettingsError
@@ -324,10 +325,50 @@ def _ui(*, mock: bool) -> int:
     from halo.ui.app import run_ui
 
     try:
-        return run_ui(partial(_build_router, mock=mock))
+        return run_ui(partial(_build_router, mock=mock), hidden=hidden)
     except (ValueError, SettingsError) as exc:
         print(exc, file=sys.stderr)
         return 1
+
+
+def _quit() -> int:
+    from pydantic_settings import SettingsError
+    from PySide6.QtCore import QCoreApplication
+
+    from halo.config import Settings
+    from halo.ui.instance import quit_running
+
+    app = QCoreApplication([])
+    try:
+        ended = quit_running(Settings().data_dir)
+    except (ValueError, OSError, SettingsError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    finally:
+        del app
+    return 0 if ended else 1
+
+
+def _check() -> int:
+    from pydantic_settings import SettingsError
+
+    from halo.config import Settings
+    from halo.services.check import run_checks
+
+    try:
+        settings = Settings()
+        results = list(run_checks(settings))
+        report = "\n".join(map(str, results)) + "\n"
+        if IS_PACKAGED:
+            # The installed program has no console to print to.
+            folder = settings.data_dir / "logs"
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "check.txt").write_text(report, "utf-8")
+    except (ValueError, OSError, SettingsError) as exc:
+        report, results = f"{exc}\n", []
+    if sys.stdout is not None:
+        print(_printable(report), end="")
+    return 0 if results and all(result.ok for result in results) else 1
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -341,6 +382,9 @@ def _build_parser() -> argparse.ArgumentParser:
     listen.add_argument("--mock", action="store_true", help="use a keyword demo instead of a model")
     ui = commands.add_parser("ui", help="open the Halo window, with voice and approval cards")
     ui.add_argument("--mock", action="store_true", help="use a keyword demo instead of a model")
+    ui.add_argument("--hidden", action="store_true", help="show only the tray icon at first")
+    commands.add_parser("check", help="try speech, hand tracking and saved keys silently")
+    commands.add_parser("quit", help="end the running Halo window")
     commands.add_parser("mic-test", help="check the microphone and speech recognition")
     commands.add_parser("setup-voice", help="download the speech models, after asking")
     return parser
@@ -353,6 +397,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             stream.reconfigure(errors="replace")
 
     parser = _build_parser()
+    if argv is None and IS_PACKAGED:
+        # A double click on the installed program opens the window.
+        argv = sys.argv[1:] or ["ui"]
     args = parser.parse_args(argv)
     try:
         return _run(parser, args)
@@ -370,7 +417,11 @@ def _run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     if args.command == "listen":
         return _listen(mock=args.mock)
     if args.command == "ui":
-        return _ui(mock=args.mock)
+        return _ui(mock=args.mock, hidden=args.hidden)
+    if args.command == "check":
+        return _check()
+    if args.command == "quit":
+        return _quit()
     if args.command == "mic-test":
         return _mic_test()
     if args.command == "setup-voice":

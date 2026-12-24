@@ -10,14 +10,11 @@ from typing import Any, Literal
 from pydantic import Field
 
 from halo.actions.registry import ActionResult, ToolParams, ToolSpec
-from halo.audio.interfaces import SpeechError
-from halo.audio.models import download
 from halo.brain.provider import LLMError, LLMProvider, RequestCancelled
 from halo.safety.policy import RiskTier
 from halo.services.code import propose_change
 from halo.services.research import Table, research
 from halo.services.studio import create_image
-from halo.vision.hands import missing_hand_files
 
 MAX_SOURCE = 24_576
 _MODEL_ROWS = 20
@@ -44,11 +41,6 @@ class CodeParams(ToolParams):
 
 
 class ExportParams(ToolParams):
-    path: str
-    size: int
-
-
-class DownloadParams(ToolParams):
     path: str
     size: int
 
@@ -149,28 +141,6 @@ def export_spec(content: bytes) -> ToolSpec[ExportParams]:
         name="save_export",
         description="Save a copy from one of Halo's pages in the Downloads folder.",
         params=ExportParams,
-        tier=RiskTier.LOW,
-        handler=run,
-    )
-
-
-def hand_models_spec(models_dir: Path, cancelled: Cancelled) -> ToolSpec[DownloadParams]:
-    def stop_if_asked(_: int) -> None:
-        if cancelled():
-            raise SpeechError("Stopped.")
-
-    def run(params: DownloadParams) -> ActionResult:
-        try:
-            for file in missing_hand_files(models_dir):
-                download(file, models_dir, stop_if_asked)
-        except SpeechError as exc:
-            return ActionResult(ok=False, message=str(exc))
-        return ActionResult(ok=True, message="Hand tracking is ready.")
-
-    return ToolSpec(
-        name="download_hand_models",
-        description="Download the two files that find a hand in the camera picture.",
-        params=DownloadParams,
         tier=RiskTier.LOW,
         handler=run,
     )

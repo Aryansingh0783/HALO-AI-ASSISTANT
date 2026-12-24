@@ -14,7 +14,7 @@ import pytest
 from halo import cli
 from halo.audio import models, stt, tts, vad
 from halo.audio.interfaces import SpeechError
-from halo.audio.models import MODEL_FILES, ModelFile, download, missing_files
+from halo.audio.models import MODEL_FILES, ModelFile, download, missing_files, remove_damaged
 from halo.audio.stt import WHISPER_DIR, ParakeetSTT, WhisperSTT
 from halo.audio.tts import PiperTTS, speakable
 from halo.audio.vad import SileroVAD
@@ -32,14 +32,20 @@ def _file(body: bytes = _BODY) -> ModelFile:
     )
 
 
+class Reply(io.BytesIO):
+    """What a server answers, from the byte that was asked for."""
+
+    status = 200
+
+
 @pytest.fixture
 def served(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
     """Serve _BODY for every URL and record the URLs."""
     urls: list[str] = []
 
-    def urlopen(url: str, timeout: float) -> io.BytesIO:
-        urls.append(url)
-        return io.BytesIO(_BODY)
+    def urlopen(request: urllib.request.Request, timeout: float) -> Reply:
+        urls.append(request.full_url)
+        return Reply(_BODY)
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
     yield urls
@@ -59,7 +65,7 @@ def test_a_verified_download_is_kept(served: list[str], tmp_path: Path) -> None:
     assert progress == [len(_BODY)]
 
 
-@pytest.mark.parametrize("expected", [b"other weights", b"short", b"longer than what was served"])
+@pytest.mark.parametrize("expected", [b"other weights", b"short"])
 def test_a_wrong_download_is_not_kept(served: list[str], tmp_path: Path, expected: bytes) -> None:
     with pytest.raises(SpeechError, match="hash"):
         download(_file(expected), tmp_path, lambda _: None)
@@ -78,20 +84,54 @@ def test_a_failed_download_is_reported(monkeypatch: pytest.MonkeyPatch, tmp_path
 def test_a_connection_cut_mid_download_is_reported(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    class CutOff(io.BytesIO):
+    class CutOff(Reply):
         def read(self, _: int | None = -1) -> bytes:
             raise IncompleteRead(b"")
 
     monkeypatch.setattr(urllib.request, "urlopen", lambda *_, **__: CutOff())
     with pytest.raises(SpeechError, match="Could not download"):
         download(_file(), tmp_path, lambda _: None)
-    assert not list((tmp_path / "sub").iterdir())
+    assert not (tmp_path / "sub/m.onnx").exists()
+
+
+@pytest.mark.parametrize("resumes", [True, False])
+def test_a_download_goes_on_where_it_ended(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, resumes: bool
+) -> None:
+    asked: list[str | None] = []
+
+    def urlopen(request: urllib.request.Request, timeout: float) -> Reply:
+        asked.append(request.get_header("Range"))
+        if len(asked) == 1:
+            return Reply(_BODY[:5])
+        reply = Reply(_BODY[5:] if resumes else _BODY)
+        reply.status = 206 if resumes else 200
+        return reply
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    with pytest.raises(SpeechError, match="ended early"):
+        download(_file(), tmp_path, lambda _: None)
+    assert missing_files(tmp_path, [_file()])
+    download(_file(), tmp_path, lambda _: None)
+    assert asked == [None, "bytes=5-"]
+    assert [path.name for path in (tmp_path / "sub").iterdir()] == ["m.onnx"]
+    assert (tmp_path / "sub/m.onnx").read_bytes() == _BODY
+
+
+def test_only_damaged_files_are_removed(served: list[str], tmp_path: Path) -> None:
+    whole, damaged = _file(), _file().model_copy(update={"path": "sub/other.onnx"})
+    for file in (whole, damaged):
+        download(file, tmp_path, lambda _: None)
+    assert remove_damaged(tmp_path, [whole, damaged]) == []
+    (tmp_path / damaged.path).write_bytes(_BODY[::-1])
+    assert remove_damaged(tmp_path, [whole, damaged]) == [damaged]
+    assert missing_files(tmp_path, [whole, damaged]) == [damaged]
 
 
 def test_a_locked_partial_file_is_reported(served: list[str], tmp_path: Path) -> None:
     (tmp_path / "sub").mkdir()
     with (
-        (tmp_path / "sub/m.onnx.part").open("wb"),
+        (tmp_path / f"sub/m.onnx.{_file().sha256[:8]}.part").open("wb"),
         pytest.raises(SpeechError, match="Could not download"),
     ):
         download(_file(), tmp_path, lambda _: None)

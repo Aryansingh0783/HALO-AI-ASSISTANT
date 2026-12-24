@@ -92,38 +92,71 @@ def missing_files(models_dir: Path, files: Sequence[ModelFile] | None = None) ->
     return [file for file in files or MODEL_FILES if not is_present(file)]
 
 
+def remove_damaged(
+    models_dir: Path,
+    files: Sequence[ModelFile] | None = None,
+    cancelled: Callable[[], bool] = lambda: False,
+) -> list[ModelFile]:
+    """Compare every file with its hash, and delete those that differ so they load again."""
+    damaged = []
+    for file in files or MODEL_FILES:
+        path = models_dir / file.path
+        if cancelled():
+            raise SpeechError("Stopped.")
+        if not path.is_file():
+            continue
+        try:
+            with path.open("rb") as content:
+                digest = hashlib.file_digest(content, "sha256").hexdigest()
+            if digest != file.sha256:
+                path.unlink()
+                damaged.append(file)
+        except OSError as exc:
+            raise SpeechError(f"Could not check {file.path}: {exc}") from exc
+    return damaged
+
+
 def require(models_dir: Path, *paths: str) -> None:
     missing = {file.path for file in missing_files(models_dir)}
     if any(name.startswith(path) for path in paths for name in missing):
         raise SpeechError(
-            f"Speech models are missing from {models_dir}. Run `halo setup-voice` first."
+            "The speech files are missing. Download them in Connections, Set-up, "
+            "or with `halo setup-voice`."
         )
 
 
 def download(file: ModelFile, models_dir: Path, progress: Callable[[int], None]) -> None:
-    """Fetch one file. It gets its final name only once its hash is correct."""
+    """Fetch one file, from where an earlier try ended. It gets its name once its hash is right."""
     target = models_dir / file.path
-    partial = target.with_name(target.name + ".part")
+    partial = target.with_name(f"{target.name}.{file.sha256[:8]}.part")
     digest = hashlib.sha256()
     received = 0
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        with (
-            urllib.request.urlopen(file.url, timeout=_TIMEOUT_S) as response,  # noqa: S310
-            partial.open("wb") as output,
-        ):
-            # Reading one byte past the expected size is enough to notice a wrong file.
-            while chunk := response.read(min(_CHUNK, file.size + 1 - received)):
-                output.write(chunk)
-                digest.update(chunk)
-                received += len(chunk)
-                progress(received)
+        if partial.is_file() and partial.stat().st_size < file.size:
+            with partial.open("rb") as earlier:
+                while chunk := earlier.read(_CHUNK):
+                    digest.update(chunk)
+                    received += len(chunk)
+        headers = {"Range": f"bytes={received}-"} if received else {}
+        request = urllib.request.Request(file.url, headers=headers)  # noqa: S310
+        with urllib.request.urlopen(request, timeout=_TIMEOUT_S) as response:  # noqa: S310
+            if received and response.status != 206:
+                digest, received = hashlib.sha256(), 0
+            with partial.open("ab" if received else "wb") as output:
+                # Reading one byte past the expected size is enough to notice a wrong file.
+                while chunk := response.read(min(_CHUNK, file.size + 1 - received)):
+                    output.write(chunk)
+                    digest.update(chunk)
+                    received += len(chunk)
+                    progress(received)
+        if received < file.size:
+            raise SpeechError(f"The download of {file.path} ended early. Try again to go on.")
         if received != file.size or digest.hexdigest() != file.sha256:
+            # A virus scanner may still hold the file. The next download overwrites it.
+            with contextlib.suppress(OSError):
+                partial.unlink(missing_ok=True)
             raise SpeechError(f"{file.path} does not match its expected hash. Nothing was kept.")
         partial.replace(target)
     except (OSError, HTTPException) as exc:
         raise SpeechError(f"Could not download {file.path}: {exc}") from exc
-    finally:
-        # A virus scanner may still hold the file. The next download overwrites it.
-        with contextlib.suppress(OSError):
-            partial.unlink(missing_ok=True)

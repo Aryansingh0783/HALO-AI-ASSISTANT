@@ -12,7 +12,7 @@ The user then asked for a complete overhaul. Its stages replace phases 5 to 8; s
 - [x] Stage 3: Hands-free (check with a real voice still to do, see below)
 - [x] Stage 4: Memory and daily tools (check with sound still to do, see below)
 - [x] Stage 5: Hand gestures (check with a real hand still to do, see below)
-- [ ] Stage 6: Installer
+- [x] Stage 6: Installer (check on another PC still to do, see `docs/TEST_REPORT.md`)
 
 ## Decisions
 These may make the safety invariants in `docs/BUILD_PROMPT.md` stricter, never looser. Only the user can
@@ -246,8 +246,17 @@ microphone stream and the offline demo model. 7 turns, from key release:
 - `halo listen` writes every turn to `data/latency.jsonl` and prints the medians on exit.
 
 ## Next
-Stage 6: installer.
-- Starting Ollama automatically belongs to it.
+Let the AI see a picture of the screen, asked for by the user on 2026-12-24.
+
+## Stage 6 decisions
+- One folder made by PyInstaller, packed by Inno Setup, for the current user only. A single file would unpack
+  700 MB at every start.
+- The installer writes the data folder into `data-folder.txt` next to the program. Without it, `%LOCALAPPDATA%\Halo`.
+- The Setup.exe is not published: it is unsigned, Halo has no licence yet, and Piper is GPL-3.0-or-later, whose
+  terms a published program would have to meet. The name also has to be checked first, see `docs/OVERHAUL.md`.
+- Stop, Esc and a fist leave downloads alone, because they are for what Halo does. Pause ends one.
+- Halo starts Ollama only from its two usual folders, and ends it only if it started it.
+- The crash log has the kind and place of an error but not its message, which could hold what the user said.
 
 ## Stage 5 checks
 A drawn hand was found at five angles and three sizes, on average within 8 % of a palm width of its drawn points.

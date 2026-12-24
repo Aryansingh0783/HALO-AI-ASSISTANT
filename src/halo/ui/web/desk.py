@@ -48,13 +48,14 @@ from halo.safety.audit import AuditLogger, AuditRecord, contains_secret, redact_
 from halo.safety.policy import RiskTier, SafetyPolicy
 from halo.services.code import holds_key
 from halo.services.models import list_models, open_provider, test_model
+from halo.services.pc import Ollama
 from halo.services.research import Format, Table, export_table
 from halo.store import ChatTurn, Reminder, Store, timestamp
 from halo.ui.app import Engine, RouterFactory
 from halo.ui.approval_card import ApprovalCard, describe_arguments
 from halo.ui.settings_dialog import device_names
 from halo.ui.theme import title_of, visible
-from halo.ui.web import panels
+from halo.ui.web import panels, setup
 from halo.ui.web.host import WebHost, to_logical
 from halo.ui.web.placement import BAR_WIDTH, MAX_BAR, MIN_BAR, VIEWS, card_height
 from halo.ui.web.prefs import (
@@ -208,6 +209,8 @@ class _Job:
     caller: Caller | None
     done: Callable[[Any], object]
     stopped: Event = field(default_factory=Event)
+    # Stop and Esc are for what Halo does, and not for a large download.
+    lasts: bool = False
 
 
 @dataclass(eq=False, slots=True)
@@ -238,6 +241,8 @@ class Desk(Engine):
     _table_ready = Signal(object, str)
     _image_ready = Signal(str, str)
     _mic_level = Signal(object)
+    # The part, and how many bytes of how many. As floats, because an int of Qt ends at 2 GB.
+    _download_moved = Signal(str, float, float)
 
     def __init__(
         self,
@@ -250,6 +255,7 @@ class Desk(Engine):
         downloads: Path | None = None,
         backend: OSBackend | None = None,
         open_camera: "Callable[[Path], HandCamera] | None" = None,
+        ollama: Ollama | None = None,
     ) -> None:
         super().__init__(build_router, settings, store)
         self.store = store
@@ -298,6 +304,10 @@ class Desk(Engine):
         self._camera: HandCamera | None = None
         self._camera_state = {"state": "off", "message": ""}
         self._watches_hand = False
+        self._ollama = ollama or Ollama()
+        self._downloads_running: dict[str, _Job] = {}
+        # How far each download is, and its size, in bytes.
+        self._loads: dict[str, list[int]] = {}
         self._mic_count = 0
         self._mic_retry_at = 0.0
         self._mic_delay = _MIC_RETRY_S
@@ -324,6 +334,7 @@ class Desk(Engine):
             (self._table_ready, self._add_table),
             (self._image_ready, self._open_image),
             (self._mic_level, self._on_mic_level),
+            (self._download_moved, self._on_download),
         ):
             signal.connect(slot, queued)
         host.called.connect(self._on_call)
@@ -336,7 +347,7 @@ class Desk(Engine):
         self.tray.settings_requested.connect(self.show_settings)
         QGuiApplication.styleHints().colorSchemeChanged.connect(self._follow_theme)
 
-    def start(self) -> None:
+    def start(self, *, hidden: bool = False) -> None:
         self._mic_check.start()
         self._clock.start()
         self._read_keys()
@@ -344,9 +355,17 @@ class Desk(Engine):
         self._follow_theme()
         self.host.load()
         self.tray.icon.show()
-        self.reveal()
+        if not hidden:
+            self.reveal()
+            if self._lacks_parts:
+                self.host.show_console()
+        if self.settings.llm_provider == "ollama" and self._ollama.program() is not None:
+            self._run_job(None, self._start_ollama, lambda _: None)
         self.controller.start()
         self._follow_camera()
+
+    def come_forward(self) -> None:
+        self.host.show_console()
 
     def close_windows(self) -> None:
         self._deny_card()
@@ -360,6 +379,7 @@ class Desk(Engine):
         self._meter.stop()
         self._clock.stop()
         self.controller.shut_down()
+        self._ollama.close()
         for request in self._requests.values():
             self._refuse_caller(request, "Halo is closing.")
         self.fallback_card.hide()
@@ -441,6 +461,7 @@ class Desk(Engine):
             "cost": [0, 0, 0],
             "appearance": appearance(self.settings.theme),
             "microphones": self._microphones,
+            "lacks_parts": self._lacks_parts,
             "camera": self._camera_state | {"ready": self._can_see_hands()},
         }
 
@@ -1291,20 +1312,92 @@ class Desk(Engine):
         self._watches_hand = data.get("on") is True
         return None
 
-    def _op_get_hand_models(self, caller: Caller, data: Data) -> object:
-        folder = self.settings.models_dir
-        args = {"path": str(folder), "size": sum(f.size for f in missing_hand_files(folder))}
+    # Set-up
 
-        def done(_: object) -> None:
+    @property
+    def _lacks_parts(self) -> bool:
+        return not setup.is_ready(self.settings, "speech")
+
+    def _op_setup(self, caller: Caller, data: Data) -> object:
+        settings, ollama = self.settings, self._ollama
+        return self._run_job(
+            caller, lambda _: setup.status(settings, ollama), lambda s: s | {"busy": self._loads}
+        )
+
+    def _op_setup_get(self, caller: Caller, data: Data) -> object:
+        part, settings = data.get("part"), self.settings
+        if part not in ("speech", "hands", "model"):
+            raise Refused("Choose what to download")
+        if part in self._downloads_running:
+            raise Refused("This is already being downloaded")
+        model = data.text("model", 180) if part == "model" else ""
+
+        def tell(done: int, total: int) -> None:
+            self._download_moved.emit(part, done, total)
+
+        def work(stop: Callable[[], bool]) -> ActionResult:
+            if part == "model":
+                spec: ToolSpec[Any] = setup.model_spec(self._ollama, tell, stop)
+                return self._use_tool(spec, {"model": model}, "Set-up page", stop)
+            return self._use_tool(
+                setup.files_spec(settings, tell, stop), {"part": part}, "Set-up page", stop
+            )
+
+        def done(result: ActionResult) -> object:
+            if part == "model":
+                self._change({"ollama_model": model})
+            elif part == "speech":
+                self.controller.restart()
             self._follow_camera()
             self._send_settings()
+            return {"message": result.message}
 
+        self._loads[part] = [0, 0]
+        self._downloads_running[part] = self._start_job(caller, work, done, lasts=True)
+        return LATER
+
+    def _op_setup_stop(self, caller: Caller, data: Data) -> object:
+        if job := self._downloads_running.get(str(data.get("part"))):
+            job.stopped.set()
+        return None
+
+    @Slot(str, float, float)
+    def _on_download(self, part: str, done: float, total: float) -> None:
+        if part in self._loads:
+            self._loads[part] = [int(done), int(total)]
+            self._tell("download", {"part": part, "done": done, "total": total}, "console")
+
+    def _forget_download(self, job: _Job) -> None:
+        for part, running in list(self._downloads_running.items()):
+            if running is job:
+                del self._downloads_running[part], self._loads[part]
+
+    def _op_setup_ollama(self, caller: Caller, data: Data) -> object:
+        return self._run_job(caller, self._start_ollama, lambda _: None)
+
+    def _start_ollama(self, stop: Callable[[], bool]) -> ActionResult:
+        return self._use_tool(setup.start_spec(self._ollama, stop), {}, "Set-up", stop)
+
+    def _op_ollama_site(self, caller: Caller, data: Data) -> object:
+        self._open_page("https://ollama.com/download/windows")
+        return None
+
+    def _op_setup_repair(self, caller: Caller, data: Data) -> object:
+        if self._downloads_running:
+            raise Refused("Wait for the download first")
+        settings = self.settings
         return self._run_job(
             caller,
-            lambda stop: self._use_tool(
-                panels.hand_models_spec(folder, stop), args, "Gestures page", stop
-            ),
-            done,
+            lambda stop: self._use_tool(setup.repair_spec(settings, stop), {}, "Set-up page", stop),
+            lambda result: {"message": result.message},
+        )
+
+    def _op_autostart(self, caller: Caller, data: Data) -> object:
+        on = data.get("on") is True
+        return self._run_job(
+            caller,
+            lambda stop: self._use_tool(setup.autostart_spec(), {"on": on}, "Set-up page", stop),
+            lambda _: None,
         )
 
     @Slot(str)
@@ -1536,8 +1629,10 @@ class Desk(Engine):
         caller: Caller | None,
         work: Callable[[Callable[[], bool]], Any],
         done: Callable[[Any], object],
+        *,
+        lasts: bool = False,
     ) -> _Job:
-        job = _Job(caller, done)
+        job = _Job(caller, done, lasts=lasts)
         self._jobs.append(job)
 
         def run() -> None:
@@ -1568,6 +1663,7 @@ class Desk(Engine):
         if job not in self._jobs:
             return
         self._jobs.remove(job)
+        self._forget_download(job)
         if job.caller is None:
             if ok or job is self._mic_test:
                 job.done(result)
@@ -1580,6 +1676,8 @@ class Desk(Engine):
 
     def _stop_jobs(self) -> None:
         for job in list(self._jobs):
+            if job.lasts and not self._quitting:
+                continue
             job.stopped.set()
             if job.caller is not None:
                 self._jobs.remove(job)

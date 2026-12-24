@@ -20,6 +20,7 @@ Windows-first voice assistant. Python 3.12, `uv`, pytest/ruff/mypy (strict).
 - `src/halo/actions/`: registry, tools (listed in `catalog.py`) and the Windows backend
 - `src/halo/safety/`: policy, approval, audit, file sandbox
 - `src/halo/ui/`: overlay, approval card, tray, settings
+- `installer/`: the packaged program and Setup.exe (`installer/build.ps1`)
 - `tests/`: headless, with faked audio/LLM/OS
 
 ## Invariants

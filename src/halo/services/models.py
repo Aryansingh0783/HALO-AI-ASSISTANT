@@ -9,7 +9,7 @@ import httpx2
 from halo.brain.interrupt import interruptible
 from halo.brain.openai_provider import NAMES, OPENAI_URL, Kind, OpenAIProvider, connect
 from halo.brain.provider import LLMError, LLMProvider, never_cancelled
-from halo.config import DEVICE_ONLY, PROJECT_ROOT, Settings, is_cloud_name, is_model_name
+from halo.config import DEVICE_ONLY, ENV_PATH, Settings, is_cloud_name, is_model_name
 from halo.credentials import load_key
 from halo.safety.audit import contains_secret
 from halo.services.http import StatusError, request_json
@@ -46,7 +46,7 @@ def _ready_key(settings: Settings, key: str | None) -> str | None:
     if settings.llm_provider == "anthropic":
         raise ValueError(
             "No Anthropic API key. Add one in the settings window of `halo ui`, or set "
-            f"ANTHROPIC_API_KEY in {PROJECT_ROOT / '.env'}. "
+            f"ANTHROPIC_API_KEY in {ENV_PATH}. "
             "Or choose the free model on this PC there. To try Halo without a model, add --mock."
         )
     name = "OpenAI" if settings.llm_provider == "openai" else settings.compatible_url

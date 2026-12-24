@@ -2,7 +2,9 @@
 
 import ctypes
 import json
+import os
 import re
+import sys
 from pathlib import Path, PureWindowsPath
 from typing import Annotated, Any, Literal, Self
 
@@ -28,9 +30,25 @@ from halo.safety.policy import Decision
 from halo.safety.sandbox import is_sensitive, parse_path
 from halo.services.addresses import loopback_base, public_base
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+def _installed_home(program: Path) -> Path:
+    """Return the data folder that was chosen in the installer, which updates never touch."""
+    try:
+        chosen = Path((program / "data-folder.txt").read_text("utf-8-sig").strip())
+    except (OSError, UnicodeDecodeError):
+        chosen = Path()
+    if chosen.is_absolute() and not chosen.is_relative_to(program):
+        return chosen
+    return Path(os.environ["LOCALAPPDATA"]) / "Halo"
+
+
+IS_PACKAGED = bool(getattr(sys, "frozen", False))
+# The folder of the program, which the file tools cannot reach.
+PROJECT_ROOT = Path(sys.executable).parent if IS_PACKAGED else Path(__file__).resolve().parents[2]
+DATA_HOME = _installed_home(PROJECT_ROOT) if IS_PACKAGED else PROJECT_ROOT / "data"
+ENV_PATH = (DATA_HOME if IS_PACKAGED else PROJECT_ROOT) / ".env"
 # Written by the settings window. The file tools cannot reach it.
-SAVED_PATH = PROJECT_ROOT / "data" / "settings.json"
+SAVED_PATH = DATA_HOME / "settings.json"
 # An address can carry data out, so text that tricks the model must not be able to open one.
 _SHIPPED_OVERRIDES = {
     "open_url": Decision.ASK,
@@ -96,7 +114,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="HALO_",
         # Anchored to the project so a .env in the current directory cannot change the allowlist.
-        env_file=PROJECT_ROOT / ".env",
+        env_file=ENV_PATH,
         env_file_encoding="utf-8",
         env_ignore_empty=True,
         extra="forbid",
@@ -132,7 +150,7 @@ class Settings(BaseSettings):
     full_control: bool = False
     # How fast VoiceStudio speaks. 1 is normal.
     voice_speed: float = Field(default=1.0, ge=0.5, le=2.0)
-    data_dir: Path = PROJECT_ROOT / "data"
+    data_dir: Path = DATA_HOME
     # Programs that are not in the Start menu, or that need another name. Installed apps are found
     # without it.
     allowed_apps: dict[str, Annotated[str, AfterValidator(_check_executable)]] = Field(
