@@ -34,7 +34,7 @@ def call() -> tuple[Rig, list[Line]]:
 
 
 def take_turn(loop: VoiceLoop, start: float, asker: StubAsker) -> bool:
-    turn = loop._next_in_call()
+    turn = loop._next_hands_free()
     if turn is None:
         return False
     turn.pressed = start + 0.4
@@ -67,7 +67,7 @@ def test_a_muted_call_hears_nothing(call: tuple[Rig, list[Line]]) -> None:
 def test_muting_during_a_sentence_stops_listening_there(call: tuple[Rig, list[Line]]) -> None:
     rig, _ = call
     rig.loop.start_call()
-    turn = rig.loop._next_in_call()
+    turn = rig.loop._next_hands_free()
     assert turn is not None
     turn.pressed = rig.start
     rig.loop.mute(True)

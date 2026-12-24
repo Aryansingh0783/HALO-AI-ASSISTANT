@@ -23,7 +23,7 @@ from jarvis import __version__, credentials, preferences
 from jarvis.actions.memory import forget_memory_spec, save_memory_spec
 from jarvis.actions.registry import ActionRegistry, ToolSpec
 from jarvis.actions.screen import Target
-from jarvis.audio.devices import AudioDeviceError, devices_in_use, list_devices
+from jarvis.audio.devices import AudioDeviceError, count_microphones, devices_in_use, list_devices
 from jarvis.audio.interfaces import SpeechError
 from jarvis.audio.levels import BANDS, Levels
 from jarvis.audio.loop import VoiceLoop, is_stop_phrase
@@ -64,6 +64,9 @@ TABLE_FORMATS: dict[str, Format] = {"csv": "csv", "tsv": "tsv", "json": "json", 
 _MAX_TABLES = 5
 _METER_MS = 33
 _ACK_MS = 45_000
+_MIC_CHECK_MS = 5000
+# Between attempts to open a lost microphone again, unless one was plugged in.
+_MIC_RETRY_S, _MAX_MIC_RETRY_S = 30.0, 900.0
 _BUSY = "Finish the current task first"
 _STALE = "Settings changed in another window. Refresh and review your changes."
 _MODES = {
@@ -101,7 +104,10 @@ _TIERS = {
     RiskTier.FORBIDDEN: "Forbidden",
 }
 # These need new audio or a new talk key. Everything else only needs a new assistant.
-_AUDIO = {"microphone", "input_device", "output_device", "voice", "ptt_key", "stt_engine"}
+_AUDIO = {
+    *("microphone", "wake_word", "input_device", "output_device"),
+    *("voice", "ptt_key", "stt_engine"),
+}
 _COSMETIC = {"theme", "display_name", "timezone", "onboarded", "start_muted"}
 _TABS = {"session", "voice", "research", "studio", "memory", "code", "connections"}
 _IMAGE = re.compile(r"data:image/(?:png|jpeg|webp);base64,")
@@ -258,6 +264,12 @@ class Desk(Engine):
         self._meter = QTimer(self)
         self._meter.setInterval(_METER_MS)
         self._meter.timeout.connect(self._send_levels)
+        self._mic_check = QTimer(self)
+        self._mic_check.setInterval(_MIC_CHECK_MS)
+        self._mic_check.timeout.connect(self._recover_microphone)
+        self._mic_count = 0
+        self._mic_retry_at = 0.0
+        self._mic_delay = _MIC_RETRY_S
         place = store.place()
         pin, width = place.get("pin"), place.get("width")
         self._pin: tuple[float, float] | None = (float(pin[0]), float(pin[1])) if pin else None
@@ -294,6 +306,7 @@ class Desk(Engine):
         QGuiApplication.styleHints().colorSchemeChanged.connect(self._follow_theme)
 
     def start(self) -> None:
+        self._mic_check.start()
         self._read_keys()
         self._run_job(None, _microphone_names, self._set_microphones)
         self._follow_theme()
@@ -1360,11 +1373,36 @@ class Desk(Engine):
             )
             return str(result)
 
+        if self._loop is not None:
+            self._loop.rest(True)
         self._mic_test = self._start_job(None, run, self._end_mic_test)
         return None
 
+    @Slot()
+    def _recover_microphone(self) -> None:
+        """Nobody presses anything to say "Hey Jarvis", so a lost microphone is looked for again."""
+        if not (self.settings.microphone and self.settings.wake_word):
+            return
+        count, now = count_microphones(), time.monotonic()
+        is_lost = self._loop is not None and self._loop.microphone_lost
+        if not (is_lost or self._microphone_problem):
+            self._mic_count = count
+            if now > self._mic_retry_at + _MIC_RETRY_S:
+                self._mic_delay = _MIC_RETRY_S
+            return
+        if self._page_state() != "idle" or self._mic_test is not None or self.controller.opening:
+            return
+        is_new = count != self._mic_count
+        self._mic_count = count
+        if count and (is_new or now >= self._mic_retry_at):
+            self._mic_retry_at = now + self._mic_delay
+            self._mic_delay = min(2 * self._mic_delay, _MAX_MIC_RETRY_S)
+            self.controller.restart()
+
     def _end_mic_test(self, result: object) -> None:
         self._mic_test = None
+        if self._loop is not None:
+            self._loop.rest(False)
         self._on_mic_level({"active": False, "level": 0, "message": str(result)})
 
     @Slot(object)

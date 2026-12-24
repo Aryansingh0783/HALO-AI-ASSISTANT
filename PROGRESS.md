@@ -9,7 +9,7 @@
 The user then asked for a complete overhaul. Its stages replace phases 5 to 8; see `docs/OVERHAUL.md`.
 - [x] Stage 1: Local AI, instant commands, restart and shutdown
 - [x] Stage 2: Hover interface (check on the real screen still to do, see below)
-- [ ] Stage 3: Hands-free
+- [x] Stage 3: Hands-free (check with a real voice still to do, see below)
 - [ ] Stage 4: Memory and daily tools
 - [ ] Stage 5: Hand gestures
 - [ ] Stage 6: Installer
@@ -181,6 +181,23 @@ Overhaul stage 2:
 - If the web engine is missing, `jarvis ui` opens the plain windows of Phase 4.
 - New dependency: `pyside6-webengine` (LGPL, about 340 MB on disk).
 
+Overhaul stage 3:
+- "Hey Jarvis" is found in the text that Parakeet recognises, not by a wake model. That needs no download
+  and no licence, and checking 15 s of other speech takes about 0.2 s. Close misspellings also count.
+  The name alone does not, because people also talk about Jarvis.
+- It is off until the user turns it on in Connections, because Jarvis then recognises everything that is
+  said near the PC. Speech without the phrase is not shown, logged or sent anywhere.
+- After an answer, more can be said for 6 s without the phrase, at most 5 times in a row, and not while
+  another program plays sound, because the microphone would hear a song or film as a request.
+- "Go to sleep", "stop listening" and "that's all" end that, and also a call. The phrase works again at once.
+- A microphone that stops sending turns only the phrase off, not the session. The app looks for it again when
+  one is plugged in, or after 30 s, then after longer and longer pauses.
+- Talk without a pause is cut after 15 s. If the phrase is in it, Jarvis listens up to 15 s more, and otherwise
+  hears the last 1.5 s again, so that neither the phrase nor the request is split.
+- The microphone test pauses the phrase, because the test sentence would be carried out.
+- Jarvis does not listen while it speaks, so "Hey Jarvis" cannot interrupt an answer. Esc and the talk
+  key can.
+
 ## Phase 2 measurements
 Real microphone and speaker timing, key polling and models, with a recorded question fed into the
 microphone stream and the offline demo model. 7 turns, from key release:
@@ -191,9 +208,15 @@ microphone stream and the offline demo model. 7 turns, from key release:
 - `jarvis listen` writes every turn to `data/latency.jsonl` and prints the medians on exit.
 
 ## Next
-Stage 3: hands-free. Calls without the talk key already work from the page; the wake word is missing.
+Stage 4: memory and daily tools.
 - "Play" and "pause" still send the same toggle key. Give them separate commands.
 - Starting Ollama automatically belongs to stage 6.
+
+## Stage 3 checks
+A spoken scene from the synthetic voice, in real time, with the real speech detection and recognition:
+talk before the phrase was ignored, requests with the phrase, after the chime and after an answer
+arrived about 0.5 s after the last word, and "that's all" ended the conversation. None of ten phrases that
+sound similar woke Jarvis.
 
 ## Stage 2 checks
 The real pages, windows, `desk.py`, controller and router ran together without a visible screen and with
@@ -234,6 +257,8 @@ The demo for the user, in `jarvis chat --mock` in Windows Terminal, answering `y
 `stop`.
 
 ## Not yet checked
+- Stage 3 with a real voice and microphone: from across the room, with music on, with an accent, and how
+  often a television wakes Jarvis.
 - Stage 2 on the real screen: transparency, dragging, resizing, display scaling, the global shortcut and
   the look with the graphics card in use; the microphone, a call and the local AI in the new windows.
 - Stage 2 with real services: OpenAI, OpenRouter, LM Studio, Firecrawl and Google. The field and model

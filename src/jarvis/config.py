@@ -148,6 +148,8 @@ class Settings(BaseSettings):
     stt_engine: Literal["parakeet", "whisper"] = "parakeet"
     # Off means that the app window never opens the microphone.
     microphone: bool = True
+    # Listens for "Hey Jarvis" all the time. Other speech is recognised on this PC and forgotten.
+    wake_word: bool = False
     # "voicestudio" uses the VoiceStudio app on this PC, and "john" while that is not running.
     voice: Literal["voicestudio", "john", "off"] = "john"
     voicestudio_url: Annotated[str, AfterValidator(loopback_base)] = "http://127.0.0.1:3900/v1"

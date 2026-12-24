@@ -34,7 +34,7 @@ _FIXED: dict[str, Any] = {
     "budget": 1.0,
 }
 _NAMES = {"anthropic": "Anthropic API", "openai": "OpenAI API", "compatible": "Compatible API"}
-_SAME = ("local_only", "start_muted", "onboarded", "display_name", "timezone", "theme")
+_SAME = ("local_only", "wake_word", "start_muted", "onboarded", "display_name", "timezone", "theme")
 _MODEL_FIELDS = {
     "openai": "openai_model",
     "anthropic": "anthropic_model",

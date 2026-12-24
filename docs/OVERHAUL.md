@@ -43,7 +43,7 @@ Each stage ends with working software, tests, a check on the real PC and a commi
    Left out: Google Workspace, the phone companion, the connection for other AI apps, signing in with a
    ChatGPT or Claude subscription, and Hover's cloud voices. Hover's mode without approval became
    "Read only", because approval prompts stay.
-3. **Hands-free.** "Hey Jarvis" by wake model, then a check of the recognised text; muted while speaking;
+3. **Hands-free.** "Hey Jarvis" found in the recognised text, without a wake model; muted while speaking;
    follow-up window; chime; sleep and wake.
 4. **Memory and daily tools.** Notes exist since stage 2, unencrypted. Edit and export; reminders,
    timers, alarms, to-do; weather (off until a city is set); calculations and units; daily briefing.
@@ -68,12 +68,11 @@ Computer use from the old Phase 6 came with stage 2, one approved step at a time
 - Notes: the audit log records the whole request, so an encrypted note would still be readable there.
   Hide the request for these tools. Offer an export, since a key tied to Windows does not move to a new PC.
 - Weather needs two tools: the saved city without a question, and any other city with one.
-- The installer lets the user choose the data folder. Settle the wake model's licence before stage 3.
+- The installer lets the user choose the data folder.
 
 ## Open before anything is published
 - Piper is GPL-3.0-or-later: publish the project under a compatible licence, or replace Piper.
 - J.A.R.V.I.S. is a Marvel/Disney character name. Choose a public name and an original logo.
-- The ready-made "hey_jarvis" wake model is believed to be non-commercial. Check, or train our own.
 - Terms of the voices, Parakeet and Open-Meteo for a public, monetised release.
 - An unsigned installer triggers Windows warnings. Signing costs money.
 - Clean Windows 10 and 11 tests need virtual machines.

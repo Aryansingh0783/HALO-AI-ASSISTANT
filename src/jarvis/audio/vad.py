@@ -73,7 +73,10 @@ class SileroVAD:
 @dataclass(frozen=True, slots=True)
 class Utterance:
     samples: Samples
+    speech_start: float
     speech_end: float
+    # The time limit ended it, not a silence.
+    cut: bool = False
 
 
 class UtteranceSegmenter:
@@ -86,11 +89,13 @@ class UtteranceSegmenter:
         frames: Iterable[Frame],
         released: Callable[[], float | None] | None = None,
         is_complete: Callable[[Samples], bool] = lambda _: False,
+        goes_on: Callable[[Samples], bool] = lambda _: False,
     ) -> Utterance | None:
         """Return the speech in `frames`, or None if there was too little of it.
 
         With `released`, the talk key decides when the utterance ends, so the user may pause.
         Without it, a silence ends the utterance, or a shorter one if `is_complete` agrees.
+        At the time limit, `goes_on` can double it once.
         """
         self._vad.reset()
         kept: list[Frame] = []
@@ -99,6 +104,8 @@ class UtteranceSegmenter:
         spoken = 0
         speaking = False
         settled: float | None = None
+        limit = MAX_UTTERANCE_S
+        cut = False
         for frame in frames:
             kept.append(frame)
             probability = self._vad.probability(frame.samples)
@@ -127,12 +134,17 @@ class UtteranceSegmenter:
                     break
                 del kept[: -_frames(PRE_ROLL_S)]
                 first, spoken = None, 0
-            if len(kept) >= _frames(PRE_ROLL_S + MAX_UTTERANCE_S):
+            if len(kept) >= _frames(PRE_ROLL_S + limit):
+                is_first = limit == MAX_UTTERANCE_S and first is not None
+                if is_first and goes_on(_join(kept, first or 0, last)):
+                    limit *= 2
+                    continue
+                cut = True
                 break
 
         if first is None or spoken < _frames(MIN_SPEECH_S):
             return None
-        return Utterance(_join(kept, first, last), kept[last].end)
+        return Utterance(_join(kept, first, last), kept[first].end - FRAME_S, kept[last].end, cut)
 
 
 def _join(kept: list[Frame], first: int, last: int) -> Samples:

@@ -13,8 +13,8 @@ Files, credentials, messages, money, and control of the user's desktop session.
 | Requests or tool results leaving the PC | The default AI runs here: a fixed loopback address, no proxy, no redirects, and models that Ollama would run remotely are refused. It never falls back to Claude |
 | Losing work through restart or shutdown | Approval on screen every time, with a warning; programs are never forced to close |
 | Being asked again until the user gives in | An action that was refused is not asked about again in the same request |
-| Speech from TV, music or other people | Voice never approves Tier 2 or 3; pressing the talk key at an approval prompt denies it |
-| Always-open microphone while `jarvis listen` or `jarvis ui` runs | Only the last 5 s are held, in memory; speech is recognised locally and only after a key press; the transcript goes to the chosen AI, by default on this PC; the settings window can keep it closed |
+| Speech from TV, music or other people | "Hey Jarvis" is off by default. Anyone near the PC can say it, and in Full control nothing asks. Voice never approves Tier 2 or 3; pressing the talk key at an approval prompt denies it |
+| Always-open microphone while `jarvis listen` or `jarvis ui` runs | Only the last 5 s are held, in memory; speech is recognised locally and only after a key press, during a call, or all the time if the user turned on "Hey Jarvis", and then speech without that phrase is forgotten at once; the transcript goes to the chosen AI, by default on this PC; the settings window can keep it closed |
 | Global key monitoring | Polls only the talk key and Esc; no keyboard hook |
 | Tampered speech models | Pinned revision and SHA-256, checked on download |
 | Model picks a harmful or malformed action | Typed schemas, only installed or listed apps, step limit, no shell tool |

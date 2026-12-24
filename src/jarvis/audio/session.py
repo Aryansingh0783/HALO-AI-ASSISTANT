@@ -31,6 +31,7 @@ def open_loop(
     from jarvis.audio.stt import load_stt
     from jarvis.audio.tts import PiperTTS
     from jarvis.audio.vad import SileroVAD, UtteranceSegmenter
+    from jarvis.audio.wake import is_pc_audible
 
     vad: VAD
     stt: STT
@@ -73,6 +74,8 @@ def open_loop(
         levels=lambda: Levels(heard.read(), spoken.read()),
         latency_path=settings.latency_path,
         phrases_later=studio is not None,
+        wake_word=settings.microphone and settings.wake_word,
+        is_pc_audible=is_pc_audible,
     )
     try:
         if studio is not None:

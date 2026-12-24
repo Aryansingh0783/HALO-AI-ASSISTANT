@@ -29,6 +29,10 @@ The online ones need an API key and receive your requests. Common commands such 
 Counter-Strike 2", "go to my library in Steam", "search for lo-fi beats on YouTube", "play lo-fi beats on YouTube", "play my liked songs on Spotify",
 "maximize the window" and "speak slower".
 
+Turn on "Listen for Hey Jarvis" in Connections, Voice, to talk without a click or key: "Hey Jarvis, open Notepad".
+You can add something for a few seconds after an answer. "That's all" ends the conversation. Other speech is
+checked on this PC and forgotten at once.
+
 Jarvis finds the apps installed on this PC and opens them without asking. It can also close them, set the volume, press media keys, lock, restart or shut down
 the PC or put it to sleep, save screenshots, manage windows, type a line of text, use the clipboard, open web addresses,
 and find, open, create and rename files in `data/files` and the folders you list in

@@ -58,7 +58,7 @@ function form() {
           </div>
           <p class="hint" role="status" id="check-hint"></p>
         </div>
-        <div id="mic-options">${sw('start_muted', 'Start calls muted', 'Hold to talk in the floating bar, or unmute for continuous speech.')}</div>
+        <div id="mic-options">${sw('wake_word', 'Listen for “Hey Jarvis”', 'Start talking without a click or key. Speech without those words is checked on this PC and forgotten at once.')}${sw('start_muted', 'Start calls muted', 'Hold to talk in the floating bar, or unmute for continuous speech.')}</div>
         <p class="hint" id="text-hint" hidden>Type a command or use dictation in the command field.</p>
        </div>
       </div>

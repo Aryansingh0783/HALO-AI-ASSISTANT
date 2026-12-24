@@ -1,5 +1,6 @@
 """Audio device discovery."""
 
+import ctypes
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -58,6 +59,11 @@ def devices_in_use() -> Iterator[None]:
     finally:
         with _users_lock:
             _users -= 1
+
+
+def count_microphones() -> int:
+    """Unlike `list_devices`, this also notices changes while a stream is open."""
+    return int(ctypes.windll.winmm.waveInGetNumDevs())
 
 
 def list_devices(backend: Any | None = None) -> list[AudioDevice]:

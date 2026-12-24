@@ -17,6 +17,7 @@ from uuid import uuid4
 import numpy as np
 from pydantic import BaseModel
 
+from jarvis.audio.devices import AudioDeviceError
 from jarvis.audio.interfaces import (
     FRAME_S,
     STT,
@@ -29,7 +30,8 @@ from jarvis.audio.interfaces import (
     SpeechError,
 )
 from jarvis.audio.levels import Levels
-from jarvis.audio.vad import PRE_ROLL_S, UtteranceSegmenter
+from jarvis.audio.vad import PRE_ROLL_S, Utterance, UtteranceSegmenter
+from jarvis.audio.wake import after_wake_phrase, chime, is_closing, is_courtesy
 from jarvis.brain.provider import LLMError, RequestCancelled
 from jarvis.controller import Asker, JarvisState, Line, ToolCall
 from jarvis.safety.approval import ApprovalProvider, ApprovalRequest
@@ -39,6 +41,12 @@ STOP_PHRASES = frozenset({"stop", "cancel", "never mind", "nevermind", "quiet"})
 # Room echo of Jarvis's own voice must not reach speech recognition.
 _ECHO_S = 0.1
 _ACK_DELAY_S = 0.8
+# How long something can be added after an answer without saying "Hey Jarvis" again.
+_FOLLOW_UP_S = 6.0
+# So that a television cannot keep a conversation going.
+_MAX_FOLLOW_UPS = 5
+# Heard again after a cut, so that "Hey Jarvis" is not split in two.
+_OVERLAP_S = 1.5
 _ACK_TEXT = "One moment."
 _APPROVAL_TEXT = "Please check the screen to approve this."
 
@@ -54,8 +62,10 @@ class Turn:
     text: str | None = None
     id: str = field(default_factory=lambda: uuid4().hex)
     call: ToolCall | None = None
-    # Heard without the talk key, during a call.
+    # Heard without the talk key, during a call or after "Hey Jarvis".
     hands_free: bool = False
+    # Waits for "Hey Jarvis". Until then nobody learns of what is heard.
+    standby: bool = False
     heard: bool = False
     released: float | None = None
     cancelled: Event = field(default_factory=Event)
@@ -117,6 +127,8 @@ class VoiceLoop:
         latency_path: Path | None = None,
         ack_delay: float = _ACK_DELAY_S,
         phrases_later: bool = False,
+        wake_word: bool = False,
+        is_pc_audible: Callable[[], bool] = lambda: False,
     ) -> None:
         self._source = source
         self._output = output
@@ -129,6 +141,18 @@ class VoiceLoop:
         self.levels = levels
         self._in_call = False
         self._muted = False
+        self._wake_word = wake_word
+        self._is_pc_audible = is_pc_audible
+        # Until then, what is said is meant for Jarvis.
+        self._awake_until = 0.0
+        self._follow_ups = 0
+        self._resting = False
+        # The microphone stopped sending while waiting for "Hey Jarvis".
+        self.microphone_lost = False
+        # Of the last chime, which is too soft and pure to be taken for speech.
+        self._chime_end = 0.0
+        # The end of what was heard last but not meant for Jarvis.
+        self._heard_until: float | None = None
         # Whether answers to typed requests are also spoken outside a call.
         self.speaks_typed = True
         self._latency_path = latency_path
@@ -167,7 +191,21 @@ class VoiceLoop:
     def start_call(self, *, muted: bool = False) -> None:
         """Listen without the talk key until `end_call`. A silence ends each sentence."""
         self._muted = muted
-        self._in_call = True
+        with self._latest_lock:
+            self._in_call = True
+            self._stop_waiting()
+
+    def rest(self, resting: bool) -> None:
+        """Do not listen for "Hey Jarvis" meanwhile."""
+        with self._latest_lock:
+            self._resting = resting
+            self._awake_until = 0.0
+            if resting:
+                self._stop_waiting()
+
+    def _stop_waiting(self) -> None:
+        if self._latest is not None and self._latest.standby and not self._latest.heard:
+            self._latest.cancelled.set()
 
     def end_call(self) -> None:
         self._in_call = False
@@ -182,7 +220,8 @@ class VoiceLoop:
         self._muted = muted
         with self._latest_lock:
             turn = self._latest
-            if muted and turn is not None and turn.hands_free and turn.released is None:
+            is_listening = turn is not None and turn.hands_free and not turn.standby
+            if muted and turn is not None and is_listening and turn.released is None:
                 turn.released = time.perf_counter()
 
     @property
@@ -190,11 +229,17 @@ class VoiceLoop:
         """The request that is being answered."""
         return self._turn.id if self._turn is not None else ""
 
-    def _next_in_call(self) -> Turn | None:
+    def _next_hands_free(self) -> Turn | None:
         with self._latest_lock:
-            if not self._in_call or self._muted or not self._presses.empty():
+            waits = self._wake_word and not self._resting
+            is_on = not self._muted if self._in_call else waits
+            if not is_on or not self._presses.empty():
                 return None
-            self._latest = Turn(time.perf_counter(), hands_free=True)
+            now, heard, self._heard_until = time.perf_counter(), self._heard_until, None
+            standby = not self._in_call
+            # Someone may have gone on talking while the last sentence was being recognised.
+            start = heard + PRE_ROLL_S if standby and heard is not None else now
+            self._latest = Turn(start, hands_free=True, standby=standby)
             return self._latest
 
     def _start(self, turn: Turn) -> None:
@@ -211,6 +256,7 @@ class VoiceLoop:
 
     def cancel(self) -> None:
         with self._latest_lock:
+            self._awake_until = 0.0
             self._cancel_latest()
 
     def _cancel_latest(self) -> None:
@@ -237,7 +283,7 @@ class VoiceLoop:
                 # Windows delivers Ctrl+C only between waits.
                 turn = self._presses.get(timeout=0.01 if self._in_call else 0.1)
             except Empty:
-                waiting = self._next_in_call()
+                waiting = self._next_hands_free()
                 if waiting is None:
                     continue
                 turn = waiting
@@ -252,16 +298,26 @@ class VoiceLoop:
                 self._run_turn(turn, router)
             else:
                 self._run_typed(turn, turn.text, router)
+        except AudioDeviceError as exc:
+            if not turn.standby or turn.heard:
+                raise
+            # Typed requests still work, and a new session would only fail the same way.
+            self._wake_word, self.microphone_lost, turn.heard = False, True, True
+            self._show(str(exc))
+            self._say(turn, "error", str(exc))
         except SpeechError as exc:
             self._show(str(exc))
             self._say(turn, "error", str(exc))
-            if turn.hands_free and not turn.heard:
+            if turn.standby and not turn.heard:
+                self._wake_word, turn.heard = False, True
+            elif turn.hands_free and not turn.heard:
                 self._in_call = False
                 self._say(turn, "call_ended", str(exc))
         finally:
             turn.ack_wanted = False
-            self._on_state(JarvisState.IDLE)
-            self._say(turn, "end")
+            if turn.heard or not turn.standby:
+                self._on_state(JarvisState.IDLE)
+                self._say(turn, "end")
 
     def _say(self, turn: Turn, kind: LineKind, text: str = "") -> None:
         self._on_line(Line(request=turn.id, kind=kind, text=text, spoken=turn.text is None))
@@ -274,11 +330,18 @@ class VoiceLoop:
             # A problem is reported once the user has finished.
             with suppress(SpeechError):
                 early = samples, self._stt.transcribe(samples)
-                return router.is_complete(early[1])
+                asked = after_wake_phrase(early[1]) if turn.standby else early[1]
+                return bool(asked) and router.is_complete(asked or "")
             return False
 
+        def has_wake_phrase(samples: Samples) -> bool:
+            # Others may have talked without a pause until then.
+            return turn.standby and after_wake_phrase(self._stt.transcribe(samples)) is not None
+
         if turn.hands_free:
-            utterance = self._segmenter.segment(self._listen(turn), is_complete=is_complete)
+            utterance = self._segmenter.segment(
+                self._listen(turn), is_complete=is_complete, goes_on=has_wake_phrase
+            )
         else:
             self._on_state(JarvisState.LISTENING)
             utterance = self._segmenter.segment(self._listen(turn), lambda: turn.released)
@@ -290,10 +353,11 @@ class VoiceLoop:
                 self._notice(turn, "I did not hear any speech.")
             return
 
-        turn.heard = True
-        if turn.hands_free:
-            self._on_state(JarvisState.LISTENING)
-        self._on_state(JarvisState.TRANSCRIBING)
+        if not turn.standby:
+            turn.heard = True
+            if turn.hands_free:
+                self._on_state(JarvisState.LISTENING)
+            self._on_state(JarvisState.TRANSCRIBING)
         if early is not None and np.array_equal(early[0], utterance.samples):
             text = early[1]
         else:
@@ -301,13 +365,22 @@ class VoiceLoop:
         transcribed = time.perf_counter()
         if turn.cancelled.is_set():
             return
+        if turn.standby:
+            asked = self._meant_for_jarvis(turn, text, utterance)
+            if asked is None:
+                return
+            text = asked
         if not text:
             if not turn.hands_free:
                 self._notice(turn, "I did not catch that.")
             return
+        if turn.hands_free and is_closing(text):
+            self._close_conversation(turn)
+            return
         self._show(f"You: {text}")
         self._say(turn, "request", text)
         if is_stop_phrase(text):
+            self._awake_until = 0.0
             return
 
         # The user stops speaking at the endpoint, unless the time limit cut them off first.
@@ -321,6 +394,56 @@ class VoiceLoop:
             self._answer(turn, router, text, timings, transcribed, endpoint)
         finally:
             self._record(timings)
+        if turn.standby and not turn.cancelled.is_set():
+            self._expect_more(turn)
+
+    def _meant_for_jarvis(self, turn: Turn, text: str, utterance: Utterance) -> str | None:
+        """Return the request in `text`, or None if there is none. What it was is then forgotten."""
+        asked = after_wake_phrase(text)
+        if asked is not None:
+            self._follow_ups = 0
+        elif text and utterance.speech_start <= self._awake_until and not is_courtesy(text):
+            # A song or film may have started since. After the chime, the user is expected to talk.
+            is_doubtful = self._follow_ups > 0 and self._is_pc_audible()
+            asked = None if is_doubtful else text
+        if asked is None:
+            self._heard_until = utterance.speech_end - (_OVERLAP_S if utterance.cut else 0)
+            return None
+        turn.heard = True
+        self._awake_until = 0.0
+        if not asked:
+            # The user may already have gone on.
+            self._heard_until = utterance.speech_end
+            self._play_chime(turn)
+            self._stay_awake(turn)
+            self._notice(turn, "Yes? I am listening.")
+            return None
+        self._on_state(JarvisState.LISTENING)
+        self._on_state(JarvisState.TRANSCRIBING)
+        return asked
+
+    def _stay_awake(self, turn: Turn) -> None:
+        # Locked, so that this cannot undo a stop.
+        with self._latest_lock:
+            if not turn.cancelled.is_set():
+                self._awake_until = time.perf_counter() + _FOLLOW_UP_S
+
+    def _expect_more(self, turn: Turn) -> None:
+        self._follow_ups += 1
+        if self._follow_ups <= _MAX_FOLLOW_UPS and not self._is_pc_audible():
+            self._stay_awake(turn)
+
+    def _close_conversation(self, turn: Turn) -> None:
+        self._awake_until = 0.0
+        self._play_chime(turn, closing=True)
+        if not turn.standby:
+            self._in_call = False
+            self._say(turn, "call_ended", "Call ended")
+
+    def _play_chime(self, turn: Turn, *, closing: bool = False) -> None:
+        self._write(turn, chime(self._tts.sample_rate, closing=closing))
+        self._output.drain(turn.cancelled)
+        self._chime_end = self._output.last_audible
 
     def _notice(self, turn: Turn, text: str) -> None:
         self._show(text)
@@ -341,7 +464,8 @@ class VoiceLoop:
                 return
             if turn.hands_free and turn.released is not None and frame.end > turn.released:
                 return
-            if frame.end - FRAME_S >= self._output.last_audible + _ECHO_S:
+            audible = self._output.last_audible
+            if audible == self._chime_end or frame.end - FRAME_S >= audible + _ECHO_S:
                 yield frame
 
     def _answer(

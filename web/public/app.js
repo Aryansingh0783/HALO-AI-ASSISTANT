@@ -775,7 +775,8 @@ function renderStatus() {
               ? 'Unmute to keep talking or end the call.'
               : live
                 ? 'Talk naturally. Press Space to interrupt a reply.'
-                : modeHints[state.mode] || ''
+                : (state.prefs.wake_word && state.prefs.voice === 'jarvis' ? 'Say “Hey Jarvis”. ' : '') +
+                  (modeHints[state.mode] || '')
     $('#model-state').textContent = state.prefs.screen
       ? 'Screen text · Shield on'
       : 'Screen off'

@@ -776,6 +776,54 @@ def test_a_missing_microphone_is_explained_when_a_call_starts(rig: Rig) -> None:
     assert rig.ask("widget", "voice_open", id="c1", service="jarvis") == {"id": "c1"}
 
 
+def test_a_lost_microphone_is_opened_again_for_the_wake_phrase(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    count = 0
+    monkeypatch.setattr(desk_module, "count_microphones", lambda: count)
+    rig.unavailable["microphone"] = AudioDeviceError("No microphone.")
+    rig.start()
+    rig.wait(lambda: rig.desk._microphone_problem and not rig.desk.controller.opening)
+    restarts: list[int] = []
+    restart = rig.desk.controller.restart
+    monkeypatch.setattr(rig.desk.controller, "restart", lambda: restarts.append(1))
+    count = 1
+    rig.desk._recover_microphone()
+    assert restarts == []
+
+    rig.desk.settings = rig.desk.settings.model_copy(update={"wake_word": True})
+    rig.desk._recover_microphone()
+    rig.desk._recover_microphone()
+    assert restarts == [1]
+    count = 2
+    rig.desk._recover_microphone()
+    assert restarts == [1, 1]
+
+    monkeypatch.setattr(rig.desk.controller, "restart", restart)
+    del rig.unavailable["microphone"]
+    rig.desk._mic_retry_at = 0
+    rig.desk._recover_microphone()
+    rig.wait(lambda: rig.desk._loop is not None and not rig.desk._microphone_problem)
+
+
+def test_the_microphone_test_pauses_the_wake_phrase(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig.start()
+    loop = rig.desk._loop
+    assert loop is not None
+    seen: list[bool] = []
+
+    def run(*_: object, **__: object) -> str:
+        seen.append(loop._resting)
+        return "Heard: hello"
+
+    monkeypatch.setattr(desk_module, "run_mic_test", run)
+    rig.ask("console", "mic_test", action="start")
+    rig.wait(lambda: seen and rig.desk._mic_test is None)
+    assert seen == [True] and not loop._resting
+
+
 def test_a_call_shows_the_tools_that_run(rig: Rig) -> None:
     rig.start()
     rig.ask("widget", "voice_open", id="c1", service="jarvis", muted=True)
