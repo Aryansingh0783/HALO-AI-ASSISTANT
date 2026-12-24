@@ -13,8 +13,8 @@ Files, credentials, messages, money, and control of the user's desktop session.
 | Requests or tool results leaving the PC | The default AI runs here: a fixed loopback address, no proxy, no redirects, and models that Ollama would run remotely are refused. It never falls back to Claude |
 | Losing work through restart or shutdown | Approval on screen every time, with a warning; programs are never forced to close |
 | Being asked again until the user gives in | An action that was refused is not asked about again in the same request |
-| Speech from TV, music or other people | "Hey Jarvis" is off by default. Anyone near the PC can say it, and in Full control nothing asks. Voice never approves Tier 2 or 3; pressing the talk key at an approval prompt denies it |
-| Always-open microphone while `jarvis listen` or `jarvis ui` runs | Only the last 5 s are held, in memory; speech is recognised locally and only after a key press, during a call, or all the time if the user turned on "Hey Jarvis", and then speech without that phrase is forgotten at once; the transcript goes to the chosen AI, by default on this PC; the settings window can keep it closed |
+| Speech from TV, music or other people | "Hey Halo" is off by default. Anyone near the PC can say it, and in Full control nothing asks. Voice never approves Tier 2 or 3; pressing the talk key at an approval prompt denies it |
+| Always-open microphone while `halo listen` or `halo ui` runs | Only the last 5 s are held, in memory; speech is recognised locally and only after a key press, during a call, or all the time if the user turned on "Hey Halo", and then speech without that phrase is forgotten at once; the transcript goes to the chosen AI, by default on this PC; the settings window can keep it closed |
 | The camera sees the room | Off by default; Windows and the console show when it is on. Pictures are looked at in memory and dropped at once; only the points of one hand go on, and only to the page that shows them |
 | Someone else's hand, or one by accident | A gesture can only start listening, stop, or turn a page. It never approves anything, and what is then said passes the same checks as other speech |
 | Global key monitoring | Polls only the talk key and Esc; no keyboard hook |
@@ -24,19 +24,19 @@ Files, credentials, messages, money, and control of the user's desktop session.
 | Private notes and reminders in the audit log | Their tools log neither the text nor the request, only its length. Another tool used in the same request still logs it |
 | The weather service learns the place | Off until the user sets a city, and with "Device only". Only the name of the city, or its position, is sent. Another city that the AI picks asks first |
 | Text from outside that comes back as a reminder | What the AI reads from plans and notes counts as outside text; a reminder is only spoken and shown, never carried out |
-| Path traversal or access to sensitive folders | Real paths, with links resolved, inside configured roots; hidden and system items, `AppData`, browser profiles, credential stores and Jarvis's own code and logs blocked |
+| Path traversal or access to sensitive folders | Real paths, with links resolved, inside configured roots; hidden and system items, `AppData`, browser profiles, credential stores and Halo's own code and logs blocked |
 | Opening or creating a file that runs code | Only documents, pictures, sound and video open; only `.txt`, `.md` and `.csv` are created; renaming keeps the type |
 | Data carried out in a web address | `open_url` ships set to ask, and the approval shows the exact address |
-| Data carried out in a video or music search | `play_video` and `play_on_spotify` ship set to ask and show the words. They go only to youtube.com, without cookies or redirects, or to open.spotify.com. Only an 11-character video id from the answer gets into an address. Play is pressed only in a page whose address is the one that Jarvis just opened. For that, Jarvis reads the address and the player of browser windows with YouTube or Spotify in their title, also if it may not read the screen, but not of private windows. The model gets only the title of what plays |
+| Data carried out in a video or music search | `play_video` and `play_on_spotify` ship set to ask and show the words. They go only to youtube.com, without cookies or redirects, or to open.spotify.com. Only an 11-character video id from the answer gets into an address. Play is pressed only in a page whose address is the one that Halo just opened. For that, Halo reads the address and the player of browser windows with YouTube or Spotify in their title, also if it may not read the screen, but not of private windows. The model gets only the title of what plays |
 | An accidental or early click or key on the approval card | Approve works 1 s after the card shows and clicks before that restart the delay; Cancel has the focus; Enter never approves; held keys are ignored; the card takes no focus from other programs |
 | Text that disguises what is being approved | The card shows every argument as plain text, with invisible and reordering characters spelled out |
-| Jarvis approving its own request or changing its settings | Its windows are hidden from the window tools of every running Jarvis; no tool changes settings; saved settings pass the same checks and cannot hold policy changes or the API key |
+| Halo approving its own request or changing its settings | Its windows are hidden from the window tools of every running Halo; no tool changes settings; saved settings pass the same checks and cannot hold policy changes or the API key |
 | Typed text that acts as a command or message | One line, Enter never pressed, terminals refused |
 | Typing into the wrong place | Approval names the window; it is checked again, then the front window and the text field before every character |
 | A key left held down | Each press and its release go to Windows in one call |
 | Secret leakage | Env or Windows Credential Manager only; redacted audit log; the key is removed from the environment that opened apps inherit |
 | Runaway automation | Stop phrases, Esc, double-Esc, tray stop, pause on physical mouse movement; typing stops on any key, mouse button, or the pointer in a screen corner (the `pyautogui.FAILSAFE` rule) |
-| Another program or a page approving actions | The pages talk to Jarvis inside its process, without a port; remote debugging is turned off; only the card's window can approve, with a one-time number |
+| Another program or a page approving actions | The pages talk to Halo inside its process, without a port; remote debugging is turned off; only the card's window can approve, with a one-time number |
 | Hostile text shown in a page | Drawn as cleaned Markdown under a strict content policy; pages cannot load anything from outside, open windows, download or leave |
 | Approving something that was not shown | The card puts the arguments first, each apart from the others; Approve needs a scroll to the end if they do not fit |
 | Text that starts a program | No text into terminals, File Explorer, Run, Start, Task Manager or classic dialogs; no clicks in Run, Start, Task Manager or known launchers such as PowerToys Run. An unknown launcher is not recognised |
@@ -72,15 +72,15 @@ the Start menu, and the AI gets the tools `click` and `press_key`.
 
 What stays: every call goes through the registry and the audit log, tier 3 is blocked, an approval that
 the user set for a tool themselves is kept, and fields that a program marks as password fields are neither
-read nor filled in. In a program that does not say what is selected, Jarvis types without that check. File
-tools keep to their folders. There is still no tool that deletes files or runs a command, but Jarvis can
+read nor filled in. In a program that does not say what is selected, Halo types without that check. File
+tools keep to their folders. There is still no tool that deletes files or runs a command, but Halo can
 type into a terminal. Moving the mouse into a corner of the screen, or pressing a key, stops an action.
 
 The AI cannot close a program, lock, sleep, restart or shut down unless the user's words mention it.
 
 What remains is large, and the user chose it: a misheard request, or text on the screen that tricks the
 AI, can do anything that a click or a key can do. Only the instructions of the AI speak against that. Windows
-itself keeps Jarvis out of programs that run as administrator.
+itself keeps Halo out of programs that run as administrator.
 
 ## Out of scope
 Malware already running as the user, and physical access to an unlocked PC.

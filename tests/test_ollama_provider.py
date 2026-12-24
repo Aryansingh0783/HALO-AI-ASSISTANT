@@ -9,10 +9,10 @@ import httpx2
 import pytest
 from anthropic.types import Message
 
-from jarvis.brain import ollama_provider
-from jarvis.brain.mock import make_reply
-from jarvis.brain.ollama_provider import OllamaProvider
-from jarvis.brain.provider import LLMError, RequestCancelled
+from halo.brain import ollama_provider
+from halo.brain.mock import make_reply
+from halo.brain.ollama_provider import OllamaProvider
+from halo.brain.provider import LLMError, RequestCancelled
 
 Handler = Callable[[httpx2.Request], httpx2.Response]
 DONE = {"message": {"content": ""}, "done": True, "done_reason": "stop"}

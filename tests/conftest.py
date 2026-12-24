@@ -21,11 +21,11 @@ import sounddevice
 from PySide6.QtCore import QCoreApplication, Qt
 from PySide6.QtWidgets import QApplication
 
-from jarvis import config, credentials
-from jarvis.actions import start_menu, uia, win32
-from jarvis.actions.registry import ActionRegistry, ActionResult, ToolSpec
-from jarvis.actions.uia import Control, FocusedField, Player, Reading
-from jarvis.actions.windows import (
+from halo import config, credentials
+from halo.actions import start_menu, uia, win32
+from halo.actions.registry import ActionRegistry, ActionResult, ToolSpec
+from halo.actions.uia import Control, FocusedField, Player, Reading
+from halo.actions.windows import (
     BatteryStatus,
     InstalledApp,
     MediaKey,
@@ -36,20 +36,20 @@ from jarvis.actions.windows import (
     WindowInfo,
     WindowsBackend,
 )
-from jarvis.audio import devices
-from jarvis.config import Settings
-from jarvis.safety.approval import ApprovalRequest
-from jarvis.safety.audit import AuditLogger
-from jarvis.safety.policy import SafetyPolicy
-from jarvis.services import youtube
-from jarvis.ui import settings_dialog
+from halo.audio import devices
+from halo.config import Settings
+from halo.safety.approval import ApprovalRequest
+from halo.safety.audit import AuditLogger
+from halo.safety.policy import SafetyPolicy
+from halo.services import youtube
+from halo.ui import settings_dialog
 
 Rows = Callable[[], list[dict[str, Any]]]
 
 
 NOTEPAD = WindowInfo(id=11, app="notepad.exe", title="Untitled - Notepad")
 BROWSER = WindowInfo(id=22, app="chrome.exe", title="News - Google Chrome")
-TERMINAL = WindowInfo(id=33, app="windowsterminal.exe", title="jarvis chat")
+TERMINAL = WindowInfo(id=33, app="windowsterminal.exe", title="halo chat")
 INCOGNITO = WindowInfo(
     id=44,
     app="chrome.exe",
@@ -81,8 +81,8 @@ class FakeBackend:
         self.scans = 0
         self.launch_error: OSError | None = None
         self.battery: BatteryStatus | None = None
-        # Stands for the window behind Jarvis when that differs from `foreground`.
-        self.behind_jarvis: int | None = None
+        # Stands for the window behind Halo when that differs from `foreground`.
+        self.behind_halo: int | None = None
         self.elevated: set[int] = set()
         self.covered_by: int | None = None
         self.controls: list[Control] = []
@@ -209,7 +209,7 @@ class FakeBackend:
         self.on_type()
 
     def active_window(self) -> int | None:
-        return self.behind_jarvis or self.foreground
+        return self.behind_halo or self.foreground
 
     def is_elevated(self, window: int) -> bool:
         return window in self.elevated
@@ -362,17 +362,17 @@ class FakeApprover:
 def isolated_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Keep a developer's real key, .env and audit log out of every test."""
     for name in list(os.environ):
-        if name.upper().startswith(("ANTHROPIC_", "JARVIS_")):
+        if name.upper().startswith(("ANTHROPIC_", "HALO_")):
             monkeypatch.delenv(name)
     monkeypatch.setitem(Settings.model_config, "env_file", None)
-    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("HALO_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setattr(config, "SAVED_PATH", tmp_path / "settings.json")
 
 
 @pytest.fixture
 def opening_asks(isolated_settings: None, monkeypatch: pytest.MonkeyPatch) -> None:
     """Opening an app asks here, which makes it a simple example of an action that needs a yes."""
-    monkeypatch.setenv("JARVIS_TOOL_OVERRIDES", '{"open_app": "ask"}')
+    monkeypatch.setenv("HALO_TOOL_OVERRIDES", '{"open_app": "ask"}')
 
 
 @pytest.fixture(autouse=True)
@@ -395,7 +395,7 @@ def no_real_pc(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sounddevice, "query_devices", refuse)
     for library in ("user32", "kernel32", "advapi32", "powrprof", "dwmapi", "gdi32"):
         monkeypatch.setattr(win32, library, Untouchable())
-    monkeypatch.setattr(win32, "mark_as_jarvis", lambda _: None)
+    monkeypatch.setattr(win32, "mark_as_halo", lambda _: None)
     monkeypatch.setattr(uia, "_automation", refuse)
     monkeypatch.setattr(uia, "_connect", refuse)
     monkeypatch.setattr(os, "startfile", refuse)
@@ -420,9 +420,9 @@ def vault(monkeypatch: pytest.MonkeyPatch) -> FakeVault:
 @pytest.fixture(scope="session")
 def qt() -> QApplication:
     # Both must happen before the application exists, or the web pages cannot load.
-    if QApplication.instance() is None and find_spec("jarvis.ui.web.scheme"):
+    if QApplication.instance() is None and find_spec("halo.ui.web.scheme"):
         QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
-        import_module("jarvis.ui.web.scheme").register_scheme()
+        import_module("halo.ui.web.scheme").register_scheme()
     app = QApplication.instance() or QApplication([])
     assert isinstance(app, QApplication)
     return app

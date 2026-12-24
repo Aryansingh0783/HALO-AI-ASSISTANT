@@ -14,7 +14,7 @@ test('Fixed choices override the PC and system appearance tracks it', () => {
 test('Interface colours are drawn from the theme roles', async () => {
   const css = (
     await Promise.all(
-      ['theme.css', 'app.css', 'jarvis.css'].map((name) => readFile(new URL('../public/' + name, import.meta.url), 'utf8')),
+      ['theme.css', 'app.css', 'halo.css'].map((name) => readFile(new URL('../public/' + name, import.meta.url), 'utf8')),
     )
   ).join('\n')
   const themed = css.replace(/:root(\[data-theme='dark'\])? \{[^}]*--theme-scheme[^}]*\}/g, '')

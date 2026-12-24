@@ -9,11 +9,11 @@ import numpy as np
 import pytest
 import sounddevice
 
-from jarvis.audio import capture, playback
-from jarvis.audio.capture import MicrophoneInput
-from jarvis.audio.devices import AudioDeviceError
-from jarvis.audio.interfaces import FRAME_SAMPLES, Clip
-from jarvis.audio.playback import SpeakerOutput
+from halo.audio import capture, playback
+from halo.audio.capture import MicrophoneInput
+from halo.audio.devices import AudioDeviceError
+from halo.audio.interfaces import FRAME_SAMPLES, Clip
+from halo.audio.playback import SpeakerOutput
 
 
 class FakeSoundDevice:

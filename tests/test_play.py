@@ -3,13 +3,13 @@ from collections.abc import Callable
 
 import pytest
 
-from jarvis.actions.play import play_on_spotify_spec, play_video_spec
-from jarvis.actions.registry import ActionResult
-from jarvis.actions.uia import Control, Player
-from jarvis.actions.windows import WindowInfo
-from jarvis.brain.provider import RequestCancelled
-from jarvis.services import youtube
-from jarvis.services.youtube import Video
+from halo.actions.play import play_on_spotify_spec, play_video_spec
+from halo.actions.registry import ActionResult
+from halo.actions.uia import Control, Player
+from halo.actions.windows import WindowInfo
+from halo.brain.provider import RequestCancelled
+from halo.services import youtube
+from halo.services.youtube import Video
 from tests.conftest import NOTEPAD, FakeBackend
 
 VIDEO = Video(id="abcdefghijk", title="Lofi beats | 1 hour")

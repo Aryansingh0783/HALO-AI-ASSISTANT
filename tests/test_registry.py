@@ -5,11 +5,11 @@ from typing import Any
 import pytest
 from pydantic import Field, SecretStr, field_validator
 
-import jarvis
-from jarvis.actions.registry import ActionRegistry, ActionResult, ToolParams, ToolSpec
-from jarvis.safety.approval import ApprovalRequest
-from jarvis.safety.audit import AuditError, AuditLogger, AuditRecord
-from jarvis.safety.policy import Decision, RiskTier, SafetyPolicy
+import halo
+from halo.actions.registry import ActionRegistry, ActionResult, ToolParams, ToolSpec
+from halo.safety.approval import ApprovalRequest
+from halo.safety.audit import AuditError, AuditLogger, AuditRecord
+from halo.safety.policy import Decision, RiskTier, SafetyPolicy
 from tests.conftest import FakeApprover, Rows
 
 
@@ -230,7 +230,7 @@ def test_duplicate_tool_is_rejected(harness: Harness) -> None:
 
 
 def test_only_the_registry_calls_handlers() -> None:
-    root = Path(jarvis.__file__).parent
+    root = Path(halo.__file__).parent
     callers = [p.name for p in root.rglob("*.py") if ".handler(" in p.read_text("utf-8")]
     assert callers == ["registry.py"]
 

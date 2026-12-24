@@ -6,8 +6,8 @@ import pytest
 from pydantic import ValidationError
 from pydantic_settings import SettingsError
 
-from jarvis.config import PROJECT_ROOT, Settings, system_directory
-from jarvis.safety.policy import Decision
+from halo.config import PROJECT_ROOT, Settings, system_directory
+from halo.safety.policy import Decision
 
 SHIPPED = {"open_url": Decision.ASK, "play_video": Decision.ASK, "play_on_spotify": Decision.ASK}
 
@@ -18,7 +18,7 @@ def _use_env_file(monkeypatch: pytest.MonkeyPatch, path: Path, text: str) -> Non
 
 
 def test_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("JARVIS_DATA_DIR")
+    monkeypatch.delenv("HALO_DATA_DIR")
     settings = Settings()
     notepad = Path(settings.allowed_apps["notepad"])
     assert notepad == system_directory() / "notepad.exe"
@@ -49,7 +49,7 @@ def test_key_is_not_shown(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_overrides_merge_with_the_shipped_ones(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("JARVIS_TOOL_OVERRIDES", '{"get_time": "ask"}')
+    monkeypatch.setenv("HALO_TOOL_OVERRIDES", '{"get_time": "ask"}')
     assert Settings().policy_overrides() == {**SHIPPED, "get_time": Decision.ASK}
 
 
@@ -69,35 +69,35 @@ def test_overrides_merge_with_the_shipped_ones(monkeypatch: pytest.MonkeyPatch) 
     ],
 )
 def test_unsafe_executable_paths_are_rejected(monkeypatch: pytest.MonkeyPatch, path: str) -> None:
-    monkeypatch.setenv("JARVIS_ALLOWED_APPS", f'{{"a": "{path}"}}')
+    monkeypatch.setenv("HALO_ALLOWED_APPS", f'{{"a": "{path}"}}')
     with pytest.raises(ValidationError):
         Settings()
 
 
 def test_app_names_are_normalized(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("JARVIS_ALLOWED_APPS", '{" VS  Code ": "C:/x/Code.exe"}')
+    monkeypatch.setenv("HALO_ALLOWED_APPS", '{" VS  Code ": "C:/x/Code.exe"}')
     assert Settings().allowed_apps == {"vs code": r"C:\x\Code.exe"}
 
 
 @pytest.mark.parametrize(
     ("name", "value"),
     [
-        ("JARVIS_ALLOWED_APPS", '{"A": "C:/a.exe", "a": "C:/b.exe"}'),
-        ("JARVIS_ALLOWED_APPS", '{" ": "C:/a.exe"}'),
-        ("JARVIS_ALLOWED_APPS", "not json"),
-        ("JARVIS_TOOL_OVERRIDES", '{"open_app": "sometimes"}'),
-        ("JARVIS_DATA_DIR", "relative"),
-        ("JARVIS_PTT_KEY", "a"),
-        ("JARVIS_PTT_KEY", "escape"),
-        ("JARVIS_PTT_KEY", "pause"),
-        ("JARVIS_STT_ENGINE", "cloud"),
-        ("JARVIS_FILE_ROOTS", '["Documents"]'),
-        ("JARVIS_FILE_ROOTS", '["C:/"]'),
-        ("JARVIS_FILE_ROOTS", '["C:Documents"]'),
-        ("JARVIS_FILE_ROOTS", '["//server/share"]'),
-        ("JARVIS_FILE_ROOTS", '["C:/Users/a/../b"]'),
-        ("JARVIS_FILE_ROOTS", '["C:/Users/a/AppData/Local"]'),
-        ("JARVIS_FILE_ROOTS", '["C:/Users/a/.ssh"]'),
+        ("HALO_ALLOWED_APPS", '{"A": "C:/a.exe", "a": "C:/b.exe"}'),
+        ("HALO_ALLOWED_APPS", '{" ": "C:/a.exe"}'),
+        ("HALO_ALLOWED_APPS", "not json"),
+        ("HALO_TOOL_OVERRIDES", '{"open_app": "sometimes"}'),
+        ("HALO_DATA_DIR", "relative"),
+        ("HALO_PTT_KEY", "a"),
+        ("HALO_PTT_KEY", "escape"),
+        ("HALO_PTT_KEY", "pause"),
+        ("HALO_STT_ENGINE", "cloud"),
+        ("HALO_FILE_ROOTS", '["Documents"]'),
+        ("HALO_FILE_ROOTS", '["C:/"]'),
+        ("HALO_FILE_ROOTS", '["C:Documents"]'),
+        ("HALO_FILE_ROOTS", '["//server/share"]'),
+        ("HALO_FILE_ROOTS", '["C:/Users/a/../b"]'),
+        ("HALO_FILE_ROOTS", '["C:/Users/a/AppData/Local"]'),
+        ("HALO_FILE_ROOTS", '["C:/Users/a/.ssh"]'),
     ],
 )
 def test_bad_values_fail(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
@@ -112,7 +112,7 @@ def test_a_link_into_a_blocked_folder_is_refused(
     target = tmp_path / "AppData" / "x"
     target.mkdir(parents=True)
     _winapi.CreateJunction(str(target), str(tmp_path / "link"))
-    monkeypatch.setenv("JARVIS_FILE_ROOTS", json.dumps([str(tmp_path / "link")]))
+    monkeypatch.setenv("HALO_FILE_ROOTS", json.dumps([str(tmp_path / "link")]))
     with pytest.raises(ValidationError):
         Settings()
 
@@ -120,22 +120,22 @@ def test_a_link_into_a_blocked_folder_is_refused(
 def test_file_folders(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     assert Settings().file_roots == []
     assert Settings().workspace_dir == tmp_path / "data" / "files"
-    monkeypatch.setenv("JARVIS_FILE_ROOTS", '["C:/Users/a/Documents"]')
+    monkeypatch.setenv("HALO_FILE_ROOTS", '["C:/Users/a/Documents"]')
     assert Settings().file_roots == [Path("C:/Users/a/Documents")]
 
 
 def test_voice_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     assert (Settings().ptt_key, Settings().input_device) == ("right ctrl", None)
-    monkeypatch.setenv("JARVIS_PTT_KEY", "Scroll  Lock")
-    monkeypatch.setenv("JARVIS_INPUT_DEVICE", "3")
-    monkeypatch.setenv("JARVIS_OUTPUT_DEVICE", "Speakers, MME")
+    monkeypatch.setenv("HALO_PTT_KEY", "Scroll  Lock")
+    monkeypatch.setenv("HALO_INPUT_DEVICE", "3")
+    monkeypatch.setenv("HALO_OUTPUT_DEVICE", "Speakers, MME")
     settings = Settings()
     assert settings.ptt_key == "scroll lock"
     assert (settings.input_device, settings.output_device) == (3, "Speakers, MME")
 
 
 def test_misspelled_env_file_key_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    text = 'JARVIS_TOOL_OVERIDES={"open_app": "block"}\nANTROPIC_API_KEY=sk-private\n'
+    text = 'HALO_TOOL_OVERIDES={"open_app": "block"}\nANTROPIC_API_KEY=sk-private\n'
     _use_env_file(monkeypatch, tmp_path / ".env", text)
     with pytest.raises(ValidationError) as error:
         Settings()
@@ -144,18 +144,16 @@ def test_misspelled_env_file_key_fails(monkeypatch: pytest.MonkeyPatch, tmp_path
 
 def test_example_env_file_is_valid(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     lines = (PROJECT_ROOT / ".env.example").read_text("utf-8").splitlines()
-    enabled = [
-        line.removeprefix("# ") for line in lines if "=" in line and "JARVIS_DATA" not in line
-    ]
+    enabled = [line.removeprefix("# ") for line in lines if "=" in line and "HALO_DATA" not in line]
     _use_env_file(monkeypatch, tmp_path / ".env", "\n".join(enabled))
     assert Settings().policy_overrides() == SHIPPED
 
 
 def test_the_model_runs_on_this_pc_unless_chosen_otherwise(monkeypatch: pytest.MonkeyPatch) -> None:
     assert Settings().model_is_local
-    monkeypatch.setenv("JARVIS_LLM_PROVIDER", "anthropic")
+    monkeypatch.setenv("HALO_LLM_PROVIDER", "anthropic")
     assert not Settings().model_is_local
-    monkeypatch.setenv("JARVIS_OLLAMA_MODEL", "gpt-oss:120b-cloud")
+    monkeypatch.setenv("HALO_OLLAMA_MODEL", "gpt-oss:120b-cloud")
     with pytest.raises(ValueError, match="runs on this PC"):
         Settings()
 
@@ -164,20 +162,20 @@ def test_other_models_can_be_chosen(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = Settings()
     assert settings.llm_provider == "ollama"
     assert (settings.read_screen, settings.read_only, settings.local_only) == (False,) * 3
-    monkeypatch.setenv("JARVIS_LLM_PROVIDER", "local_server")
-    monkeypatch.setenv("JARVIS_LOCAL_SERVER_URL", "http://localhost:8080/v1/models")
+    monkeypatch.setenv("HALO_LLM_PROVIDER", "local_server")
+    monkeypatch.setenv("HALO_LOCAL_SERVER_URL", "http://localhost:8080/v1/models")
     settings = Settings()
     assert settings.model_is_local and settings.local_server_url == "http://localhost:8080/v1"
     for provider in ("openai", "compatible"):
-        monkeypatch.setenv("JARVIS_LLM_PROVIDER", provider)
+        monkeypatch.setenv("HALO_LLM_PROVIDER", provider)
         assert not Settings().model_is_local
 
 
 @pytest.mark.parametrize("provider", ["anthropic", "openai", "compatible"])
 def test_device_only_refuses_online_models(monkeypatch: pytest.MonkeyPatch, provider: str) -> None:
-    monkeypatch.setenv("JARVIS_LOCAL_ONLY", "true")
+    monkeypatch.setenv("HALO_LOCAL_ONLY", "true")
     assert Settings().local_only
-    monkeypatch.setenv("JARVIS_LLM_PROVIDER", provider)
+    monkeypatch.setenv("HALO_LLM_PROVIDER", provider)
     with pytest.raises(ValidationError, match="Device only is on, so the model has to run on"):
         Settings()
 
@@ -203,7 +201,7 @@ def test_device_only_refuses_online_models(monkeypatch: pytest.MonkeyPatch, prov
     ],
 )
 def test_bad_new_values_fail(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
-    monkeypatch.setenv(f"JARVIS_{name}", value)
+    monkeypatch.setenv(f"HALO_{name}", value)
     with pytest.raises(ValidationError):
         Settings()
 

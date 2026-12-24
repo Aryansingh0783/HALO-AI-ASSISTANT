@@ -1,6 +1,6 @@
 # Overhaul plan
 
-Goal: turn Jarvis into the full desktop assistant that the user's product prompt describes, with the
+Goal: turn Halo into the full desktop assistant that the user's product prompt describes, with the
 look of Hover, on top of the engine that already works. This replaces phases 5 to 8 of
 `BUILD_PROMPT.md`. `PROGRESS.md` shows which stages are done.
 
@@ -43,7 +43,7 @@ Each stage ends with working software, tests, a check on the real PC and a commi
    Left out: Google Workspace, the phone companion, the connection for other AI apps, signing in with a
    ChatGPT or Claude subscription, and Hover's cloud voices. Hover's mode without approval became
    "Read only", because approval prompts stay.
-3. **Hands-free.** "Hey Jarvis" found in the recognised text, without a wake model; muted while speaking;
+3. **Hands-free.** "Hey Halo" found in the recognised text, without a wake model; muted while speaking;
    follow-up window; chime; sleep and wake.
 4. **Memory and daily tools.** Notes, unencrypted, with edit and export; reminders,
    timers, alarms, to-do; weather (off until a city is set); calculations and units; daily briefing.
@@ -71,7 +71,7 @@ Computer use from the old Phase 6 came with stage 2, one approved step at a time
 
 ## Open before anything is published
 - Piper is GPL-3.0-or-later: publish the project under a compatible licence, or replace Piper.
-- J.A.R.V.I.S. is a Marvel/Disney character name. Choose a public name and an original logo.
+- Halo is also the name of a Microsoft game series. Check the name before a public release.
 - Terms of the voices, Parakeet and Open-Meteo for a public, monetised release.
 - An unsigned installer triggers Windows warnings. Signing costs money.
 - Clean Windows 10 and 11 tests need virtual machines.

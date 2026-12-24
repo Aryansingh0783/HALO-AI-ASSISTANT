@@ -13,15 +13,15 @@ from PySide6.QtGui import QKeyEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPlainTextEdit, QWidget
 
-from jarvis.safety.approval import (
+from halo.safety.approval import (
     ApprovalRequest,
     ApprovalTimeout,
     CardApprovalProvider,
     PendingApproval,
 )
-from jarvis.safety.policy import RiskTier
-from jarvis.ui.approval_card import ARM_MS, ApprovalCard, describe_arguments
-from jarvis.ui.theme import visible
+from halo.safety.policy import RiskTier
+from halo.ui.approval_card import ARM_MS, ApprovalCard, describe_arguments
+from halo.ui.theme import visible
 
 REQUEST = ApprovalRequest(
     tool="type_text", description="d", tier=RiskTier.SENSITIVE, args_json='{"text": "<b>hi</b>"}'
@@ -108,7 +108,7 @@ def test_the_card_shows_tier_target_text_and_warning(card: ApprovalCard) -> None
             REQUEST.model_copy(update={"args_json": json.dumps(args), "irreversible": "Gone."}), 45
         )
     )
-    assert card.title.text() == "Jarvis wants to: Type text"
+    assert card.title.text() == "Halo wants to: Type text"
     assert card.tier.text() == "Tier 2: sensitive"
     assert card.warning.text() == "Cannot be undone: Gone." and card.warning.isVisible()
     shown = [box.toPlainText() for box in card.findChildren(QPlainTextEdit)]

@@ -4,7 +4,7 @@ import math
 
 import numpy as np
 
-from jarvis.vision.hands import Hand
+from halo.vision.hands import Hand
 
 WIDTH = 640
 _OPEN = [

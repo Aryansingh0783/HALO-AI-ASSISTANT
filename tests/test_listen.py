@@ -1,4 +1,4 @@
-"""`jarvis listen` and `jarvis mic-test`, wired up with fake hardware and models."""
+"""`halo listen` and `halo mic-test`, wired up with fake hardware and models."""
 
 import io
 import subprocess
@@ -14,17 +14,17 @@ import numpy as np
 import pytest
 from anthropic.types import Message
 
-from jarvis import cli
-from jarvis.actions.windows import WindowsBackend
-from jarvis.audio import capture, hotkey, playback, stt, tts, vad, voicestudio
-from jarvis.audio.interfaces import SpeechError
-from jarvis.audio.session import open_loop
-from jarvis.audio.stt import MockSTT
-from jarvis.brain import anthropic_provider
-from jarvis.brain.mock import DemoLLM, make_reply
-from jarvis.brain.provider import RequestCancelled
-from jarvis.config import Settings
-from jarvis.safety import approval
+from halo import cli
+from halo.actions.windows import WindowsBackend
+from halo.audio import capture, hotkey, playback, stt, tts, vad, voicestudio
+from halo.audio.interfaces import SpeechError
+from halo.audio.session import open_loop
+from halo.audio.stt import MockSTT
+from halo.brain import anthropic_provider
+from halo.brain.mock import DemoLLM, make_reply
+from halo.brain.provider import RequestCancelled
+from halo.config import Settings
+from halo.safety import approval
 from tests.conftest import FakeApprover, FakeConsole, Rows
 from tests.voice_fakes import EnergyVAD, FakeInput, FakeOutput, FakeTTS, load_wav, to_frames
 
@@ -90,7 +90,7 @@ def test_listen_answers_a_spoken_question(
     _hear(monkeypatch, "What time is it?")
     assert cli.main(["listen", "--mock"]) == 0
     printed = capsys.readouterr().out
-    assert "You: What time is it?" in printed and "Jarvis: " in printed
+    assert "You: What time is it?" in printed and "Halo: " in printed
     assert [row["event"] for row in audit_rows()] == ["intent", "ok"]
     assert len(output.clips) == 1
     assert (audit_path.parent / "latency.jsonl").exists()
@@ -177,7 +177,7 @@ def test_cancellation_reaches_the_provider_the_router_and_the_registry(
         given.append(args[-1])
         return DemoLLM()
 
-    monkeypatch.setenv("JARVIS_LLM_PROVIDER", "anthropic")
+    monkeypatch.setenv("HALO_LLM_PROVIDER", "anthropic")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
     monkeypatch.setattr(anthropic_provider, "AnthropicProvider", provider)
     monkeypatch.setattr(WindowsBackend, "launch", lambda self, path: pytest.fail("launched"))
@@ -241,8 +241,8 @@ def test_configured_devices_are_opened(monkeypatch: pytest.MonkeyPatch, output: 
 
     monkeypatch.setattr(capture, "MicrophoneInput", microphone)
     monkeypatch.setattr(playback, "SpeakerOutput", speaker)
-    monkeypatch.setenv("JARVIS_INPUT_DEVICE", "3")
-    monkeypatch.setenv("JARVIS_OUTPUT_DEVICE", "Speakers, MME")
+    monkeypatch.setenv("HALO_INPUT_DEVICE", "3")
+    monkeypatch.setenv("HALO_OUTPUT_DEVICE", "Speakers, MME")
     _hear(monkeypatch, "")
     cli.main(["listen", "--mock"])
     cli.main(["mic-test"])
@@ -254,13 +254,13 @@ def test_missing_models_are_reported(
     capsys: pytest.CaptureFixture[str], command: list[str]
 ) -> None:
     assert cli.main(command) == 1
-    assert "jarvis setup-voice" in capsys.readouterr().err
+    assert "halo setup-voice" in capsys.readouterr().err
 
 
 def test_listen_without_a_key_says_so(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], output: FakeOutput
 ) -> None:
-    monkeypatch.setenv("JARVIS_LLM_PROVIDER", "anthropic")
+    monkeypatch.setenv("HALO_LLM_PROVIDER", "anthropic")
     _hear(monkeypatch, "")
     assert cli.main(["listen"]) == 1
     assert "No Anthropic API key" in capsys.readouterr().err
@@ -293,7 +293,7 @@ def test_mic_test(
 
 def test_text_chat_does_not_load_the_speech_stack() -> None:
     code = (
-        "import sys, jarvis.cli, jarvis.config, jarvis.brain.router;"
+        "import sys, halo.cli, halo.config, halo.brain.router;"
         "sys.exit(any(m in sys.modules for m in ('numpy', 'onnxruntime', 'sounddevice')))"
     )
     assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0  # noqa: S603

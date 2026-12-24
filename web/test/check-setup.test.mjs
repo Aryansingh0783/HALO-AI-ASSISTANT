@@ -14,7 +14,7 @@ test('The setup summary uses fixed status codes and excludes identifying input',
   }
   const report = setupSummary(data, { text: 'passed', url: secret, mic: 'constructor' })
   assert.doesNotMatch(report, /private-fixture-marker|constructor/)
-  assert.match(report, /^Jarvis\nUnknown mode · Compatible API\n/)
+  assert.match(report, /^Halo\nUnknown mode · Compatible API\n/)
   assert.match(report, /Sharing · Text only\nMicrophone access · available/)
   assert.match(report, /mic test · untested\ntext test · passed/)
   assert.match(setupSummary({ ...data, mode: 'background' }, {}), /Read only/)

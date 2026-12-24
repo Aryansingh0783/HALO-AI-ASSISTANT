@@ -4,20 +4,20 @@ from pathlib import Path
 
 import pytest
 
-from jarvis.actions.apps import AppList
-from jarvis.actions.catalog import build_specs
-from jarvis.actions.registry import ActionRegistry
-from jarvis.actions.uia import TEXT, Control
-from jarvis.actions.windows import InstalledApp
-from jarvis.brain.fast_path import Assistant
-from jarvis.brain.mock import MockLLM, make_reply
-from jarvis.brain.provider import RequestCancelled
-from jarvis.brain.router import LLMRouter
-from jarvis.config import Settings
-from jarvis.safety.audit import AuditLogger
-from jarvis.safety.policy import SafetyPolicy
-from jarvis.services import youtube
-from jarvis.store import Store
+from halo.actions.apps import AppList
+from halo.actions.catalog import build_specs
+from halo.actions.registry import ActionRegistry
+from halo.actions.uia import TEXT, Control
+from halo.actions.windows import InstalledApp
+from halo.brain.fast_path import Assistant
+from halo.brain.mock import MockLLM, make_reply
+from halo.brain.provider import RequestCancelled
+from halo.brain.router import LLMRouter
+from halo.config import Settings
+from halo.safety.audit import AuditLogger
+from halo.safety.policy import SafetyPolicy
+from halo.services import youtube
+from halo.store import Store
 from tests.conftest import BROWSER, NOTEPAD, TERMINAL, FakeApprover, FakeBackend, Rows
 
 
@@ -62,9 +62,9 @@ def rig(backend: FakeBackend, audit_path: Path) -> Rig:
     ("text", "answer"),
     [
         ("What time is it?", "It is 14:05."),
-        ("Hey Jarvis, what's the time please?", "It is 14:05."),
+        ("Hey Halo, what's the time please?", "It is 14:05."),
         ("What’s the time?", "It is 14:05."),
-        ("What day is it today, Jarvis?", None),
+        ("What day is it today, Halo?", None),
         ("What day is it?", "It is Wednesday 23 December 2026."),
         ("What is the volume?", "The volume is 40%."),
         ("Turn it up.", "The volume is 50%."),
@@ -85,6 +85,7 @@ def test_questions_and_volume(rig: Rig, text: str, answer: str | None) -> None:
         ("Could you turn the volume down to 20%?", ("volume", 20)),
         ("Mute.", ("muted", True)),
         ("Hey Quinn, mute.", ("muted", True)),
+        ("Hello. Mute.", ("muted", True)),
         ("Unmute the speakers", ("muted", False)),
         ("Pause the music", ("media", "play_pause")),
         ("Next song", ("media", "next")),
@@ -94,7 +95,7 @@ def test_questions_and_volume(rig: Rig, text: str, answer: str | None) -> None:
         ("Lock the PC", ("lock",)),
         ("Put the computer to sleep", ("sleep",)),
         ("Restart the PC.", ("restart",)),
-        ("Jarvis, reboot my computer now", ("restart",)),
+        ("Halo, reboot my computer now", ("restart",)),
         ("Shut down the computer", ("shut down",)),
         ("Turn off the PC", ("shut down",)),
         ("turn the laptop off please", ("shut down",)),
@@ -149,7 +150,7 @@ def test_a_fast_command_still_needs_approval(rig: Rig, backend: FakeBackend, tex
     ("text", "app"),
     [
         ("Open the file manager.", "Microsoft.Windows.Explorer"),
-        ("Hey Jarvis, please open Discord", "discord"),
+        ("Hey Halo, please open Discord", "discord"),
         ("launch cord", "discord"),
         ("start Discord", "discord"),
     ],
@@ -241,7 +242,7 @@ def test_only_a_name_is_dropped_from_the_start(rig: Rig, text: str) -> None:
     "text",
     [
         "Quinn opened Discord.",
-        "Jarvis opened discord",
+        "Halo opened discord",
         "Travis, open Discord please",
         "Hey Quinn open discord",
         "I want you to open Discord",
@@ -317,7 +318,7 @@ def test_a_game_starts_directly(
         ("Okay.", "Alright."),
         ("Yeah,", "Go on, I'm listening."),
         ("Can you just", "Go on, I'm listening."),
-        ("Thank you, Jarvis!", "Any time."),
+        ("Thank you, Halo!", "Any time."),
     ],
 )
 def test_a_word_in_passing_needs_no_model(rig: Rig, text: str, answer: str) -> None:
@@ -431,7 +432,7 @@ def test_the_window_in_front_and_the_web_need_no_model_or_approval(
 def test_dictated_text_keeps_its_capitals(backend: FakeBackend, audit_path: Path) -> None:
     rig = Rig(backend, audit_path, full=True)
     backend.foreground = NOTEPAD.id
-    rig.ask("Jarvis, type Hello World!")
+    rig.ask("Halo, type Hello World!")
     assert backend.typed == "Hello World!" and rig.approver.requests == []
 
 
@@ -675,7 +676,7 @@ def test_a_song_and_the_volume_are_both_done(
 
 @pytest.fixture
 def store(tmp_path: Path) -> Iterator[Store]:
-    store = Store(tmp_path / "jarvis.db")
+    store = Store(tmp_path / "halo.db")
     yield store
     store.close()
 

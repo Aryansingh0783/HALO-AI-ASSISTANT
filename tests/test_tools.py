@@ -7,12 +7,12 @@ from typing import Any
 import psutil
 import pytest
 
-from jarvis.actions.apps import AppList, open_app_spec
-from jarvis.actions.registry import ActionRegistry, ActionResult, ToolSpec
-from jarvis.actions.system import get_system_status_spec, get_time_spec
-from jarvis.actions.windows import BatteryStatus, WindowsBackend
-from jarvis.safety.audit import AuditLogger
-from jarvis.safety.policy import SafetyPolicy
+from halo.actions.apps import AppList, open_app_spec
+from halo.actions.registry import ActionRegistry, ActionResult, ToolSpec
+from halo.actions.system import get_system_status_spec, get_time_spec
+from halo.actions.windows import BatteryStatus, WindowsBackend
+from halo.safety.audit import AuditLogger
+from halo.safety.policy import SafetyPolicy
 from tests.conftest import FakeApprover, FakeBackend
 
 APPS = {"notepad": r"C:\Windows\System32\notepad.exe"}

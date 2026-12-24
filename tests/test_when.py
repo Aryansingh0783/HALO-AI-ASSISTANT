@@ -2,7 +2,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from jarvis.actions.when import (
+from halo.actions.when import (
     next_repeat,
     parse_length,
     parse_schedule,

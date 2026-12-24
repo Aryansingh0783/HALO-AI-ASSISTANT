@@ -6,9 +6,9 @@ import anthropic
 import httpx2
 import pytest
 
-from jarvis.brain import interrupt as interrupt_module
-from jarvis.brain.anthropic_provider import AnthropicProvider, build_client
-from jarvis.brain.provider import LLMError, RequestCancelled
+from halo.brain import interrupt as interrupt_module
+from halo.brain.anthropic_provider import AnthropicProvider, build_client
+from halo.brain.provider import LLMError, RequestCancelled
 
 Handler = Callable[[httpx2.Request], httpx2.Response]
 

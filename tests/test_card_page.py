@@ -9,10 +9,10 @@ import pytest
 from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtWidgets import QApplication
 
-from jarvis.actions import win32
-from jarvis.ui.web.desk import PAGE
-from jarvis.ui.web.host import WebHost
-from jarvis.ui.web.placement import CARD, card_height
+from halo.actions import win32
+from halo.ui.web.desk import PAGE
+from halo.ui.web.host import WebHost
+from halo.ui.web.placement import CARD, card_height
 
 LOOK = """(() => {
   const box = document.querySelector('#review-context')
@@ -30,7 +30,7 @@ LOOK = """(() => {
 
 @pytest.fixture
 def host(qt: QApplication, monkeypatch: pytest.MonkeyPatch) -> Iterator[WebHost]:
-    monkeypatch.setattr(win32, "mark_as_jarvis", lambda _: None)
+    monkeypatch.setattr(win32, "mark_as_halo", lambda _: None)
     host = WebHost(PAGE, protect=False)
     asked: list[str] = []
     theme = {"theme": "light", "omarchy": None, "omarchy_available": False}

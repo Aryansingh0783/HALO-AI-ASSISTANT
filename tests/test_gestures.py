@@ -7,10 +7,10 @@ import numpy as np
 import pytest
 from PySide6.QtMultimedia import QVideoFrameFormat
 
-from jarvis.ui.camera import Camera, Watcher
-from jarvis.vision.frames import convert
-from jarvis.vision.gestures import GestureReader, pose_of
-from jarvis.vision.hands import (
+from halo.ui.camera import Camera, Watcher
+from halo.vision.frames import convert
+from halo.vision.gestures import GestureReader, pose_of
+from halo.vision.hands import (
     HAND_FILES,
     Hand,
     Picture,

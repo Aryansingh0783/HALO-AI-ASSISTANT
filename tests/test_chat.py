@@ -7,16 +7,16 @@ from types import SimpleNamespace
 
 import pytest
 
-from jarvis import cli, credentials
-from jarvis.actions import windows
-from jarvis.actions.system import get_time_spec
-from jarvis.actions.windows import WindowsBackend
-from jarvis.brain import anthropic_provider, ollama_provider
-from jarvis.brain.fast_path import Assistant
-from jarvis.brain.provider import LLMError
-from jarvis.safety import approval
-from jarvis.safety.audit import AuditError
-from jarvis.store import Store
+from halo import cli, credentials
+from halo.actions import windows
+from halo.actions.system import get_time_spec
+from halo.actions.windows import WindowsBackend
+from halo.brain import anthropic_provider, ollama_provider
+from halo.brain.fast_path import Assistant
+from halo.brain.provider import LLMError
+from halo.safety import approval
+from halo.safety.audit import AuditError
+from halo.store import Store
 from tests.conftest import FakeApprover, FakeBackend, Rows
 
 
@@ -67,7 +67,7 @@ def test_open_notepad_end_to_end(
     reply: str,
 ) -> None:
     launched: list[str] = []
-    monkeypatch.setenv("JARVIS_ALLOWED_APPS", '{"notepad": "C:/distinct/n.exe"}')
+    monkeypatch.setenv("HALO_ALLOWED_APPS", '{"notepad": "C:/distinct/n.exe"}')
     monkeypatch.setattr(WindowsBackend, "launch", lambda self, path: launched.append(path))
     monkeypatch.setattr(approval, "CliApprovalProvider", lambda: FakeApprover(approved))
     monkeypatch.setattr("builtins.input", _lines(["open notepad", "exit"]))
@@ -96,7 +96,7 @@ def test_the_saved_key_is_used_unless_the_environment_has_one(
         keys.append(key)
         raise ValueError("no network in tests")
 
-    monkeypatch.setenv("JARVIS_LLM_PROVIDER", "anthropic")
+    monkeypatch.setenv("HALO_LLM_PROVIDER", "anthropic")
     credentials.save_api_key("saved-key-1234")
     monkeypatch.setattr(anthropic_provider, "build_client", client)
     assert cli.main(["chat"]) == 1
@@ -117,7 +117,7 @@ def test_block_from_the_environment_reaches_the_registry(
     monkeypatch: pytest.MonkeyPatch, audit_rows: Rows
 ) -> None:
     approver = FakeApprover()
-    monkeypatch.setenv("JARVIS_TOOL_OVERRIDES", '{"open_app": "block"}')
+    monkeypatch.setenv("HALO_TOOL_OVERRIDES", '{"open_app": "block"}')
     monkeypatch.setattr(WindowsBackend, "launch", FakeBackend.launch)
     monkeypatch.setattr(approval, "CliApprovalProvider", lambda: approver)
     monkeypatch.setattr("builtins.input", _lines(["open notepad"]))
@@ -130,8 +130,8 @@ def test_block_from_the_environment_reaches_the_registry(
     ("name", "value", "message"),
     [
         ("ANTHROPIC_AUTH_TOKEN", "token-for-another-tool", "No Anthropic API key"),
-        ("JARVIS_TOOL_OVERRIDES", '{"open_ap": "block"}', "unknown tool"),
-        ("JARVIS_ALLOWED_APPS", "not json", "allowed_apps"),
+        ("HALO_TOOL_OVERRIDES", '{"open_ap": "block"}', "unknown tool"),
+        ("HALO_ALLOWED_APPS", "not json", "allowed_apps"),
     ],
 )
 def test_unusable_setup_exits_with_a_reason(
@@ -141,7 +141,7 @@ def test_unusable_setup_exits_with_a_reason(
     value: str,
     message: str,
 ) -> None:
-    monkeypatch.setenv("JARVIS_LLM_PROVIDER", "anthropic")
+    monkeypatch.setenv("HALO_LLM_PROVIDER", "anthropic")
     monkeypatch.setenv(name, value)
     if "TOKEN" not in name:
         monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
@@ -179,7 +179,7 @@ def test_model_text_cannot_control_the_terminal(capsys: pytest.CaptureFixture[st
 
 
 def test_tests_do_not_touch_the_project_data_folder(audit_path: Path) -> None:
-    from jarvis.config import PROJECT_ROOT, Settings
+    from halo.config import PROJECT_ROOT, Settings
 
     assert Settings().audit_path == audit_path
     assert PROJECT_ROOT not in audit_path.parents
@@ -225,7 +225,7 @@ def test_the_local_model_gets_its_settings_and_can_be_stopped(
         return False
 
     monkeypatch.setattr(ollama_provider, "OllamaProvider", local)
-    monkeypatch.setenv("JARVIS_OLLAMA_KEEP_MINUTES", "7")
+    monkeypatch.setenv("HALO_OLLAMA_KEEP_MINUTES", "7")
     assistant = cli._build_router(mock=False, cancelled=stop)
     assert given == {"model": "qwen3:8b", "keep_loaded_minutes": 7, "cancelled": stop}
     assert assistant._router._max_context_tokens == ollama_provider.MAX_CONVERSATION_TOKENS
@@ -235,7 +235,7 @@ def test_the_key_of_the_chosen_service_never_reaches_the_audit_log(
     monkeypatch: pytest.MonkeyPatch, audit_path: Path
 ) -> None:
     credentials.save_key("openai", "plain-openai-key")
-    monkeypatch.setenv("JARVIS_LLM_PROVIDER", "openai")
+    monkeypatch.setenv("HALO_LLM_PROVIDER", "openai")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "plain-anthropic-key")
     registry = cli._build_router(mock=False, extra_secrets=["plain-firecrawl-key"])._registry
     keys = "plain-openai-key plain-anthropic-key plain-firecrawl-key"
@@ -244,7 +244,7 @@ def test_the_key_of_the_chosen_service_never_reaches_the_audit_log(
     assert log.count("[redacted]") >= 2 and "plain-" not in log
 
 
-def test_no_key_is_left_for_the_apps_that_jarvis_opens(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_no_key_is_left_for_the_apps_that_halo_opens(monkeypatch: pytest.MonkeyPatch) -> None:
     names = ["OPENAI_API_KEY", "FIRECRAWL_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"]
     for name in names:
         monkeypatch.setenv(name, "x")
@@ -253,8 +253,8 @@ def test_no_key_is_left_for_the_apps_that_jarvis_opens(monkeypatch: pytest.Monke
 
 
 def test_a_server_on_this_pc_gets_the_smaller_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("JARVIS_LLM_PROVIDER", "local_server")
-    monkeypatch.setenv("JARVIS_LOCAL_SERVER_MODEL", "some-model")
+    monkeypatch.setenv("HALO_LLM_PROVIDER", "local_server")
+    monkeypatch.setenv("HALO_LOCAL_SERVER_MODEL", "some-model")
     assistant = cli._build_router(mock=False)
     assert assistant._router._max_context_tokens == ollama_provider.MAX_CONVERSATION_TOKENS
 
@@ -262,7 +262,7 @@ def test_a_server_on_this_pc_gets_the_smaller_limit(monkeypatch: pytest.MonkeyPa
 def test_read_only_blocks_every_change(
     monkeypatch: pytest.MonkeyPatch, backend: FakeBackend, audit_rows: Rows
 ) -> None:
-    monkeypatch.setenv("JARVIS_READ_ONLY", "true")
+    monkeypatch.setenv("HALO_READ_ONLY", "true")
     monkeypatch.setattr(windows, "WindowsBackend", lambda: backend)
     assistant = cli._build_router(mock=True)
     assert "read only" in assistant.ask("volume 30")

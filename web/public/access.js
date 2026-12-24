@@ -15,13 +15,13 @@ export function accessPrompt(state, issue = '', setup = false) {
     return {
       steps: [['microphone', 'Microphone']],
       label: 'Check Microphone',
-      hint: 'Allow access in Windows settings. Jarvis will check again automatically.',
+      hint: 'Allow access in Windows settings. Halo will check again automatically.',
     }
   return { steps: [], label: '', hint: 'Desktop control is ready.' }
 }
 
 // Match only known stop reasons. Never render an instruction, URL or
-// action supplied by a page or provider as part of Jarvis's own help.
+// action supplied by a page or provider as part of Halo's own help.
 export function desktopHint(message) {
   switch (message) {
     case 'Approval timed out':

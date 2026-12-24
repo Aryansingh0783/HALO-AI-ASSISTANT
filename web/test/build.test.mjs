@@ -9,7 +9,7 @@ import { promisify } from 'node:util'
 
 const run = promisify(execFile)
 const script = fileURLToPath(new URL('../scripts/build.mjs', import.meta.url))
-const shipped = fileURLToPath(new URL('../../src/jarvis/ui/web/page/', import.meta.url))
+const shipped = fileURLToPath(new URL('../../src/halo/ui/web/page/', import.meta.url))
 const text = (name) => /\.(js|css|html|svg)$/.test(name)
 async function contents(dir) {
   const names = (await readdir(dir)).sort()
@@ -33,7 +33,7 @@ test('The shipped page is the build of these sources, with nothing old in it', a
 
 test('The page loads only its own files, in the right order', async () => {
   const html = await readFile(join(shipped, 'index.html'), 'utf8')
-  assert.match(html, /<title>Jarvis<\/title>/)
+  assert.match(html, /<title>Halo<\/title>/)
   assert.match(html, /src="\.\/qwebchannel\.js"><\/script><script type="module" src="\.\/app\.js">/)
   assert.doesNotMatch(html, /(src|href)="(https?:)?\/\//)
 })

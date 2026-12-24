@@ -11,13 +11,13 @@ from typing import Any
 import numpy as np
 import pytest
 
-from jarvis import cli
-from jarvis.audio import models, stt, tts, vad
-from jarvis.audio.interfaces import SpeechError
-from jarvis.audio.models import MODEL_FILES, ModelFile, download, missing_files
-from jarvis.audio.stt import WHISPER_DIR, ParakeetSTT, WhisperSTT
-from jarvis.audio.tts import PiperTTS, speakable
-from jarvis.audio.vad import SileroVAD
+from halo import cli
+from halo.audio import models, stt, tts, vad
+from halo.audio.interfaces import SpeechError
+from halo.audio.models import MODEL_FILES, ModelFile, download, missing_files
+from halo.audio.stt import WHISPER_DIR, ParakeetSTT, WhisperSTT
+from halo.audio.tts import PiperTTS, speakable
+from halo.audio.vad import SileroVAD
 from tests.voice_fakes import load_wav
 
 _BODY = b"model weights"
@@ -113,7 +113,7 @@ def test_a_truncated_model_counts_as_missing(
 
 @pytest.mark.parametrize("load", [ParakeetSTT, SileroVAD, PiperTTS])
 def test_missing_models_say_how_to_get_them(load: Any, tmp_path: Path) -> None:
-    with pytest.raises(SpeechError, match="jarvis setup-voice"):
+    with pytest.raises(SpeechError, match="halo setup-voice"):
         load(tmp_path)
 
 
@@ -175,10 +175,10 @@ def _put_whisper_files(models_dir: Path) -> None:
 def test_whisper_fallback_runs_offline_with_hotwords(tmp_path: Path) -> None:
     _put_whisper_files(tmp_path)
     module = SimpleNamespace(WhisperModel=FakeWhisper)
-    stt = WhisperSTT(tmp_path, ["Jarvis", "notepad"], module)
+    stt = WhisperSTT(tmp_path, ["Halo", "notepad"], module)
     assert stt.transcribe(load_wav("what_time_is_it.wav")) == "What time is it?"
     assert stt._model.options["local_files_only"] is True
-    assert stt._model.calls[0]["hotwords"] == "Jarvis, notepad"
+    assert stt._model.calls[0]["hotwords"] == "Halo, notepad"
     assert stt._model.calls[0]["language"] == "en"
 
 

@@ -5,13 +5,13 @@ from typing import Any
 import httpx2
 import pytest
 
-from jarvis import credentials
-from jarvis.brain.anthropic_provider import AnthropicProvider
-from jarvis.brain.ollama_provider import OllamaProvider
-from jarvis.brain.openai_provider import OpenAIProvider
-from jarvis.brain.provider import LLMError, RequestCancelled
-from jarvis.config import Settings
-from jarvis.services import models
+from halo import credentials
+from halo.brain.anthropic_provider import AnthropicProvider
+from halo.brain.ollama_provider import OllamaProvider
+from halo.brain.openai_provider import OpenAIProvider
+from halo.brain.provider import LLMError, RequestCancelled
+from halo.config import Settings
+from halo.services import models
 from tests.conftest import FakeVault
 
 

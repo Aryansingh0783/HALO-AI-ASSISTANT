@@ -65,7 +65,7 @@ ${draw(8, (i, t) => `<path d="M${104 + i * 3} ${88 + i * 1.7}l${q(65 - t * 19)} 
 ${glint(58, 45, 0.7) + glint(186, 35, 1.2)}`)
 function timbre(mode) {
   const muted = mode === 'text'
-  const polar = mode === 'jarvis'
+  const polar = mode === 'halo'
   const curve = draw(37, (i, a) => {
     const x = 33 + 174 * a,
       y = 62
@@ -90,6 +90,6 @@ export const illustrations = {
   notes,
   hills,
   ...Object.fromEntries(
-    ['jarvis', 'text'].map((k) => ['instrument-' + k, timbre(k)]),
+    ['halo', 'text'].map((k) => ['instrument-' + k, timbre(k)]),
   ),
 }

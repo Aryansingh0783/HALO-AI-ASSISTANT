@@ -6,8 +6,8 @@ from typing import Any
 import httpx2
 import pytest
 
-from jarvis.brain.provider import LLMError, RequestCancelled
-from jarvis.services.studio import create_image
+from halo.brain.provider import LLMError, RequestCancelled
+from halo.services.studio import create_image
 
 PNG = base64.b64encode(b"\x89PNG\r\n\x1a\nrest").decode()
 JPEG = base64.b64encode(b"\xff\xd8\xffrest").decode()

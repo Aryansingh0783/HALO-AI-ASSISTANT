@@ -56,7 +56,7 @@ export async function thirdPartyNotices() {
   )
   return `# Third-party notices
 
-These parts are inside the built page in \`src/jarvis/ui/web/page\`. \`npm run build\` in \`web\` writes
+These parts are inside the built page in \`src/halo/ui/web/page\`. \`npm run build\` in \`web\` writes
 this file. The Firecrawl logo belongs to Firecrawl and marks the use of its service.
 
 ${parts.join('\n')}`

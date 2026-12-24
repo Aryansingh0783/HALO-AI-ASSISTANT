@@ -2,8 +2,8 @@
 
 import pytest
 
-from jarvis.ui.web.host import scale_down
-from jarvis.ui.web.placement import (
+from halo.ui.web.host import scale_down
+from halo.ui.web.placement import (
     CARD,
     VIEWS,
     Box,

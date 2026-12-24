@@ -1,6 +1,6 @@
 {
-  "name": "jarvis-interface",
-  "description": "The Jarvis interface, ported from Hover 0.9.10 (MIT, Prompt Advisers)",
+  "name": "halo-interface",
+  "description": "The Halo interface, ported from Hover 0.9.10 (MIT, Prompt Advisers)",
   "license": "MIT",
   "private": true,
   "version": "0.1.0",

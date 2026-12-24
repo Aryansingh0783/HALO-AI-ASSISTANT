@@ -1,6 +1,6 @@
 import pytest
 
-from jarvis.services.addresses import (
+from halo.services.addresses import (
     is_public_name,
     loopback_base,
     origin,

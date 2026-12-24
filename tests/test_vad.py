@@ -4,9 +4,9 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from jarvis.audio import vad
-from jarvis.audio.interfaces import FRAME_S, Samples, SpeechError
-from jarvis.audio.vad import SileroVAD, Utterance, UtteranceSegmenter
+from halo.audio import vad
+from halo.audio.interfaces import FRAME_S, Samples, SpeechError
+from halo.audio.vad import SileroVAD, Utterance, UtteranceSegmenter
 from tests.voice_fakes import EnergyVAD, load_wav, to_frames, tone
 
 

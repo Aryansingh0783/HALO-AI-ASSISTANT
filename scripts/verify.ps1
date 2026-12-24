@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'  # Otherwise a missing uv or folder skips the checks and exits 0.
 $env:PYTHONUTF8 = '1'
 $root = Split-Path -Parent $PSScriptRoot
-$logs = Join-Path ([IO.Path]::GetTempPath()) "jarvis-verify-$PID"
+$logs = Join-Path ([IO.Path]::GetTempPath()) "halo-verify-$PID"
 Push-Location -LiteralPath $root
 try {
     # Sync once up front so the parallel runs do not compete over the environment.

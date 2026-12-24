@@ -17,18 +17,18 @@ from PySide6.QtTest import QTest
 from PySide6.QtWebEngineCore import QWebEnginePage
 from PySide6.QtWidgets import QApplication, QWidget
 
-from jarvis.actions import win32
-from jarvis.ui.web import host as host_module
-from jarvis.ui.web import shortcut as shortcut_module
-from jarvis.ui.web.host import ARM_MS, SURFACES, CardGuard, WebHost
-from jarvis.ui.web.placement import Box
-from jarvis.ui.web.scheme import (
+from halo.actions import win32
+from halo.ui.web import host as host_module
+from halo.ui.web import shortcut as shortcut_module
+from halo.ui.web.host import ARM_MS, SURFACES, CardGuard, WebHost
+from halo.ui.web.placement import Box
+from halo.ui.web.scheme import (
     CHANNEL_SCRIPT,
     is_allowed,
     read_page,
     register_scheme,
 )
-from jarvis.ui.web.shortcut import GlobalShortcut
+from halo.ui.web.shortcut import GlobalShortcut
 
 # Qt accepts a new scheme only before the first application. Tests run after every file is imported.
 register_scheme()
@@ -185,11 +185,11 @@ def test_a_page_that_was_not_built_is_reported(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("url", "allowed"),
     [
-        ("jarvis://app/app.js", True),
+        ("halo://app/app.js", True),
         ("data:image/png;base64,AA", True),
-        ("blob:jarvis://app/1", True),
-        ("jarvis://other/app.js", False),
-        ("jarvis://app.example/app.js", False),
+        ("blob:halo://app/1", True),
+        ("halo://other/app.js", False),
+        ("halo://app.example/app.js", False),
         ("http://127.0.0.1:11434/", False),
         ("https://example.com/", False),
         ("ws://127.0.0.1/", False),
@@ -287,12 +287,12 @@ def test_an_early_click_never_reaches_the_card_even_after_a_crash(host: WebHost)
 def test_a_page_cannot_leave_its_own_address(host: WebHost) -> None:
     typed = QWebEnginePage.NavigationType.NavigationTypeTyped
     page = host._pages["widget"]
-    own = "jarvis://app/index.html?surface=widget"
+    own = "halo://app/index.html?surface=widget"
     assert page.acceptNavigationRequest(QUrl(own), typed, True)
     assert page.acceptNavigationRequest(QUrl(own + "#top"), typed, True)
     for url in (
-        "jarvis://app/index.html?surface=confirm",
-        "jarvis://app/index.html",
+        "halo://app/index.html?surface=confirm",
+        "halo://app/index.html",
         "https://example.com/",
         "file:///C:/Windows/win.ini",
         "data:text/html,x",
@@ -466,7 +466,7 @@ def test_every_window_is_marked_and_protected(
     qt: QApplication, folder: Path, user32: FakeUser32, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     marked: list[int] = []
-    monkeypatch.setattr(win32, "mark_as_jarvis", marked.append)
+    monkeypatch.setattr(win32, "mark_as_halo", marked.append)
     host = WebHost(folder)
     host.show_console(focus=False)
     host.show_widget()

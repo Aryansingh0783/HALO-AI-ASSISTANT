@@ -8,9 +8,9 @@ import httpx2
 import pytest
 from anthropic.types import Message
 
-from jarvis.brain.mock import make_reply
-from jarvis.brain.openai_provider import OPENAI_URL, Kind, OpenAIProvider
-from jarvis.brain.provider import LLMError, RequestCancelled
+from halo.brain.mock import make_reply
+from halo.brain.openai_provider import OPENAI_URL, Kind, OpenAIProvider
+from halo.brain.provider import LLMError, RequestCancelled
 
 Handler = Callable[[httpx2.Request], httpx2.Response]
 LOCAL_URL = "http://127.0.0.1:1234/v1"

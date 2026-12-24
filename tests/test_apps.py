@@ -6,17 +6,17 @@ import comtypes
 import comtypes.client
 import pytest
 
-from jarvis.actions import apps as apps_module
-from jarvis.actions import start_menu
-from jarvis.actions.apps import AppList, is_openable, list_apps_spec, open_app_spec
-from jarvis.actions.browser import open_url_spec
-from jarvis.actions.media import set_volume_spec
-from jarvis.actions.play import play_on_spotify_spec, play_video_spec
-from jarvis.actions.registry import ActionRegistry
-from jarvis.actions.windows import InstalledApp
-from jarvis.config import Settings
-from jarvis.safety.audit import AuditLogger
-from jarvis.safety.policy import Decision, Refusal, SafetyPolicy
+from halo.actions import apps as apps_module
+from halo.actions import start_menu
+from halo.actions.apps import AppList, is_openable, list_apps_spec, open_app_spec
+from halo.actions.browser import open_url_spec
+from halo.actions.media import set_volume_spec
+from halo.actions.play import play_on_spotify_spec, play_video_spec
+from halo.actions.registry import ActionRegistry
+from halo.actions.windows import InstalledApp
+from halo.config import Settings
+from halo.safety.audit import AuditLogger
+from halo.safety.policy import Decision, Refusal, SafetyPolicy
 from tests.conftest import FakeApprover, FakeBackend
 
 CHOSEN = {"notepad": r"C:\Windows\System32\notepad.exe"}

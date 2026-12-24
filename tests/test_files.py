@@ -6,18 +6,18 @@ from typing import Any
 
 import pytest
 
-from jarvis.actions.files import (
+from halo.actions.files import (
     create_file_spec,
     open_file_spec,
     rename_file_spec,
     search_files_spec,
 )
-from jarvis.actions.registry import ActionRegistry, ActionResult, ToolSpec
-from jarvis.safety import sandbox as sandbox_module
-from jarvis.safety.approval import ApprovalRequest
-from jarvis.safety.audit import AuditLogger
-from jarvis.safety.policy import Decision, SafetyPolicy
-from jarvis.safety.sandbox import FileSandbox, is_sensitive
+from halo.actions.registry import ActionRegistry, ActionResult, ToolSpec
+from halo.safety import sandbox as sandbox_module
+from halo.safety.approval import ApprovalRequest
+from halo.safety.audit import AuditLogger
+from halo.safety.policy import Decision, SafetyPolicy
+from halo.safety.sandbox import FileSandbox, is_sensitive
 from tests.conftest import FakeApprover, FakeBackend
 
 

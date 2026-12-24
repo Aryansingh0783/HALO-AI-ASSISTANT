@@ -8,10 +8,10 @@ from typing import Any
 import httpx2
 import pytest
 
-from jarvis.brain.provider import LLMError, RequestCancelled
-from jarvis.safety.policy import Refusal
-from jarvis.services import research as research_module
-from jarvis.services.research import Table, export_table, research
+from halo.brain.provider import LLMError, RequestCancelled
+from halo.safety.policy import Refusal
+from halo.services import research as research_module
+from halo.services.research import Table, export_table, research
 
 
 class Firecrawl:

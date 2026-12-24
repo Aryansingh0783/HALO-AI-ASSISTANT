@@ -190,7 +190,7 @@ export function consoleUI(ctx) {
     if (name === 'memory') protect(null, find)
     if (name === 'plans') protect(null, showPlans)
   }
-  const checkButton = '<button type="button" class="soft" data-tab="connections" data-destination="check">Check Jarvis</button>'
+  const checkButton = '<button type="button" class="soft" data-tab="connections" data-destination="check">Check Halo</button>'
   let visibleError = ''
   function answer(text, extra = {}) {
     const box = $('#answer')
@@ -330,7 +330,7 @@ export function consoleUI(ctx) {
             const divider = earlier ? '<div class="voice-history">Earlier calls</div>' : ''
             const line =
               t.role === 'tool'
-                ? `<div class="speech-line receipt" data-tone="${t.tone}"><span>Jarvis</span><p>${t.firecrawl ? fireIcon : icon(t.glyph)}${safe(t.text)}</p></div>`
+                ? `<div class="speech-line receipt" data-tone="${t.tone}"><span>Halo</span><p>${t.firecrawl ? fireIcon : icon(t.glyph)}${safe(t.text)}</p></div>`
                 : `<div class="speech-line" data-speaker="${t.role}"><span>${t.role === 'user' ? 'You' : t.interrupted ? 'Interrupted' : 'Assistant'}</span>${t.role === 'user' ? `<p>${safe(t.text)}</p>` : `<div class="markdown-message">${mdHtml(t, t.text)}</div>`}</div>`
             return divider + line
           })
@@ -369,7 +369,7 @@ export function consoleUI(ctx) {
             ${core()}
             ${['globe', 'image-square', 'cursor-click', 'stack'].map((glyph) => `<span>${icon(glyph)}</span>`).join('')}
           </div>
-          <p>When Jarvis uses a tool, you’ll see its progress and results here.</p>
+          <p>When Halo uses a tool, you’ll see its progress and results here.</p>
         </div>`
   }
   function trackVoiceTool(event) {

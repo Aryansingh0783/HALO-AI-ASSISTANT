@@ -7,14 +7,14 @@ from typing import Any
 
 import pytest
 
-from jarvis.actions import desktop, screen
-from jarvis.actions.apps import AppList
-from jarvis.actions.registry import ActionRegistry, ActionResult
-from jarvis.actions.screen import Target, screen_specs
-from jarvis.actions.uia import Control, FocusedField
-from jarvis.actions.windows import WindowInfo
-from jarvis.safety.audit import AuditLogger
-from jarvis.safety.policy import SafetyPolicy
+from halo.actions import desktop, screen
+from halo.actions.apps import AppList
+from halo.actions.registry import ActionRegistry, ActionResult
+from halo.actions.screen import Target, screen_specs
+from halo.actions.uia import Control, FocusedField
+from halo.actions.windows import WindowInfo
+from halo.safety.audit import AuditLogger
+from halo.safety.policy import SafetyPolicy
 from tests.conftest import (
     BROWSER,
     INCOGNITO,
@@ -137,8 +137,8 @@ def test_a_refused_click_is_not_asked_about_again_after_a_second_look(desk: Desk
     assert len(desk.approver.requests) == 1
 
 
-def test_behind_jarvis_is_the_window_that_counts(desk: Desk, backend: FakeBackend) -> None:
-    backend.foreground, backend.behind_jarvis = 999, NOTEPAD.id
+def test_behind_halo_is_the_window_that_counts(desk: Desk, backend: FakeBackend) -> None:
+    backend.foreground, backend.behind_halo = 999, NOTEPAD.id
     assert desk.click().ok
     assert backend.effects == [("focus", NOTEPAD.id), ("press", "Save")]
 
@@ -338,7 +338,7 @@ def test_a_moving_mouse_stops_it(
 
 
 def test_a_window_that_stays_behind_is_not_clicked(desk: Desk, backend: FakeBackend) -> None:
-    backend.foreground, backend.behind_jarvis = 999, NOTEPAD.id
+    backend.foreground, backend.behind_halo = 999, NOTEPAD.id
     backend.refuses_focus = True
     assert "did not come to the front" in desk.click().message
     assert backend.effects == [("focus", NOTEPAD.id)]
@@ -354,8 +354,8 @@ def test_a_window_that_stays_behind_is_not_clicked(desk: Desk, backend: FakeBack
             _set("open_windows", [NOTEPAD.model_copy(update={"title": "a.txt"})]),
             "The window is now called a.txt.",
         ),
-        (_set("read_error", OSError()), "Jarvis could not check what changed."),
-        (_cancel, "Jarvis did not check what changed."),
+        (_set("read_error", OSError()), "Halo could not check what changed."),
+        (_cancel, "Halo did not check what changed."),
     ],
 )
 def test_the_result_says_what_changed(

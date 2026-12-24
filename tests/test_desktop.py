@@ -6,9 +6,9 @@ from typing import Any
 
 import pytest
 
-from jarvis.actions import desktop
-from jarvis.actions.apps import AppList
-from jarvis.actions.desktop import (
+from halo.actions import desktop
+from halo.actions.apps import AppList
+from halo.actions.desktop import (
     close_app_spec,
     focus_window_spec,
     list_windows_spec,
@@ -16,11 +16,11 @@ from jarvis.actions.desktop import (
     take_screenshot_spec,
     type_text_spec,
 )
-from jarvis.actions.registry import ActionRegistry, ActionResult, ToolSpec
-from jarvis.actions.uia import FocusedField
-from jarvis.actions.windows import WindowInfo
-from jarvis.safety.audit import AuditLogger
-from jarvis.safety.policy import Decision, SafetyPolicy
+from halo.actions.registry import ActionRegistry, ActionResult, ToolSpec
+from halo.actions.uia import FocusedField
+from halo.actions.windows import WindowInfo
+from halo.safety.audit import AuditLogger
+from halo.safety.policy import Decision, SafetyPolicy
 from tests.conftest import (
     BROWSER,
     INCOGNITO,

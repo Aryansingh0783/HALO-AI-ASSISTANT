@@ -2,8 +2,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from jarvis.audio import hotkey
-from jarvis.audio.hotkey import PTT_KEYS, HotkeyMonitor
+from halo.audio import hotkey
+from halo.audio.hotkey import PTT_KEYS, HotkeyMonitor
 
 _KEY, _ESC = PTT_KEYS["right ctrl"], 0x1B
 

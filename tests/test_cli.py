@@ -2,8 +2,8 @@ import io
 
 import pytest
 
-from jarvis import __version__, cli
-from jarvis.audio.devices import AudioDevice, AudioDeviceError
+from halo import __version__, cli
+from halo.audio.devices import AudioDevice, AudioDeviceError
 
 
 def _device(name: str = "Mic", inputs: int = 1, *, default: bool = False) -> AudioDevice:
@@ -22,7 +22,7 @@ def test_version(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exit_info:
         cli.main(["--version"])
     assert exit_info.value.code == 0
-    assert capsys.readouterr().out.strip() == f"jarvis {__version__}"
+    assert capsys.readouterr().out.strip() == f"halo {__version__}"
 
 
 def test_no_command_prints_help(capsys: pytest.CaptureFixture[str]) -> None:

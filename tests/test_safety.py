@@ -6,9 +6,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from jarvis.safety import approval
-from jarvis.safety.approval import ApprovalRequest, CliApprovalProvider, cancellable_input
-from jarvis.safety.audit import (
+from halo.safety import approval
+from halo.safety.approval import ApprovalRequest, CliApprovalProvider, cancellable_input
+from halo.safety.audit import (
     REDACTED,
     AuditError,
     AuditLogger,
@@ -16,7 +16,7 @@ from jarvis.safety.audit import (
     contains_secret,
     redact_words,
 )
-from jarvis.safety.policy import Decision, PolicyConfigError, RiskTier, SafetyPolicy
+from halo.safety.policy import Decision, PolicyConfigError, RiskTier, SafetyPolicy
 from tests.conftest import FakeConsole
 
 STRICTNESS = [Decision.ALLOW, Decision.ASK, Decision.BLOCK]
@@ -292,7 +292,7 @@ def test_read_only_blocks_everything_that_changes_something(
 @pytest.mark.parametrize(
     "text",
     [
-        "Your password is never sent to Jarvis. Then press Next and restart the PC in 5 minutes.",
+        "Your password is never sent to Halo. Then press Next and restart the PC in 5 minutes.",
         "The secret is to rest the dough for 2 hours before you bake it.",
         'api_key = os.environ["OPENAI_KEY_1"]',
         "token = tokens[0]",

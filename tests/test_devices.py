@@ -4,8 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from jarvis.audio import devices
-from jarvis.audio.devices import AudioDeviceError, devices_in_use, list_devices
+from halo.audio import devices
+from halo.audio.devices import AudioDeviceError, devices_in_use, list_devices
 
 
 def _raw(name: str, inputs: int, outputs: int, host_api: int, rate: float) -> dict[str, object]:
@@ -75,7 +75,7 @@ def test_backend_load_failure_is_wrapped(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 def test_importing_cli_does_not_load_audio() -> None:
-    code = "import sys, jarvis.cli; sys.exit('sounddevice' in sys.modules)"
+    code = "import sys, halo.cli; sys.exit('sounddevice' in sys.modules)"
     assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0  # noqa: S603
 
 

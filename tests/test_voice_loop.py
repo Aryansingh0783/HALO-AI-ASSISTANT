@@ -8,12 +8,12 @@ from typing import Any, cast
 import numpy as np
 import pytest
 
-from jarvis.actions.apps import AppList, open_app_spec
-from jarvis.actions.registry import ActionRegistry
-from jarvis.actions.system import get_time_spec
-from jarvis.audio.devices import AudioDeviceError
-from jarvis.audio.interfaces import Clip, SpeechError
-from jarvis.audio.loop import (
+from halo.actions.apps import AppList, open_app_spec
+from halo.actions.registry import ActionRegistry
+from halo.actions.system import get_time_spec
+from halo.audio.devices import AudioDeviceError
+from halo.audio.interfaces import Clip, SpeechError
+from halo.audio.loop import (
     AnnouncedApproval,
     Turn,
     TurnTimings,
@@ -21,15 +21,15 @@ from jarvis.audio.loop import (
     is_stop_phrase,
     summarize,
 )
-from jarvis.audio.stt import MockSTT
-from jarvis.audio.vad import PRE_ROLL_S, UtteranceSegmenter
-from jarvis.brain.mock import DemoLLM, MockLLM, make_reply
-from jarvis.brain.provider import LLMError, RequestCancelled
-from jarvis.brain.router import LLMRouter
-from jarvis.controller import JarvisState
-from jarvis.safety.approval import ApprovalRequest, CliApprovalProvider
-from jarvis.safety.audit import AuditError, AuditLogger
-from jarvis.safety.policy import Decision, SafetyPolicy
+from halo.audio.stt import MockSTT
+from halo.audio.vad import PRE_ROLL_S, UtteranceSegmenter
+from halo.brain.mock import DemoLLM, MockLLM, make_reply
+from halo.brain.provider import LLMError, RequestCancelled
+from halo.brain.router import LLMRouter
+from halo.controller import HaloState
+from halo.safety.approval import ApprovalRequest, CliApprovalProvider
+from halo.safety.audit import AuditError, AuditLogger
+from halo.safety.policy import Decision, SafetyPolicy
 from tests.conftest import FakeApprover, FakeBackend, Rows
 from tests.voice_fakes import EnergyVAD, FakeInput, FakeOutput, FakeTTS, load_wav, to_frames
 
@@ -70,7 +70,7 @@ class Rig:
         self.tts = FakeTTS()
         self.stt = MockSTT(replies or ["What time is it?"])
         self.shown: list[str] = []
-        self.states: list[JarvisState] = []
+        self.states: list[HaloState] = []
         self.loop = VoiceLoop(
             self.source,
             self.output,
@@ -117,7 +117,7 @@ def test_spoken_question_is_answered_through_the_registry(
 ) -> None:
     rig = Rig()
     rig.hold(rig.router(DemoLLM(), backend, FakeApprover(), audit_path))
-    assert rig.shown == ["You: What time is it?", "Jarvis: Wednesday 23 December 2026, 14:05"]
+    assert rig.shown == ["You: What time is it?", "Halo: Wednesday 23 December 2026, 14:05"]
     assert rig.said() == ["Wednesday 23 December 2026, 14:05"]
     assert [(r["tool"], r["event"]) for r in audit_rows()] == [
         ("get_time", "intent"),
@@ -136,7 +136,7 @@ def test_speech_recognition_gets_the_whole_utterance() -> None:
     assert audio[first_loud : first_loud + 16_000].tobytes() in heard.tobytes()
 
 
-@pytest.mark.parametrize("text", ["Stop.", "Never mind", "Jarvis, cancel!", "QUIET"])
+@pytest.mark.parametrize("text", ["Stop.", "Never mind", "Halo, cancel!", "QUIET"])
 def test_stop_phrases_never_reach_the_model(text: str) -> None:
     rig = Rig(text)
     router = StubAsker()
@@ -144,7 +144,7 @@ def test_stop_phrases_never_reach_the_model(text: str) -> None:
     assert router.asked == [] and rig.said() == []
 
 
-@pytest.mark.parametrize("text", ["Stop the music", "Cancel my meeting", "Jarvis", ""])
+@pytest.mark.parametrize("text", ["Stop the music", "Cancel my meeting", "Halo", ""])
 def test_longer_requests_are_not_stop_phrases(text: str) -> None:
     assert not is_stop_phrase(text)
 
@@ -236,7 +236,7 @@ def test_voice_never_approves(
     rig.hold(router)
     rig.loop.run_turn(rig.loop._presses.get_nowait(), cast(Any, router))
     assert backend.launched == []
-    assert rig.shown[-2:] == [f"You: {words}", "Jarvis: Alright."]
+    assert rig.shown[-2:] == [f"You: {words}", "Halo: Alright."]
 
 
 @pytest.mark.parametrize("approved", [True, False])
@@ -247,7 +247,7 @@ def test_approval_is_announced_and_decided_by_the_inner_provider(
     rig.hold(rig.router(DemoLLM(), backend, FakeApprover(approved), audit_path))
     assert rig.said()[0] == "Please check the screen to approve this."
     assert backend.launched == (["n.exe"] if approved else [])
-    assert JarvisState.AWAITING_APPROVAL in rig.states
+    assert HaloState.AWAITING_APPROVAL in rig.states
 
 
 def test_waiting_for_approval_does_not_count_as_a_slow_answer(
@@ -326,7 +326,7 @@ def test_speech_model_failures_do_not_end_the_loop() -> None:
     assert rig.shown == [
         "Speech recognition failed.",
         "You: Hi",
-        "Jarvis: The answer.",
+        "Halo: The answer.",
         "Speech synthesis failed.",
     ]
 
@@ -400,7 +400,7 @@ def test_a_typed_request_is_answered_like_a_spoken_one(tmp_path: Path) -> None:
     rig.loop.submit("hi")
     rig.loop.run_turn(rig.loop._presses.get_nowait(), router)
     assert router.asked == ["hi"] and rig.said() == ["Hello."]
-    assert rig.shown == ["You: hi", "Jarvis: Hello."] and rig.stt.heard == []
+    assert rig.shown == ["You: hi", "Halo: Hello."] and rig.stt.heard == []
     assert rig.states == ["thinking", "speaking", "idle"]
     assert not latency.exists() and rig.loop.timings == []
 
@@ -440,11 +440,11 @@ def test_an_announcement_is_spoken_without_a_request() -> None:
     rig.loop.announce("Time's up.")
     assert rig.loop._announce_next() and not rig.loop._announce_next()
     assert rig.tts.spoken[-1] == "Time's up."
-    assert rig.states == ["speaking", "idle"] and rig.shown == ["Jarvis: Time's up."]
+    assert rig.states == ["speaking", "idle"] and rig.shown == ["Halo: Time's up."]
 
 
 def test_an_alarm_rings_until_it_is_stopped(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("jarvis.audio.loop._RING_GAP_S", 0.0)
+    monkeypatch.setattr("halo.audio.loop._RING_GAP_S", 0.0)
     rig = Rig()
 
     def stop_the_third() -> None:
@@ -525,7 +525,7 @@ def test_a_gesture_gives_up_when_nobody_talks() -> None:
     assert heard[-1].end <= rig.start + 6.01
 
 
-def test_a_gesture_does_not_hear_what_jarvis_was_saying() -> None:
+def test_a_gesture_does_not_hear_what_halo_was_saying() -> None:
     rig = Rig()
     rig.output.last_audible = rig.start + 1.1
     turn = Turn(rig.start + 1, hands_free=True, until=rig.start + 6)

@@ -5,9 +5,9 @@ from typing import Any
 import pytest
 from anthropic.types import Message, MessageParam, ToolParam
 
-from jarvis.brain.mock import make_reply
-from jarvis.brain.provider import LLMError
-from jarvis.services.code import propose_change
+from halo.brain.mock import make_reply
+from halo.brain.provider import LLMError
+from halo.services.code import propose_change
 
 
 class FakeModel:

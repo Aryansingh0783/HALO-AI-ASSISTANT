@@ -16,7 +16,7 @@ const row = (key, label, symbol, button = '') =>
   }</div>`
 
 export const setupDialog = () => `<dialog id="check-setup" aria-labelledby="setup-title">
-  <div class="panel-head"><h2 id="setup-title">Check Jarvis</h2><button class="soft" autofocus data-check="close">Done</button></div>
+  <div class="panel-head"><h2 id="setup-title">Check Halo</h2><button class="soft" autofocus data-check="close">Done</button></div>
   <p class="hint" id="setup-info"></p>
   ${row('access', 'Desktop control', 'cursor-click', 'Desktop access')}
   ${row('mic', 'Microphone', 'microphone', 'Test mic')}
@@ -37,7 +37,7 @@ export function setupSummary(s, checks) {
   const version = /^\d+\.\d+\.\d+$/.test(s.app_version) ? s.app_version : ''
   const provider = Object.hasOwn(providers, prefs.vessel) ? providers[prefs.vessel] : 'unknown'
   const lines = [
-    `Jarvis ${version}`.trim(),
+    `Halo ${version}`.trim(),
     `${Object.hasOwn(modes, s.mode) ? modes[s.mode] : 'Unknown mode'} · ${provider}`,
     'Sharing · ' + sharing(prefs),
     'Microphone access · ' + (permissions?.microphone ? 'available' : 'off'),
@@ -73,7 +73,7 @@ export function setupChecks({ current, send, panel, refresh, notify }) {
     const s = current()
     if (revision !== s.settings_id) {
       dialog.close()
-      notify('Settings changed. Reopen Check Jarvis.')
+      notify('Settings changed. Reopen Check Halo.')
       return
     }
     const { prefs } = s

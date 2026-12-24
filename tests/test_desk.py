@@ -14,26 +14,26 @@ from pydantic import SecretStr
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QApplication
 
-from jarvis import config, credentials
-from jarvis.actions.screen import Target
-from jarvis.audio.devices import AudioDevice, AudioDeviceError
-from jarvis.audio.mic_test import MicTestResult
-from jarvis.brain.fast_path import Assistant
-from jarvis.config import Settings
-from jarvis.controller import JarvisState
-from jarvis.safety.approval import PendingApproval
-from jarvis.safety.audit import AuditRecord
-from jarvis.services.research import Table
-from jarvis.store import ChatTurn, Store, timestamp
-from jarvis.ui import app as ui_app
-from jarvis.ui import settings_dialog
-from jarvis.ui.camera import Seen
-from jarvis.ui.web import desk as desk_module
-from jarvis.ui.web import panels
-from jarvis.ui.web.desk import Desk
-from jarvis.ui.web.host import WebHost
-from jarvis.ui.web.placement import Box
-from jarvis.ui.web.prefs import settings_id, to_changes, to_prefs
+from halo import config, credentials
+from halo.actions.screen import Target
+from halo.audio.devices import AudioDevice, AudioDeviceError
+from halo.audio.mic_test import MicTestResult
+from halo.brain.fast_path import Assistant
+from halo.config import Settings
+from halo.controller import HaloState
+from halo.safety.approval import PendingApproval
+from halo.safety.audit import AuditRecord
+from halo.services.research import Table
+from halo.store import ChatTurn, Store, timestamp
+from halo.ui import app as ui_app
+from halo.ui import settings_dialog
+from halo.ui.camera import Seen
+from halo.ui.web import desk as desk_module
+from halo.ui.web import panels
+from halo.ui.web.desk import Desk
+from halo.ui.web.host import WebHost
+from halo.ui.web.placement import Box
+from halo.ui.web.prefs import settings_id, to_changes, to_prefs
 from tests.conftest import FakeBackend, FakeVault, Rows
 from tests.test_ui import Rig as PlainRig
 from tests.test_ui import pump
@@ -108,7 +108,7 @@ class Rig(PlainRig):
     def __init__(self, backend: FakeBackend, tmp_path: Path) -> None:
         super().__init__(backend)
         self.host = FakeHost()
-        self.store = Store(tmp_path / "jarvis.db")
+        self.store = Store(tmp_path / "halo.db")
         self.opened_pages: list[str] = []
         self.assistants = 0
         self.extra: list[str] = []
@@ -175,7 +175,7 @@ class Rig(PlainRig):
         return card
 
     def idle(self) -> bool:
-        return self.desk.controller.state is JarvisState.IDLE and not self.desk._requests
+        return self.desk.controller.state is HaloState.IDLE and not self.desk._requests
 
 
 @pytest.fixture
@@ -310,7 +310,7 @@ def test_without_a_working_card_page_the_plain_card_asks(rig: Rig) -> None:
     assert rig.backend.effects == []
 
 
-def test_a_busy_jarvis_refuses_a_second_request(rig: Rig) -> None:
+def test_a_busy_halo_refuses_a_second_request(rig: Rig) -> None:
     rig.start()
     rig.request("open notepad")
     rig.wait_for_card()
@@ -467,9 +467,9 @@ def test_a_chat_link_needs_approval(rig: Rig) -> None:
 
 def test_a_call_opens_sends_levels_and_ends(rig: Rig) -> None:
     rig.start()
-    assert rig.ask("widget", "voice_open", id="c1", service="jarvis", muted=True) == {"id": "c1"}
+    assert rig.ask("widget", "voice_open", id="c1", service="halo", muted=True) == {"id": "c1"}
     with pytest.raises(RuntimeError, match="already active"):
-        rig.ask("widget", "voice_open", id="c2", service="jarvis")
+        rig.ask("widget", "voice_open", id="c2", service="halo")
     rig.wait(lambda: rig.events("widget", "voice_meter_tick"))
     tick = rig.events("widget", "voice_meter_tick")[0]
     assert tick["id"] == "c1" and len(tick["mic_bands"]) == 20
@@ -487,7 +487,7 @@ def test_a_call_opens_sends_levels_and_ends(rig: Rig) -> None:
 
 def test_a_call_without_a_microphone_ends_with_the_reason(rig: Rig) -> None:
     rig.start()
-    rig.ask("widget", "voice_open", id="c1", service="jarvis")
+    rig.ask("widget", "voice_open", id="c1", service="halo")
     rig.wait(lambda: rig.events("widget", "voice_state")[-1]["active"] is False)
     ended = [e for e in rig.events("widget", "voice") if e["type"] == "ended"]
     assert ended[0]["message"] == "The microphone is off."
@@ -613,7 +613,7 @@ def test_memories_are_saved_found_and_forgotten(rig: Rig) -> None:
         ("permission", {"kind": "capture"}),
     ],
 )
-def test_what_jarvis_cannot_do_is_refused(rig: Rig, op: str, data: dict[str, object]) -> None:
+def test_what_halo_cannot_do_is_refused(rig: Rig, op: str, data: dict[str, object]) -> None:
     rig.start()
     with pytest.raises(RuntimeError):
         rig.ask("console", op, **data)
@@ -770,7 +770,7 @@ def test_the_kind_of_local_ai_is_remembered() -> None:
 
 def test_a_call_keeps_a_window_when_the_console_makes_way(rig: Rig) -> None:
     rig.start()
-    rig.ask("widget", "voice_open", id="c1", service="jarvis", muted=True)
+    rig.ask("widget", "voice_open", id="c1", service="halo", muted=True)
     rig.host.show_console()
     rig.ask("console", "voice_workspace", active=True)
     assert "widget" not in rig.host.visible
@@ -784,9 +784,9 @@ def test_a_missing_microphone_is_explained_when_a_call_starts(rig: Rig) -> None:
     assert rig.ask("widget", "snapshot")["permissions"]["microphone"] is False
     del rig.unavailable["microphone"]
     with pytest.raises(RuntimeError, match=r"setup-voice first\. Trying again"):
-        rig.ask("widget", "voice_open", id="c1", service="jarvis")
+        rig.ask("widget", "voice_open", id="c1", service="halo")
     rig.wait(lambda: rig.desk._loop is not None and not rig.desk._microphone_problem)
-    assert rig.ask("widget", "voice_open", id="c1", service="jarvis") == {"id": "c1"}
+    assert rig.ask("widget", "voice_open", id="c1", service="halo") == {"id": "c1"}
 
 
 def test_a_lost_microphone_is_opened_again_for_the_wake_phrase(
@@ -839,7 +839,7 @@ def test_the_microphone_test_pauses_the_wake_phrase(
 
 def test_a_call_shows_the_tools_that_run(rig: Rig) -> None:
     rig.start()
-    rig.ask("widget", "voice_open", id="c1", service="jarvis", muted=True)
+    rig.ask("widget", "voice_open", id="c1", service="halo", muted=True)
     rig.desk._requests["r"] = desk_module._Request("time", in_call=True)
     record = AuditRecord(call_id="1", event="intent", tool="recall_memory", transcript="t")
     rig.desk._on_tool_started((record, "r"))
@@ -880,7 +880,7 @@ def test_trying_again_does_not_start_over_what_is_opening(
     rig.start()
     monkeypatch.setattr(rig.desk.controller, "submit", lambda *_: False)
     monkeypatch.setattr(rig.desk.controller, "restart", lambda: restarts.append(True))
-    monkeypatch.setattr(rig.desk.controller, "_state", JarvisState.ERROR)
+    monkeypatch.setattr(rig.desk.controller, "_state", HaloState.ERROR)
     for opening in (True, False):
         monkeypatch.setattr(rig.desk.controller, "_opening", opening)
         with pytest.raises(RuntimeError):
@@ -1022,7 +1022,7 @@ def test_no_gesture_answers_an_approval(
     monkeypatch.setattr(rig.desk._loop, "listen_once", lambda: done.append("listen"))
     monkeypatch.setattr(PendingApproval, "decide", lambda self, allow: decided.append(allow))
     rig.host.show_console()
-    rig.desk._on_state(JarvisState.AWAITING_APPROVAL)
+    rig.desk._on_state(HaloState.AWAITING_APPROVAL)
     for gesture in ("thumbs_up", "swipe_left", "swipe_right"):
         rig.desk._on_gesture(gesture)
     assert done == [] and told(rig, "swipe") == [] and True not in decided
@@ -1039,7 +1039,7 @@ def test_the_hand_files_are_downloaded_after_a_click(
     assert len(fetched) == 2
 
 
-def test_the_page_says_listening_only_if_jarvis_listens(rig: Rig, watching: FakeCamera) -> None:
+def test_the_page_says_listening_only_if_halo_listens(rig: Rig, watching: FakeCamera) -> None:
     rig.host.show_console()
     rig.desk._change({"microphone": False})
     rig.desk._on_gesture("thumbs_up")

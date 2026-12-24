@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from jarvis.actions.plans import (
+from halo.actions.plans import (
     announce,
     briefing_spec,
     cancel_reminder_spec,
@@ -13,7 +13,7 @@ from jarvis.actions.plans import (
     get_plans_spec,
     set_reminder_spec,
 )
-from jarvis.store import Store
+from halo.store import Store
 from tests.conftest import FakeBackend
 
 # What FakeBackend.now() says, without its zone.
@@ -22,7 +22,7 @@ NOW = datetime(2026, 12, 23, 14, 5)
 
 @pytest.fixture
 def store(tmp_path: Path) -> Iterator[Store]:
-    store = Store(tmp_path / "jarvis.db")
+    store = Store(tmp_path / "halo.db")
     yield store
     store.close()
 

@@ -9,7 +9,7 @@ const isolated = process.argv[2] === '--stage'
 if (process.argv.length !== (isolated ? 4 : 2))
   throw new Error('Use build.mjs [--stage <empty parent directory>]')
 // The page ships with the Python package, so users need no Node.
-const dist = isolated ? resolve(process.argv[3], 'dist') : resolve('../src/jarvis/ui/web/page')
+const dist = isolated ? resolve(process.argv[3], 'dist') : resolve('../src/halo/ui/web/page')
 await mkdir(dist, { recursive: !isolated })
 // A checkout on Windows can hold other line endings. The result must not differ.
 const text = async (file) => (await readFile(file, 'utf8')).replaceAll('\r\n', '\n')
@@ -77,7 +77,7 @@ async function stylesheet(sources, destination) {
   })
   await writeFile(destination, css.code)
 }
-await stylesheet(['public/app.css', 'public/jarvis.css'], target('app.css'))
+await stylesheet(['public/app.css', 'public/halo.css'], target('app.css'))
 
 const bundle = await build({
   metafile: true,

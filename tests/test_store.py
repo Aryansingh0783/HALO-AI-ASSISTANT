@@ -4,12 +4,12 @@ from pathlib import Path
 
 import pytest
 
-from jarvis.store import MAX_STEPS, MAX_TURNS, ChatTurn, Store
+from halo.store import MAX_STEPS, MAX_TURNS, ChatTurn, Store
 
 
 @pytest.fixture
 def path(tmp_path: Path) -> Path:
-    return tmp_path / "data" / "jarvis.sqlite"
+    return tmp_path / "data" / "halo.sqlite"
 
 
 @pytest.fixture

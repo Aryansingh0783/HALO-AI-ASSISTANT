@@ -17,7 +17,7 @@ This is the target design. `PROGRESS.md` records which phases are built.
 | `safety` | Risk policy, approval, audit, file sandbox | config |
 | `controller` | State machine, and the worker thread that runs one session at a time | `audio` and `safety` interfaces |
 | `services` | Model lists, research, images, code proposals | `brain` providers, config |
-| `store.py` | Chats, activity and notes in `data/jarvis.db` | - |
+| `store.py` | Chats, activity and notes in `data/halo.db` | - |
 | `ui` | Plain windows, approval card, tray, settings | controller, `audio`, `safety`, config, `actions/win32.py` |
 | `ui/web` | The web windows, and `desk.py`, which answers them | `ui`, `services`, `store.py`, `actions` |
 
@@ -39,7 +39,7 @@ This is the target design. `PROGRESS.md` records which phases are built.
 - A turn is limited to 5 model steps and 5 tool calls.
 - Hardware, LLM and OS access sit behind interfaces with fakes, so tests run headless.
 - Audio runs on its own thread and never waits on STT, the LLM or TTS.
-- The voice loop, like chat, runs turns and tools on the main thread. In `jarvis ui` that is the
+- The voice loop, like chat, runs turns and tools on the main thread. In `halo ui` that is the
   controller's worker thread, because Qt needs the main one. The windows hear from it only through
   queued signals.
 - A key thread only marks a turn as cancelled; playback, the model wait, tools and the approval
@@ -51,5 +51,5 @@ This is the target design. `PROGRESS.md` records which phases are built.
   settings only replace the assistant before the next request (`Relay` in `ui/app.py`).
 - `desk.py` answers the pages. Work that takes long runs in its own small thread pool and reports back
   through queued signals.
-- A turn starts at the key press minus 300 ms. Audio captured while Jarvis was audible is dropped.
+- A turn starts at the key press minus 300 ms. Audio captured while Halo was audible is dropped.
 - Speech model files are pinned by revision and SHA-256 in `audio/models.py`.

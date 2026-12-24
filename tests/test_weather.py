@@ -3,9 +3,9 @@ from typing import Any
 import httpx2
 import pytest
 
-from jarvis.actions.weather import get_weather_in_spec, get_weather_spec
-from jarvis.brain.provider import LLMError
-from jarvis.services.weather import Weather
+from halo.actions.weather import get_weather_in_spec, get_weather_spec
+from halo.brain.provider import LLMError
+from halo.services.weather import Weather
 
 PLACES = [
     {"name": "Paris", "latitude": 48.9, "longitude": 2.4, "country": "France"},

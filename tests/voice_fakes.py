@@ -9,8 +9,8 @@ from typing import Self
 
 import numpy as np
 
-from jarvis.audio.devices import AudioDeviceError
-from jarvis.audio.interfaces import FRAME_S, FRAME_SAMPLES, Clip, Frame, Samples
+from halo.audio.devices import AudioDeviceError
+from halo.audio.interfaces import FRAME_S, FRAME_SAMPLES, Clip, Frame, Samples
 
 # Synthetic speech from the public domain Piper voice en_US-john, with silence around it.
 FIXTURES = Path(__file__).parent / "fixtures"

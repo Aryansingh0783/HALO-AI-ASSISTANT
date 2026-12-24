@@ -10,9 +10,9 @@ import comtypes.client
 import numpy as np
 import pytest
 
-from jarvis.actions import ocr, uia, win32, windows
-from jarvis.actions.ocr import Text, join_words, turn_back
-from jarvis.actions.uia import TEXT, Control, ScreenReader
+from halo.actions import ocr, uia, win32, windows
+from halo.actions.ocr import Text, join_words, turn_back
+from halo.actions.uia import TEXT, Control, ScreenReader
 
 BUTTON, EDIT, DOCUMENT, CHECK_BOX, TAB = 50000, 50004, 50030, 50002, 50019
 
@@ -247,7 +247,7 @@ def test_a_browser_gets_time_to_describe_its_page(client: FakeClient) -> None:
     assert client.finds == 3
 
 
-def test_a_hung_program_does_not_block_jarvis(
+def test_a_hung_program_does_not_block_halo(
     client: FakeClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(uia, "_READ_S", 0.05)

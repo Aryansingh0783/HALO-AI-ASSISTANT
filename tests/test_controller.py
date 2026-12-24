@@ -6,19 +6,19 @@ from itertools import product
 
 import pytest
 
-from jarvis.audio.devices import AudioDeviceError
-from jarvis.controller import (
+from halo.audio.devices import AudioDeviceError
+from halo.controller import (
     Asker,
     Conversation,
+    HaloController,
+    HaloState,
     IllegalTransition,
-    JarvisController,
-    JarvisState,
     ToolCall,
 )
-from jarvis.safety.audit import AuditError, AuditRecord, Event
-from jarvis.safety.policy import RiskTier
+from halo.safety.audit import AuditError, AuditRecord, Event
+from halo.safety.policy import RiskTier
 
-S = JarvisState
+S = HaloState
 ALLOWED = {
     (S.IDLE, S.LISTENING),
     (S.IDLE, S.THINKING),
@@ -70,10 +70,10 @@ class Rig:
         self.sessions = list(sessions)
         self.opened = 0
         self.closed = 0
-        self.states: list[JarvisState] = []
+        self.states: list[HaloState] = []
         self.messages: list[str] = []
         self.actions: list[AuditRecord] = []
-        self.controller = JarvisController(
+        self.controller = HaloController(
             self._open,
             on_state=self.states.append,
             on_message=self.messages.append,
@@ -81,7 +81,7 @@ class Rig:
         )
 
     @contextmanager
-    def _open(self, _: JarvisController) -> Iterator[tuple[Conversation, Asker]]:
+    def _open(self, _: HaloController) -> Iterator[tuple[Conversation, Asker]]:
         self.opened += 1
         session = self.sessions.pop(0)
         if isinstance(session, Exception):
@@ -93,10 +93,10 @@ class Rig:
 
 
 @pytest.fixture
-def start() -> Iterator[Callable[[Rig], JarvisController]]:
-    started: list[JarvisController] = []
+def start() -> Iterator[Callable[[Rig], HaloController]]:
+    started: list[HaloController] = []
 
-    def begin(rig: Rig) -> JarvisController:
+    def begin(rig: Rig) -> HaloController:
         rig.controller.start()
         started.append(rig.controller)
         return rig.controller
@@ -121,7 +121,7 @@ def record(event: Event) -> AuditRecord:
 
 
 @pytest.mark.parametrize(("before", "after"), list(product(S, S)))
-def test_only_listed_transitions_are_allowed(before: JarvisState, after: JarvisState) -> None:
+def test_only_listed_transitions_are_allowed(before: HaloState, after: HaloState) -> None:
     rig = Rig()
     rig.controller._state = before
     if before is after:
@@ -156,7 +156,7 @@ def test_calls_without_a_session_do_nothing() -> None:
 
 
 def test_requests_are_taken_only_while_idle_or_speaking(
-    start: Callable[[Rig], JarvisController],
+    start: Callable[[Rig], HaloController],
 ) -> None:
     conversation = StubConversation()
     controller = start(Rig(conversation))
@@ -172,7 +172,7 @@ def test_requests_are_taken_only_while_idle_or_speaking(
 
 
 def test_restart_closes_the_session_and_opens_the_next(
-    start: Callable[[Rig], JarvisController],
+    start: Callable[[Rig], HaloController],
 ) -> None:
     first, second = StubConversation(), StubConversation()
     rig = Rig(first, second)
@@ -184,7 +184,7 @@ def test_restart_closes_the_session_and_opens_the_next(
 
 
 def test_a_request_during_a_restart_is_not_swallowed(
-    start: Callable[[Rig], JarvisController],
+    start: Callable[[Rig], HaloController],
 ) -> None:
     class SlowToClose(StubConversation):
         def run(self, router: Asker) -> None:
@@ -206,7 +206,7 @@ def test_a_request_during_a_restart_is_not_swallowed(
     ],
 )
 def test_a_lasting_problem_waits_for_the_user(
-    start: Callable[[Rig], JarvisController],
+    start: Callable[[Rig], HaloController],
     first: StubConversation | Exception,
     message: str,
 ) -> None:
@@ -226,7 +226,7 @@ def test_a_lasting_problem_waits_for_the_user(
     [AudioDeviceError("unplugged"), RuntimeError("secret detail"), ValueError("secret detail")],
 )
 def test_a_failure_while_running_reopens_at_once(
-    start: Callable[[Rig], JarvisController], failure: Exception
+    start: Callable[[Rig], HaloController], failure: Exception
 ) -> None:
     rig = Rig(StubConversation(failure), StubConversation())
     controller = start(rig)
@@ -236,7 +236,7 @@ def test_a_failure_while_running_reopens_at_once(
 
 @pytest.mark.parametrize("failure", [AudioDeviceError("none"), RuntimeError()])
 def test_a_failure_to_open_is_not_retried_in_a_loop(
-    start: Callable[[Rig], JarvisController], failure: Exception
+    start: Callable[[Rig], HaloController], failure: Exception
 ) -> None:
     rig = Rig(failure, StubConversation())
     start(rig)

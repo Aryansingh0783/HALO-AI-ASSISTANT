@@ -4,7 +4,7 @@ import { Conversation } from '../public/audio.js'
 import { MicCheck } from '../public/mic-check.js'
 import { voiceLine, reviseSpeech } from '../public/voice-receipts.js'
 
-const prefs = { voice: 'jarvis', start_muted: false }
+const prefs = { voice: 'halo', start_muted: false }
 const settle = () => new Promise((resolve) => setImmediate(resolve))
 async function call(options = {}) {
   const sent = [],
@@ -26,7 +26,7 @@ async function call(options = {}) {
 
 test('A call opens through Python and shows what Python reports', async () => {
   const { voice, sent, shown } = await call()
-  assert.deepEqual(sent, [['voice_open', { id: voice.id, service: 'jarvis', muted: false }]])
+  assert.deepEqual(sent, [['voice_open', { id: voice.id, service: 'halo', muted: false }]])
   assert(voice.ready)
   for (const mode of ['thinking', 'speaking', 'listening']) voice.receive({ type: 'mode', mode, id: voice.id })
   assert.deepEqual(shown, ['Starting microphone', 'Listening', 'Thinking', 'Speaking', 'Listening'])

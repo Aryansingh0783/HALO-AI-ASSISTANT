@@ -5,11 +5,11 @@ from typing import Any
 
 import pytest
 
-from jarvis.actions.memory import recall_memory_spec, save_memory_spec
-from jarvis.actions.registry import ActionRegistry, ActionResult
-from jarvis.safety.audit import AuditLogger
-from jarvis.safety.policy import RiskTier, SafetyPolicy
-from jarvis.store import Store
+from halo.actions.memory import recall_memory_spec, save_memory_spec
+from halo.actions.registry import ActionRegistry, ActionResult
+from halo.safety.audit import AuditLogger
+from halo.safety.policy import RiskTier, SafetyPolicy
+from halo.store import Store
 from tests.conftest import FakeApprover, Rows
 
 

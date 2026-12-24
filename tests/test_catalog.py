@@ -6,20 +6,20 @@ from typing import Any
 
 import pytest
 
-from jarvis.actions import play
-from jarvis.actions.catalog import OPTIONAL_TOOLS, build_specs
-from jarvis.actions.desktop import describe_windows
-from jarvis.actions.media import set_speaking_speed_spec
-from jarvis.actions.registry import ActionRegistry
-from jarvis.actions.system import NoParams
-from jarvis.actions.uia import FocusedField
-from jarvis.actions.windows import WindowInfo
-from jarvis.brain.mock import MockLLM
-from jarvis.config import PROJECT_ROOT, Settings
-from jarvis.safety.audit import AuditLogger
-from jarvis.safety.policy import Decision, PolicyConfigError, RiskTier, SafetyPolicy
-from jarvis.store import Store
-from jarvis.ui.web.panels import code_spec, export_spec, model_tools, windows_settings_spec
+from halo.actions import play
+from halo.actions.catalog import OPTIONAL_TOOLS, build_specs
+from halo.actions.desktop import describe_windows
+from halo.actions.media import set_speaking_speed_spec
+from halo.actions.registry import ActionRegistry
+from halo.actions.system import NoParams
+from halo.actions.uia import FocusedField
+from halo.actions.windows import WindowInfo
+from halo.brain.mock import MockLLM
+from halo.config import PROJECT_ROOT, Settings
+from halo.safety.audit import AuditLogger
+from halo.safety.policy import Decision, PolicyConfigError, RiskTier, SafetyPolicy
+from halo.store import Store
+from halo.ui.web.panels import code_spec, export_spec, model_tools, windows_settings_spec
 from tests.conftest import INCOGNITO, NOTEPAD, TERMINAL, FakeApprover, FakeBackend, Rows
 
 ALLOW, ASK = Decision.ALLOW, Decision.ASK
@@ -260,7 +260,7 @@ def test_the_approval_request_carries_the_warning(
     assert "unsaved work" in approver.requests[0].irreversible
 
 
-def test_jarvis_cannot_touch_its_own_data_through_a_wider_folder(
+def test_halo_cannot_touch_its_own_data_through_a_wider_folder(
     backend: FakeBackend, audit_path: Path, tmp_path: Path
 ) -> None:
     settings = Settings().model_copy(update={"file_roots": [tmp_path]})
@@ -367,7 +367,7 @@ def test_other_words_for_a_refused_action_do_not_ask_again(
 def test_every_tool_that_can_be_missing_is_known(
     backend: FakeBackend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An override for such a tool must not stop Jarvis from starting."""
+    """An override for such a tool must not stop Halo from starting."""
 
     def names(**changes: object) -> set[str]:
         settings = Settings().model_copy(update=changes)

@@ -373,7 +373,7 @@ function renderFeed() {
               : ''
           const hint = item.kind === 'error' ? desktopHint(item.text) : ''
           const speaker = item.speech
-            ? ` role="group" aria-label="${item.kind === 'user' ? 'Your voice' : 'Jarvis reply'}"`
+            ? ` role="group" aria-label="${item.kind === 'user' ? 'Your voice' : 'Halo reply'}"`
             : ''
           let text
           if (item.kind === 'assistant') {
@@ -721,7 +721,7 @@ function renderStatus() {
     $('.quick-mode').setAttribute('aria-label', 'Mode · ' + mode)
     const voiceBadge = $('.live-service')
     voiceBadge.hidden = !live || status !== 'idle' || !compact
-    voiceBadge.textContent = state.prefs.voice === 'jarvis' ? 'Jarvis' : ''
+    voiceBadge.textContent = state.prefs.voice === 'halo' ? 'Halo' : ''
     voiceBadge.title = voices[state.prefs.voice] || ''
     if (live && voiceBadge.textContent) {
       const engine = model.querySelector('span').textContent
@@ -775,7 +775,7 @@ function renderStatus() {
               ? 'Unmute to keep talking or end the call.'
               : live
                 ? 'Talk naturally. Press Space to interrupt a reply.'
-                : (state.prefs.wake_word && state.prefs.voice === 'jarvis' ? 'Say “Hey Jarvis”. ' : '') +
+                : (state.prefs.wake_word && state.prefs.voice === 'halo' ? 'Say “Hey Halo”. ' : '') +
                   (modeHints[state.mode] || '')
     $('#model-state').textContent = state.prefs.screen
       ? 'Screen text · Shield on'

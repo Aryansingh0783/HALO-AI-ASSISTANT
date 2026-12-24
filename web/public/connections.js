@@ -27,20 +27,20 @@ const consent = () => `<div class="group"><h2>Desktop access</h2>
 <p class="hint" id="screen-call-hint" hidden>End the call before saving. Start a new call after saving to use these settings.</p>
 ${sw('screen', 'Read the active window', 'Allow your model to see the window title, text and control labels. Private browsing windows are never read, and no images are taken.')}
 </div>
-<div class="group"><h2>What Jarvis may do</h2><p class="hint">Restart, shut down and typing always ask first.</p>
-<div class="provider-line"><span><strong>Apps, folders and talk key</strong><small>Choose what Jarvis may open and which key you hold to talk.</small></span><button class="soft" type="button" data-action="open-settings">Open</button></div>
+<div class="group"><h2>What Halo may do</h2><p class="hint">Restart, shut down and typing always ask first.</p>
+<div class="provider-line"><span><strong>Apps, folders and talk key</strong><small>Choose what Halo may open and which key you hold to talk.</small></span><button class="soft" type="button" data-action="open-settings">Open</button></div>
 </div>
 <div class="group"><h2>System permissions</h2><p class="hint">Voice needs the microphone. Windows asks for no other permission.</p>
 <div class="provider-line"><span><strong>Microphone</strong><small id="permission-microphone">Checking</small></span><button class="soft" data-permission="microphone" type="button">Open settings ${icon('arrow-square-out')}</button></div>
 </div>`
 const moves = [
-  ['thumbs-up', 'Thumbs up', 'Jarvis listens to one sentence.'],
+  ['thumbs-up', 'Thumbs up', 'Halo listens to one sentence.'],
   ['hand-fist', 'Fist', 'Stops everything, ends a call and puts the command bar away.'],
   ['hand-swipe-left', 'Swipe left', 'Next page of this window.'],
   ['hand-swipe-right', 'Swipe right', 'Previous page of this window.'],
 ]
 const gestures = () => `<div class="group"><h2>Hand gestures</h2>
-${sw('gestures', 'Watch for hand gestures', 'Uses the default camera of Windows while Jarvis runs. Pictures are looked at on this PC and forgotten at once.')}
+${sw('gestures', 'Watch for hand gestures', 'Uses the default camera of Windows while Halo runs. Pictures are looked at on this PC and forgotten at once.')}
 <div class="provider-line" id="hand-models" hidden><span><strong>Hand tracking files</strong><small>Two files, 8 MB together, from huggingface.co. Needed once.</small></span><button class="soft" type="button" data-action="hand-models">${icon('download-simple')} Download</button></div>
 </div>
 <div class="group gesture-view"><div class="hand-view"><canvas id="hand" width="480" height="270" aria-hidden="true"></canvas></div>
@@ -48,7 +48,7 @@ ${sw('gestures', 'Watch for hand gestures', 'Uses the default camera of Windows 
 <dl class="moves">${moves.map(([symbol, name, does]) => `<div>${icon(symbol)}<dt>${name}</dt><dd>${does}</dd></div>`).join('')}</dl>
 <p class="hint">Hold a thumbs up or fist for about a second. A gesture never approves an action.</p></div></div>`
 function form() {
-  return `${header('Connections', 'Choose what runs tasks, answers questions and searches the web.', `<div class="button-row"><button type="button" data-action="check-setup" class="soft">${icon('pulse')} Check Jarvis</button><button data-action="refresh" class="soft">${icon('arrow-clockwise')} Refresh</button></div>`)}
+  return `${header('Connections', 'Choose what runs tasks, answers questions and searches the web.', `<div class="button-row"><button type="button" data-action="check-setup" class="soft">${icon('pulse')} Check Halo</button><button data-action="refresh" class="soft">${icon('arrow-clockwise')} Refresh</button></div>`)}
     <div class="config-tabs" aria-label="Connection settings" role="tablist">${Object.entries(sections)
       .map(
         ([name, label]) =>
@@ -74,7 +74,7 @@ function form() {
           </div>
           <p class="hint" role="status" id="check-hint"></p>
         </div>
-        <div id="mic-options">${sw('wake_word', 'Listen for “Hey Jarvis”', 'Start talking without a click or key. Speech without those words is checked on this PC and forgotten at once.')}${sw('start_muted', 'Start calls muted', 'Hold to talk in the floating bar, or unmute for continuous speech.')}</div>
+        <div id="mic-options">${sw('wake_word', 'Listen for “Hey Halo”', 'Start talking without a click or key. Speech without those words is checked on this PC and forgotten at once.')}${sw('start_muted', 'Start calls muted', 'Hold to talk in the floating bar, or unmute for continuous speech.')}</div>
         <p class="hint" id="text-hint" hidden>Type a command or use dictation in the command field.</p>
        </div>
       </div>
@@ -93,7 +93,7 @@ function form() {
     </div>
     <div data-section="integrations" hidden>
       <div class="group"><h2>Appearance</h2><div class="field-grid"><label>Theme${select('theme', themes, 'Theme')}</label></div></div>
-      <div class="group"><h2>Local profile</h2><div class="field-grid">${field('display_name', 'Display name', 'Optional', 'maxlength="32"') + field('timezone', 'Time zone', 'local', 'maxlength="64"')}</div><p class="hint">Use local for the system time zone, or enter an IANA name such as Europe/London.</p></div><div class="group"><h2>Weather</h2><div class="field-grid">${field('weather_city', 'City', 'Such as Paris, or Paris, Texas', 'maxlength="80"')}</div><p class="hint">Leave it empty to keep the weather off. The name of the city goes to open-meteo.com when you ask for the weather or a briefing. Device only turns it off too.</p></div><div class="group"><h2>Application</h2><div class="button-row"><button class="quiet" type="button" data-action="licenses">Interface licenses</button><button type="button" class="soft danger push" data-action="quit">Quit Jarvis</button></div></div>
+      <div class="group"><h2>Local profile</h2><div class="field-grid">${field('display_name', 'Display name', 'Optional', 'maxlength="32"') + field('timezone', 'Time zone', 'local', 'maxlength="64"')}</div><p class="hint">Use local for the system time zone, or enter an IANA name such as Europe/London.</p></div><div class="group"><h2>Weather</h2><div class="field-grid">${field('weather_city', 'City', 'Such as Paris, or Paris, Texas', 'maxlength="80"')}</div><p class="hint">Leave it empty to keep the weather off. The name of the city goes to open-meteo.com when you ask for the weather or a briefing. Device only turns it off too.</p></div><div class="group"><h2>Application</h2><div class="button-row"><button class="quiet" type="button" data-action="licenses">Interface licenses</button><button type="button" class="soft danger push" data-action="quit">Quit Halo</button></div></div>
     </div>
     </div><footer class="save-bar"><span class="hint" id="save-hint">Changes apply when you save.</span><div class="button-row"><button type="button" class="quiet" id="discard-settings" data-action="discard" hidden>Discard</button><button class="primary">Save settings ${icon('check')}</button></div></footer>
     </form>`
@@ -140,7 +140,7 @@ export function connections({ send, save, refresh, current, notify, protect }) {
   window.addEventListener('blur', () => check.stop())
   document.addEventListener('visibilitychange', () => { if (document.hidden) check.stop() })
   const portraits = {
-    jarvis: ['On this PC', 'Speech recognition and the voice run on this computer. No key needed.'],
+    halo: ['On this PC', 'Speech recognition and the voice run on this computer. No key needed.'],
     text: ['Text only', 'Use the keyboard. The microphone stays off.'],
   }
   let dirty = false,
@@ -395,7 +395,7 @@ export function connections({ send, save, refresh, current, notify, protect }) {
     }
     const expected = current().settings_id
     const dialog = $('#dialog')
-    dialog.innerHTML = `<form id="credential"><h2>Local server key</h2><p class="hint">Test key sends the key to ${safe(current().local_key_url)} with redirects off. Only test a server you trust. Leave empty to use the saved key. Test again after restarting Jarvis.</p><input type="password" autocomplete="off" maxlength="2048" placeholder="Paste key" aria-label="Local server key"><p class="dialog-detail" role="status"></p><div class="button-row"><button class="quiet danger" type="button" id="remove-key">Remove key</button><button type="button" class="soft push" id="cancel-key">Cancel</button><button class="primary">Test key</button></div></form>`
+    dialog.innerHTML = `<form id="credential"><h2>Local server key</h2><p class="hint">Test key sends the key to ${safe(current().local_key_url)} with redirects off. Only test a server you trust. Leave empty to use the saved key. Test again after restarting Halo.</p><input type="password" autocomplete="off" maxlength="2048" placeholder="Paste key" aria-label="Local server key"><p class="dialog-detail" role="status"></p><div class="button-row"><button class="quiet danger" type="button" id="remove-key">Remove key</button><button type="button" class="soft push" id="cancel-key">Cancel</button><button class="primary">Test key</button></div></form>`
     const update = (action, value = '') => send('local_key', { action, value, expected })
     credentialForm(
       (value) => update('test', value).then(() => 'Key tested for this session'),

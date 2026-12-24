@@ -5,15 +5,15 @@ from typing import Any
 
 import pytest
 
-from jarvis.actions.browser import open_url_spec
-from jarvis.actions.clipboard import read_clipboard_spec, write_clipboard_spec
-from jarvis.actions.media import (
+from halo.actions.browser import open_url_spec
+from halo.actions.clipboard import read_clipboard_spec, write_clipboard_spec
+from halo.actions.media import (
     get_volume_spec,
     press_media_key_spec,
     set_mute_spec,
     set_volume_spec,
 )
-from jarvis.actions.system import lock_pc_spec, sleep_pc_spec
+from halo.actions.system import lock_pc_spec, sleep_pc_spec
 from tests.conftest import FakeBackend
 
 

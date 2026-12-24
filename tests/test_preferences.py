@@ -3,9 +3,9 @@ from pathlib import Path
 
 import pytest
 
-from jarvis import config, credentials, preferences
-from jarvis.config import Settings
-from jarvis.credentials import (
+from halo import config, credentials, preferences
+from halo.config import Settings
+from halo.credentials import (
     CredentialError,
     delete_api_key,
     delete_key,
@@ -27,8 +27,8 @@ def test_saved_settings_are_used_and_added_to() -> None:
 
 def test_the_environment_wins_over_saved_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     preferences.save({"voice": "off", "allowed_apps": {"paint": r"C:\x\mspaint.exe"}})
-    monkeypatch.setenv("JARVIS_VOICE", "john")
-    monkeypatch.setenv("JARVIS_ALLOWED_APPS", json.dumps({"calc": r"C:\x\calc.exe"}))
+    monkeypatch.setenv("HALO_VOICE", "john")
+    monkeypatch.setenv("HALO_ALLOWED_APPS", json.dumps({"calc": r"C:\x\calc.exe"}))
     settings = Settings()
     assert settings.voice == "john" and list(settings.allowed_apps) == ["calc"]
     assert {"voice", "allowed_apps"} <= preferences.fixed_by_environment()
@@ -72,7 +72,7 @@ def test_the_key_is_kept_in_the_vault_only(vault: FakeVault, tmp_path: Path) -> 
     assert load_api_key() is None
     save_api_key(" sk-ant-test \n")
     assert load_api_key() == "sk-ant-test"
-    assert list(vault.passwords) == [("Jarvis", "anthropic-api-key")]
+    assert list(vault.passwords) == [("Halo", "anthropic-api-key")]
     assert not any(b"sk-ant" in path.read_bytes() for path in tmp_path.rglob("*") if path.is_file())
     delete_api_key()
     delete_api_key()
@@ -133,7 +133,7 @@ def test_a_key_is_only_for_the_address_it_was_entered_for(vault: FakeVault) -> N
 
 @pytest.mark.parametrize("entry", ["plain-key", "[]", "{}", '{"key": "x"}', "5"])
 def test_a_key_without_its_address_is_not_used(vault: FakeVault, entry: str) -> None:
-    vault.passwords["Jarvis", "compatible-api-key"] = entry
+    vault.passwords["Halo", "compatible-api-key"] = entry
     assert load_key("compatible") is None
 
 

@@ -12,31 +12,31 @@ from PySide6.QtCore import QEvent, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QTableWidgetItem
 
-from jarvis import config, credentials, preferences
-from jarvis.actions.apps import AppList
-from jarvis.actions.catalog import build_specs
-from jarvis.actions.registry import ActionRegistry
-from jarvis.actions.windows import InstalledApp, WindowsBackend
-from jarvis.audio.devices import AudioDevice, AudioDeviceError
-from jarvis.audio.interfaces import SpeechError
-from jarvis.audio.loop import VoiceLoop
-from jarvis.audio.mic_test import MicTestResult
-from jarvis.audio.silent import NoMicrophone
-from jarvis.audio.vad import UtteranceSegmenter
-from jarvis.brain.fast_path import Assistant
-from jarvis.brain.mock import DemoLLM
-from jarvis.brain.router import LLMRouter
-from jarvis.config import Settings
-from jarvis.controller import JarvisState, Line
-from jarvis.safety import approval
-from jarvis.safety.approval import ApprovalProvider, CardApprovalProvider
-from jarvis.safety.audit import AuditError, AuditLogger, AuditRecord
-from jarvis.safety.policy import SafetyPolicy
-from jarvis.ui import app as ui_app
-from jarvis.ui import settings_dialog
-from jarvis.ui.app import JarvisApp
-from jarvis.ui.overlay import Overlay
-from jarvis.ui.settings_dialog import SettingsDialog
+from halo import config, credentials, preferences
+from halo.actions.apps import AppList
+from halo.actions.catalog import build_specs
+from halo.actions.registry import ActionRegistry
+from halo.actions.windows import InstalledApp, WindowsBackend
+from halo.audio.devices import AudioDevice, AudioDeviceError
+from halo.audio.interfaces import SpeechError
+from halo.audio.loop import VoiceLoop
+from halo.audio.mic_test import MicTestResult
+from halo.audio.silent import NoMicrophone
+from halo.audio.vad import UtteranceSegmenter
+from halo.brain.fast_path import Assistant
+from halo.brain.mock import DemoLLM
+from halo.brain.router import LLMRouter
+from halo.config import Settings
+from halo.controller import HaloState, Line
+from halo.safety import approval
+from halo.safety.approval import ApprovalProvider, CardApprovalProvider
+from halo.safety.audit import AuditError, AuditLogger, AuditRecord
+from halo.safety.policy import SafetyPolicy
+from halo.ui import app as ui_app
+from halo.ui import settings_dialog
+from halo.ui.app import HaloApp
+from halo.ui.overlay import Overlay
+from halo.ui.settings_dialog import SettingsDialog
 from tests.conftest import FakeBackend, FakeVault, Rows
 from tests.voice_fakes import FakeOutput, FakeTTS
 
@@ -67,7 +67,7 @@ class Rig:
         self.router_closes: list[bool] = []
         self.unavailable: dict[str, Exception] = {}
         self.escape: Callable[[], None] = lambda: None
-        self.app = JarvisApp(self.build_router, Settings())
+        self.app = HaloApp(self.build_router, Settings())
 
     def build_router(
         self,
@@ -103,7 +103,7 @@ class Rig:
         settings: Settings,
         *,
         show: Callable[[str], None],
-        on_state: Callable[[JarvisState], None],
+        on_state: Callable[[HaloState], None],
         on_line: Callable[[Line], None],
     ) -> Iterator[VoiceLoop]:
         self.opened.append(settings)
@@ -162,7 +162,7 @@ class Rig:
         self.wait(self.app.card.isVisible)
 
     def wait_until_done(self) -> None:
-        self.wait(lambda: self.app.controller.state is JarvisState.IDLE and "Jarvis:" in self.said)
+        self.wait(lambda: self.app.controller.state is HaloState.IDLE and "Halo:" in self.said)
 
 
 @pytest.fixture
@@ -231,7 +231,7 @@ def test_every_emergency_stop_ends_a_waiting_approval(rig: Rig, audit_rows: Rows
         rig.escape()
     else:
         rig.type("stop")
-    rig.wait(lambda: rig.app.controller.state is JarvisState.IDLE and not rig.app.card.isVisible())
+    rig.wait(lambda: rig.app.controller.state is HaloState.IDLE and not rig.app.card.isVisible())
     assert rig.backend.effects == []
     assert [r["event"] for r in audit_rows()] == ["denied"]
 
@@ -259,7 +259,7 @@ def test_stop_ends_typing_midway(
     rig.wait(rig.app.card.isVisible)
     rig.app.card._arm()
     QTest.mouseClick(rig.app.card.approve, Qt.MouseButton.LeftButton)
-    rig.wait(lambda: rig.app.controller.state is JarvisState.IDLE)
+    rig.wait(lambda: rig.app.controller.state is HaloState.IDLE)
     assert rig.backend.typed == "he"
     assert audit_rows()[-1]["event"] != "ok"
 
@@ -269,7 +269,7 @@ def test_a_request_while_busy_is_kept_in_the_box(rig: Rig) -> None:
     rig.ask_to_open_notepad()
     rig.type("yes, approve it")
     assert rig.app.overlay.request.text() == "yes, approve it"
-    assert "Jarvis is busy." in rig.said and rig.app.card.isVisible()
+    assert "Halo is busy." in rig.said and rig.app.card.isVisible()
     assert rig.backend.launched == []
 
 
@@ -393,13 +393,13 @@ def test_the_tray_shows_the_state_and_toggles_the_window(rig: Rig) -> None:
     rig.app.tray.menu.actions()[0].trigger()
     assert rig.app.overlay.isVisible()
     rig.app.tray.set_state("acting")
-    assert rig.app.tray.icon.toolTip() == "Jarvis: acting"
+    assert rig.app.tray.icon.toolTip() == "Halo: acting"
     rig.app.overlay.close()
     assert not rig.app.overlay.isVisible() and rig.app.controller._thread.is_alive()
 
 
-@pytest.mark.parametrize("state", JarvisState)
-def test_the_overlay_shows_every_state(qt: QApplication, state: JarvisState) -> None:
+@pytest.mark.parametrize("state", HaloState)
+def test_the_overlay_shows_every_state(qt: QApplication, state: HaloState) -> None:
     overlay = Overlay()
     overlay.set_state(state)
     assert overlay.state.text() == f"● {state.capitalize()}"
@@ -407,8 +407,8 @@ def test_the_overlay_shows_every_state(qt: QApplication, state: JarvisState) -> 
 
 def test_the_overlay_never_reads_text_as_markup(qt: QApplication) -> None:
     overlay = Overlay()
-    overlay.add_message("Jarvis: <b>bold</b>\u202e")
-    assert overlay.transcript.toPlainText() == "Jarvis: <b>bold</b>⟨U+202E⟩"
+    overlay.add_message("Halo: <b>bold</b>\u202e")
+    assert overlay.transcript.toPlainText() == "Halo: <b>bold</b>⟨U+202E⟩"
 
 
 MIC = AudioDevice.model_validate(
@@ -525,7 +525,7 @@ def test_what_the_environment_sets_is_locked(
     qt: QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings_dialog, "list_devices", lambda: [])
-    monkeypatch.setenv("JARVIS_VOICE", "off")
+    monkeypatch.setenv("HALO_VOICE", "off")
     dialog = SettingsDialog(key_is_fixed=True)
     assert not dialog.voice.isEnabled() and not dialog.key.isEnabled()
     assert dialog.model.isEnabled()
@@ -613,7 +613,7 @@ def test_the_local_model_settings_are_saved(dialog: SettingsDialog) -> None:
     assert (settings.ollama_model, settings.ollama_keep_minutes) == ("qwen3:4b", 5)
 
 
-def test_the_model_is_released_when_jarvis_quits(rig: Rig) -> None:
+def test_the_model_is_released_when_halo_quits(rig: Rig) -> None:
     rig.start()
     assert rig.router_closes == []
     rig.app.shut_down()

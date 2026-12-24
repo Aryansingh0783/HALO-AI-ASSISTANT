@@ -8,19 +8,19 @@ from typing import cast
 import numpy as np
 import pytest
 
-from jarvis.actions.apps import AppList
-from jarvis.actions.catalog import build_specs
-from jarvis.actions.registry import ActionRegistry
-from jarvis.audio.levels import BANDS, WINDOW, Level, Spectrum
-from jarvis.audio.loop import VoiceLoop
-from jarvis.brain.fast_path import Assistant
-from jarvis.brain.mock import MockLLM
-from jarvis.brain.provider import LLMError
-from jarvis.brain.router import LLMRouter
-from jarvis.controller import Line
-from jarvis.safety.audit import AuditLogger
-from jarvis.safety.policy import SafetyPolicy
-from jarvis.ui.app import Relay
+from halo.actions.apps import AppList
+from halo.actions.catalog import build_specs
+from halo.actions.registry import ActionRegistry
+from halo.audio.levels import BANDS, WINDOW, Level, Spectrum
+from halo.audio.loop import VoiceLoop
+from halo.brain.fast_path import Assistant
+from halo.brain.mock import MockLLM
+from halo.brain.provider import LLMError
+from halo.brain.router import LLMRouter
+from halo.controller import Line
+from halo.safety.audit import AuditLogger
+from halo.safety.policy import SafetyPolicy
+from halo.ui.app import Relay
 from tests.conftest import FakeApprover, FakeBackend
 from tests.test_voice_loop import Rig, StubAsker
 
@@ -87,7 +87,7 @@ def test_ending_the_call_cancels_what_is_running(call: tuple[Rig, list[Line]]) -
 
 
 def test_a_lost_microphone_ends_the_call_with_the_reason(call: tuple[Rig, list[Line]]) -> None:
-    from jarvis.audio.interfaces import SpeechError
+    from halo.audio.interfaces import SpeechError
 
     rig, lines = call
 
@@ -183,8 +183,8 @@ def test_unusable_settings_are_explained_and_tried_again() -> None:
 def test_a_saved_chat_is_continued_but_not_trusted(
     backend: FakeBackend, audit_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from jarvis.brain.mock import make_reply
-    from jarvis.config import Settings
+    from halo.brain.mock import make_reply
+    from halo.config import Settings
 
     settings = Settings()
     approver = FakeApprover(answer=False)
@@ -209,7 +209,7 @@ def test_a_saved_chat_is_continued_but_not_trusted(
 def test_a_tool_chosen_on_the_screen_skips_the_model_but_not_the_question(
     backend: FakeBackend, audit_path: Path
 ) -> None:
-    from jarvis.config import Settings
+    from halo.config import Settings
 
     settings = Settings()
     approver = FakeApprover(answer=False)

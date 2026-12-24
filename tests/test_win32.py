@@ -11,13 +11,13 @@ from typing import Any
 import mss
 import pytest
 
-from jarvis.actions import uia, win32, windows
-from jarvis.actions.uia import FocusedField
-from jarvis.actions.windows import Volume, WindowInfo, WindowsBackend
+from halo.actions import uia, win32, windows
+from halo.actions.uia import FocusedField
+from halo.actions.windows import Volume, WindowInfo, WindowsBackend
 
 KEY_UP, UNICODE = 0x2, 0x4
 # Kept from before the fixtures replace it in every test.
-mark_as_jarvis = win32.mark_as_jarvis
+mark_as_halo = win32.mark_as_halo
 
 
 class FakeUser32:
@@ -155,7 +155,7 @@ def test_ctrl_c_while_typing_leaves_no_key_down(user32: FakeUser32) -> None:
 
 @pytest.mark.parametrize(("held", "expected"), [(set(), False), ({0x0D}, True), ({1}, True)])
 def test_held_input(user32: FakeUser32, held: set[int], expected: bool) -> None:
-    user32.held = held | {0xE7}  # The stand-in key for characters that Jarvis types.
+    user32.held = held | {0xE7}  # The stand-in key for characters that Halo types.
     assert win32.is_input_active() is expected
 
 
@@ -457,7 +457,7 @@ def test_program_names_are_lower_case(monkeypatch: pytest.MonkeyPatch) -> None:
     assert win32.window_app(1) == "keepassxc.exe"
 
 
-def test_every_visible_window_but_jarvis_own_is_listed(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_every_visible_window_but_halo_own_is_listed(monkeypatch: pytest.MonkeyPatch) -> None:
     def text(_: int, buffer: Any, __: int) -> int:
         buffer.value = "x"
         return 1
@@ -479,7 +479,7 @@ def test_every_visible_window_but_jarvis_own_is_listed(monkeypatch: pytest.Monke
     monkeypatch.setattr(win32, "dwmapi", SimpleNamespace(DwmGetWindowAttribute=lambda *_: 0))
     owners = {1: 1, 3: 1, 4: os.getpid(), 5: 9}
     monkeypatch.setattr(win32, "_process_id", owners.__getitem__)
-    mark_as_jarvis(5)  # As another Jarvis process would.
+    mark_as_halo(5)  # As another Halo process would.
     assert win32.list_windows() == [1, 3]
 
 
@@ -586,7 +586,7 @@ def test_no_shortcut_enters_deletes_or_closes() -> None:
     ("front", "minimized", "topmost", "expected"),
     [(3, set(), {1}, 3), (9, set(), {1}, 2), (9, {2}, {1}, 3), (None, {2, 3}, {1}, 1)],
 )
-def test_the_active_window_is_the_one_behind_jarvis(
+def test_the_active_window_is_the_one_behind_halo(
     monkeypatch: pytest.MonkeyPatch,
     front: int | None,
     minimized: set[int],

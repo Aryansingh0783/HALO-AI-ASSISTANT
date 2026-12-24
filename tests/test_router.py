@@ -4,14 +4,14 @@ from typing import Any
 import pytest
 from anthropic.types import Message, StopReason, ThinkingBlock
 
-from jarvis.actions.apps import AppList, open_app_spec
-from jarvis.actions.registry import ActionRegistry, ActionResult, ToolParams, ToolSpec
-from jarvis.actions.system import get_time_spec
-from jarvis.brain.mock import MockLLM, make_reply
-from jarvis.brain.provider import LLMError, RequestCancelled
-from jarvis.brain.router import MAX_CALLS, MAX_CONTEXT_TOKENS, MAX_STEPS, LLMRouter
-from jarvis.safety.audit import AuditError, AuditLogger
-from jarvis.safety.policy import Decision, RiskTier, SafetyPolicy
+from halo.actions.apps import AppList, open_app_spec
+from halo.actions.registry import ActionRegistry, ActionResult, ToolParams, ToolSpec
+from halo.actions.system import get_time_spec
+from halo.brain.mock import MockLLM, make_reply
+from halo.brain.provider import LLMError, RequestCancelled
+from halo.brain.router import MAX_CALLS, MAX_CONTEXT_TOKENS, MAX_STEPS, LLMRouter
+from halo.safety.audit import AuditError, AuditLogger
+from halo.safety.policy import Decision, RiskTier, SafetyPolicy
 from tests.conftest import FakeApprover, FakeBackend, Rows
 
 TIME: tuple[str, object] = ("get_time", {})

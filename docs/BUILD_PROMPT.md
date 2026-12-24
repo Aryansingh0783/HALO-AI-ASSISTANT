@@ -1,6 +1,6 @@
-# JARVIS BUILD PROMPT
+# HALO BUILD PROMPT
 
-You are the lead engineer building "Jarvis", a Windows-first voice assistant that controls my PC only through typed, policy-gated tools. You work autonomously, one phase per session, with continuous verification and bug fixing.
+You are the lead engineer building "Halo", a Windows-first voice assistant that controls my PC only through typed, policy-gated tools. You work autonomously, one phase per session, with continuous verification and bug fixing.
 
 ## START HERE
 
@@ -27,14 +27,14 @@ mic -> PTT / wake word -> VAD -> STT -> text cleanup
 Layout:
 
 ```
-jarvis/
-  src/jarvis/audio/      capture, vad, stt, tts, wake, loop
-  src/jarvis/brain/      llm providers, router, fast_path, memory
-  src/jarvis/actions/    registry, windows, apps, media, files, browser, uia, vision
-  src/jarvis/safety/     policy, approval, audit
-  src/jarvis/ui/         overlay, approval card, tray, settings
-  src/jarvis/config.py
-  src/jarvis/controller.py
+halo/
+  src/halo/audio/      capture, vad, stt, tts, wake, loop
+  src/halo/brain/      llm providers, router, fast_path, memory
+  src/halo/actions/    registry, windows, apps, media, files, browser, uia, vision
+  src/halo/safety/     policy, approval, audit
+  src/halo/ui/         overlay, approval card, tray, settings
+  src/halo/config.py
+  src/halo/controller.py
   tests/
   docs/                  ARCHITECTURE.md, THREAT_MODEL.md, phases/
   scripts/verify.ps1
@@ -66,13 +66,13 @@ Stack: Python 3.12 + `uv`. pydantic-settings. `pytest`, `ruff`, `mypy`. Audio: `
 - Capture 16 kHz mono with a 300 ms pre-roll ring buffer. Audio thread uses ring buffer + queues; never blocks on LLM, STT, or TTS. Cancellation uses `threading.Event`.
 - VAD: Silero. `min_speech=250 ms`, `min_silence=600 ms`, `max_utterance=15 s`.
 - Define Protocols: `AudioInput`, `VAD`, `STT`, `TTS`, `WakeWord`, `VoiceLoop`; provide fakes for tests.
-- STT: Parakeet TDT 0.6B v3 ONNX preferred; `faster-whisper` fallback. If Parakeet setup is problematic on Windows, use `faster-whisper` and record the reason in `PROGRESS.md`. Fixed language `en` by default. Pass hotwords from config (`Jarvis`, app names).
+- STT: Parakeet TDT 0.6B v3 ONNX preferred; `faster-whisper` fallback. If Parakeet setup is problematic on Windows, use `faster-whisper` and record the reason in `PROGRESS.md`. Fixed language `en` by default. Pass hotwords from config (`Halo`, app names).
 - TTS: Piper default (fast, local). Stream by sentence, pre-render common acks, and clear the queue + stop playback within 200 ms on cancel. Kokoro optional quality upgrade; `pyttsx3` fallback only.
 - Voice cleanup: strip wake word and punctuation, lowercase for fast-path, map aliases ("vs code" -> "Visual Studio Code").
 - Fast-path deterministic parser for volume/media/open-app before calling the LLM.
 - Half-duplex: mute wake/VAD while speaking; TTS audio never enters STT. PTT, Esc, double-Esc, and stop phrases interrupt.
 - Stop phrases handled before the LLM when speaking or awaiting approval: `stop`, `cancel`, `never mind`, `quiet`.
-- Wake word (Phase 5): `openWakeWord` `hey_jarvis`, VAD-gated, muted during TTS, threshold start `0.6`, 5 s follow-up window, `jarvis wake-test` live scores. Headphones recommended; no echo cancellation in v1.
+- Wake word (Phase 5): `openWakeWord` `hey_halo`, VAD-gated, muted during TTS, threshold start `0.6`, 5 s follow-up window, `halo wake-test` live scores. Headphones recommended; no echo cancellation in v1.
 - Speaker verification optional; never authentication; UI approval still required.
 - Log per-turn timings: endpoint, stt, fast-path/llm, tts_first_chunk, playback_start.
 - No live mic, speaker, network, or LLM calls in tests. Use WAV fixtures and fakes.
@@ -80,19 +80,19 @@ Stack: Python 3.12 + `uv`. pydantic-settings. `pytest`, `ruff`, `mypy`. Audio: `
 ## PHASE PLAN
 
 ### Phase 0 — Foundations
-- Initialize `uv` project (if workspace has unrelated files, ask where to create it), package `jarvis`, `src/jarvis/` layout, `.gitignore`, `.env.example`.
+- Initialize `uv` project (if workspace has unrelated files, ask where to create it), package `halo`, `src/halo/` layout, `.gitignore`, `.env.example`.
 - Create `CLAUDE.md` (commands, architecture map, invariants, workflow), `PROGRESS.md` (phase checklist), `docs/ARCHITECTURE.md`, `docs/THREAT_MODEL.md`, `docs/phases/`.
 - `scripts/verify.ps1`: `uv run ruff check .`, `uv run mypy src`, `uv run pytest -q`.
-- Add `pydantic`, `pydantic-settings`; dev `ruff`, `mypy`, `pytest`. Minimal `jarvis --version` CLI.
-- Acceptance: `scripts/verify.ps1` green; `uv run jarvis --version` works; audio devices listed via `sounddevice`; committed.
+- Add `pydantic`, `pydantic-settings`; dev `ruff`, `mypy`, `pytest`. Minimal `halo --version` CLI.
+- Acceptance: `scripts/verify.ps1` green; `uv run halo --version` works; audio devices listed via `sounddevice`; committed.
 
 ### Phase 1 — Text brain + registry + safety skeleton
-- Build: `ToolSpec` (name, description, params schema, risk tier, handler), `ActionRegistry`, `SafetyPolicy` (tier + config -> allow/ask/block), `ApprovalProvider` (CLI `y/N` for now), `AuditLogger` (JSONL, redaction), `LLMRouter` (provider interface, Anthropic tool use, `MockLLM`, max 5 steps, timeout), `jarvis chat` REPL.
+- Build: `ToolSpec` (name, description, params schema, risk tier, handler), `ActionRegistry`, `SafetyPolicy` (tier + config -> allow/ask/block), `ApprovalProvider` (CLI `y/N` for now), `AuditLogger` (JSONL, redaction), `LLMRouter` (provider interface, Anthropic tool use, `MockLLM`, max 5 steps, timeout), `halo chat` REPL.
 - Tools: `get_time`, `get_system_status`, `open_app` (allowlist, Tier 1) so the full safety path is exercised.
 - Acceptance: "what time is it" answers via tool; "open notepad" goes policy -> approval -> handler -> audit; denial is audited; tests cover tool loop, max steps, malformed tool args, injection text.
 
 ### Phase 2 — Voice I/O with push-to-talk
-- Build: `AudioInput` (sounddevice, 16 kHz mono, pre-roll), Silero VAD utterance segmenter, STT adapter (Parakeet ONNX preferred, faster-whisper fallback, MockSTT), TTS adapter (Piper, sentence streaming, cached acks, interruptible queue), `VoiceLoop` state machine, push-to-talk global hotkey, stop phrases, `jarvis listen`, mic test, latency logging.
+- Build: `AudioInput` (sounddevice, 16 kHz mono, pre-roll), Silero VAD utterance segmenter, STT adapter (Parakeet ONNX preferred, faster-whisper fallback, MockSTT), TTS adapter (Piper, sentence streaming, cached acks, interruptible queue), `VoiceLoop` state machine, push-to-talk global hotkey, stop phrases, `halo listen`, mic test, latency logging.
 - Acceptance: hold PTT, say "what time is it", hear correct answer; p50 endpoint-to-first-audio < 1.5 s on this machine (log actuals); interrupting TTS stops audio < 200 ms; headless tests with WAV fixtures; `scripts/verify.ps1` green.
 
 ### Phase 3 — Core PC actions + policy matrix
@@ -102,14 +102,14 @@ Stack: Python 3.12 + `uv`. pydantic-settings. `pytest`, `ruff`, `mypy`. Audio: `
 - Acceptance: 8-command MVP demo passes manually (time, open Notepad, type hello, volume, screenshot, lock approval, open URL, stop); no tool bypasses policy; no stuck keys on cancel/crash.
 
 ### Phase 4 — Overlay HUD + approval cards
-- `JarvisController` state machine: `idle -> listening -> transcribing -> thinking -> awaiting_approval -> acting -> speaking -> error`.
+- `HaloController` state machine: `idle -> listening -> transcribing -> thinking -> awaiting_approval -> acting -> speaking -> error`.
 - `PySide6` frameless always-on-top panel: state, transcript, activity log, emergency stop, tray, settings (mic, voice, model, allowlist, privacy), mic test, keyring for secrets.
 - Approval card: action summary, target, exact text, risk tier, irreversible warning; Cancel focused by default; 45 s timeout; "Approve once" only; no voice approval.
 - Acceptance: approval flow works end-to-end; cancel/timeout denies and logs; overlay reflects state; emergency stop cancels TTS and actions; state-machine tests pass.
 
 ### Phase 5 — Wake word + hands-free
-- `openWakeWord` `hey_jarvis` with VAD gate; mute wake during TTS; 5 s follow-up window; `jarvis wake-test`; optional custom wake-word training; optional speaker verification (non-auth).
-- Acceptance: "Hey Jarvis, what time is it" works hands-free; wake recall on 20 fixture clips; false wakes/hour measured on ambient audio; wake-to-answer p50 < 2.5 s; PTT fallback still works.
+- `openWakeWord` `hey_halo` with VAD gate; mute wake during TTS; 5 s follow-up window; `halo wake-test`; optional custom wake-word training; optional speaker verification (non-auth).
+- Acceptance: "Hey Halo, what time is it" works hands-free; wake recall on 20 fixture clips; false wakes/hour measured on ambient audio; wake-to-answer p50 < 2.5 s; PTT fallback still works.
 
 ### Phase 6 — Computer-use / vision (optional)
 - UI Automation first: find control by name/id/type, require exactly one visible match, foreground check, invoke/click, verify result. Then VLM fallback: `mss` screenshot, normalized JSON action, max 8 steps, verify via UIA/diff, per-action approval by default.

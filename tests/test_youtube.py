@@ -4,7 +4,7 @@ from collections.abc import Callable
 import httpx2
 import pytest
 
-from jarvis.services.youtube import Video, find_video
+from halo.services.youtube import Video, find_video
 
 # Before `no_real_pc` replaces it.
 FIND = find_video

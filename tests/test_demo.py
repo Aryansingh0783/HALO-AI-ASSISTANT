@@ -1,4 +1,4 @@
-"""`jarvis chat --mock` from the typed words to the fake PC."""
+"""`halo chat --mock` from the typed words to the fake PC."""
 
 import os
 from collections.abc import Iterator
@@ -6,11 +6,11 @@ from pathlib import Path
 
 import pytest
 
-from jarvis import cli
-from jarvis.actions import desktop, windows
-from jarvis.brain.provider import RequestCancelled
-from jarvis.config import Settings, system_directory
-from jarvis.safety import approval
+from halo import cli
+from halo.actions import desktop, windows
+from halo.brain.provider import RequestCancelled
+from halo.config import Settings, system_directory
+from halo.safety import approval
 from tests.conftest import NOTEPAD, FakeApprover, FakeBackend
 
 

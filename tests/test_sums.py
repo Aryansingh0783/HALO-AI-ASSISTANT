@@ -2,7 +2,7 @@ from typing import Any
 
 import pytest
 
-from jarvis.actions.sums import SumError, calculate, calculate_spec
+from halo.actions.sums import SumError, calculate, calculate_spec
 
 
 @pytest.mark.parametrize(

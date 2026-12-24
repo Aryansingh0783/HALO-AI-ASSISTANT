@@ -21,7 +21,7 @@ export const providers = {
   compatible: 'Compatible API',
 }
 export const voices = {
-  jarvis: 'Jarvis · On this PC',
+  halo: 'Halo · On this PC',
   text: 'Text only',
 }
 export const modes = { drive: 'Safety', full: 'Full control', background: 'Read only' }
@@ -45,7 +45,7 @@ export const tabs = {
   connections: ['plugs', 'Connections'],
 }
 
-// The Jarvis mark. The window and tray icons draw the same shape in theme.py.
+// The Halo mark. The window and tray icons draw the same shape in theme.py.
 export const core = (name = '') =>
   `<svg class="core ${name}" viewBox="0 0 48 48" aria-hidden="true"><circle class="core-ring" cx="24" cy="24" r="18" pathLength="360"/><circle class="core-dot" cx="24" cy="24" r="7.5"/></svg>`
 const mark = core('brand')
@@ -104,7 +104,7 @@ export function widget() {
   <button class="rest-mic" type="button" data-action="rest-mic" aria-label="Talk now">${icon('microphone')}</button>
   <button class="rest-fold" type="button" data-action="fold-rest" aria-label="Minimize to cursor">${icon('x')}</button>
   <div class="welcome-line" hidden>
-    <div><b>How should Jarvis act?</b><p>Safety asks before sensitive actions. Read only can look and answer, but changes nothing.</p></div>
+    <div><b>How should Halo act?</b><p>Safety asks before sensitive actions. Read only can look and answer, but changes nothing.</p></div>
     <div><button type="button" data-action="start-readonly">Use Read only</button><button type="button" data-action="keep-drive">Use Safety</button></div>
   </div>
   <div id="widget-banner" class="widget-banner" hidden></div>
@@ -174,7 +174,7 @@ const modelNeeded = `<section class="intro" id="model-needed" aria-label="Model 
     <div class="intro-row">${icon('brain')}<div><strong>Set up a model</strong><p id="model-hint"></p></div><button class="primary" data-tab="connections" data-destination="planner">Choose a model</button></div>
 </section>`
 const setup = `<section class="intro" id="setup" hidden>
-    <div class="intro-head"><h2>Quick setup</h2><button class="quiet" data-tab="connections" data-destination="check">Check Jarvis</button><button class="quiet" data-tab="connections">Choose a model ${icon('arrow-right')}</button><button data-action="skip" class="quiet">Skip for now</button></div>
+    <div class="intro-head"><h2>Quick setup</h2><button class="quiet" data-tab="connections" data-destination="check">Check Halo</button><button class="quiet" data-tab="connections">Choose a model ${icon('arrow-right')}</button><button data-action="skip" class="quiet">Skip for now</button></div>
     <div class="intro-row">${icon('monitor')}<div><strong>Control this computer</strong><p id="access-hint"></p></div><div class="button-row" id="access-steps"></div></div>
     <div class="intro-row">${icon('eye')}<div><strong>Look, but change nothing</strong><p>Read only blocks every action that changes something. You can still ask, read and search. Switch back at any time.</p></div><button class="primary" data-action="start-readonly">Use Read only</button></div>
 </section>`
@@ -200,7 +200,7 @@ function session() {
       <div class="voice-channel voice-input"><span>${icon('microphone')}Mic input</span><canvas class="input-wave" aria-hidden="true"></canvas></div>
       <div class="voice-switch"><div class="talk">${core('halo')}${mic}${mute}</div>
         ${voiceMenu}</div>
-      <div class="voice-channel voice-output"><span>${icon('speaker-high')}Jarvis output</span><canvas class="output-wave" aria-hidden="true"></canvas></div>
+      <div class="voice-channel voice-output"><span>${icon('speaker-high')}Halo output</span><canvas class="output-wave" aria-hidden="true"></canvas></div>
     </div>
   </div>
   <aside class="voice-tools" aria-labelledby="voice-tools-title">
@@ -273,7 +273,7 @@ function studio() {
 const planKinds = { reminder: 'Reminder', alarm: 'Alarm', timer: 'Timer', briefing: 'Daily briefing' }
 function plans() {
   return `<section class="page" id="plans" hidden>
-  ${header('Plans', 'What Jarvis tells you by itself, while it is running.')}
+  ${header('Plans', 'What Halo tells you by itself, while it is running.')}
   <div class="plan-columns">
   <div>
     <h2>Reminders</h2>
@@ -320,7 +320,7 @@ function codePanel() {
 
 function voiceChooser() {
   const descriptions = {
-    jarvis: 'Private speech on this PC. No key needed.',
+    halo: 'Private speech on this PC. No key needed.',
     text: 'Keep the microphone off',
   }
   return `<dialog id="voice-chooser" aria-labelledby="chooser-title">
@@ -336,7 +336,7 @@ function voiceChooser() {
 }
 export function consoleView() {
   return `<div class="desktop">
-  <nav aria-label="Workspace"><div class="logo">${mark}<b>Jarvis</b></div><div class="nav-items">
+  <nav aria-label="Workspace"><div class="logo">${mark}<b>Halo</b></div><div class="nav-items">
     ${nav('session')}
     ${nav('voice')}
     <div class="nav-group">Tools</div>
@@ -345,8 +345,8 @@ export function consoleView() {
   </nav>
   <article>
     <header class="app-head">
-      <div class="voice-brand">${mark}<b>Jarvis</b></div>
-      <div class="vessel">${icon('stack-simple')}${select('vessel', providers, 'Active execution model', 'bare')}</div><span class="divider"></span><button class="reflex-link" data-tab="connections" data-destination="planner">${icon('lightning')}<span>Model targeting</span></button><span class="push"></span><button class="link camera-link" data-tab="connections" data-destination="gestures" title="Jarvis is watching for hand gestures" hidden>${icon('video-camera')}<span>Camera on</span></button><button class="link float-launch" data-action="widget">${icon('cursor')} Command bar <kbd id="hotkey" aria-hidden="true">Ctrl Alt Space</kbd></button>${stop}
+      <div class="voice-brand">${mark}<b>Halo</b></div>
+      <div class="vessel">${icon('stack-simple')}${select('vessel', providers, 'Active execution model', 'bare')}</div><span class="divider"></span><button class="reflex-link" data-tab="connections" data-destination="planner">${icon('lightning')}<span>Model targeting</span></button><span class="push"></span><button class="link camera-link" data-tab="connections" data-destination="gestures" title="Halo is watching for hand gestures" hidden>${icon('video-camera')}<span>Camera on</span></button><button class="link float-launch" data-action="widget">${icon('cursor')} Command bar <kbd id="hotkey" aria-hidden="true">Ctrl Alt Space</kbd></button>${stop}
       <div class="voice-window-controls">
         <button type="button" data-action="minimize-voice">${icon('minus')}Minimize</button>
         <button type="button" data-tab="session">${icon('arrow-left')}Back to Session</button>

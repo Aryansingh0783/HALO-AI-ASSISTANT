@@ -7,9 +7,9 @@ import httpx2
 import numpy as np
 import pytest
 
-from jarvis.audio import voicestudio
-from jarvis.audio.interfaces import Samples, SpeechError
-from jarvis.audio.voicestudio import VoiceStudioTTS, list_voices
+from halo.audio import voicestudio
+from halo.audio.interfaces import Samples, SpeechError
+from halo.audio.voicestudio import VoiceStudioTTS, list_voices
 from tests.voice_fakes import FakeTTS
 
 URL = "http://127.0.0.1:3900/v1/"
@@ -232,7 +232,7 @@ def test_an_answer_that_was_cut_off_is_not_kept(studio: Studio) -> None:
     assert _join(_heard(tts, "Opening Discord.")) == SOUND.tolist()
 
 
-def test_the_model_is_kept_loaded_while_jarvis_is_used(
+def test_the_model_is_kept_loaded_while_halo_is_used(
     studio: Studio, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(voicestudio, "_REFRESH_S", 0.01)

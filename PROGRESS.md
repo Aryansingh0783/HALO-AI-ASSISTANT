@@ -26,7 +26,7 @@ loosen one, as with restart, shutdown and opening apps.
   from outside, and every installed app is allowed. The app must be in the Start menu list or the
   settings, and never gets arguments, so such text could at most open one of the user's own apps.
   Read only and a stricter override still win. Closing an app asks every time, and websites still ask.
-- Decided on 2026-12-23 by the user, who wants Jarvis to do anything they ask without safety prompts: a
+- Decided on 2026-12-23 by the user, who wants Halo to do anything they ask without safety prompts: a
   third mode, Full control, next to Safety (still the default) and Read only. It replaces invariant 5 of
   `CLAUDE.md` for that mode only. On 2026-12-24 the user also removed the questions
   before final actions and the windows that were off limits. `docs/THREAT_MODEL.md` says what remains.
@@ -47,15 +47,15 @@ loosen one, as with restart, shutdown and opening apps.
   mode, because the user asked to go past these limits, and nothing that they read goes to the model
   except the title of what plays.
 - The AI clicks by name in one step with `click`, because each step of the model takes about half a second.
-- Jarvis starts games but does not play them. Automated input can get an account banned.
-- Some programs, such as Steam and Opera, often describe none of their buttons. Jarvis then also reads the
+- Halo starts games but does not play them. Automated input can get an account banned.
+- Some programs, such as Steam and Opera, often describe none of their buttons. Halo then also reads the
   text in the picture of the window with the recognition that is part of Windows (`ocr.py`), on this PC
   and in memory, and clicks on it. It needs no download. Icons without text cannot be clicked this way.
 - An opened app is brought to the front once its window is there, because Windows can open it behind others.
 - An AI that says it cannot do something without trying a tool is told once to try. The limits per request
   went from 5 to 8 steps and calls, because finding and clicking something takes three or four.
 - Windows does not let a normal program control one that runs as administrator, such as Task Manager.
-  Jarvis says so. It is not run as administrator itself.
+  Halo says so. It is not run as administrator itself.
 - The time is given to the AI only with requests that may be about time, because it kept repeating it.
 - Several clear requests in one sentence, clicks on a named control, and words in passing such as "okay"
   are handled without the AI. An AI that only announces an action is told once to carry it out.
@@ -90,14 +90,14 @@ Phase 3. Where the spec disagrees with itself, the stricter reading was taken:
 - All typing is Tier 2. Submitting and multi-line text are not offered, even with approval, because
   Enter can send a message or run a command, and both are Tier 3.
 - `open_url` is Tier 1 but ships set to ask, because an address can carry data out.
-  `JARVIS_TOOL_OVERRIDES` can set it to allow.
+  `HALO_TOOL_OVERRIDES` can set it to allow.
 - Delete and shell have no code at all, so asking for them is logged as an unknown tool.
 - "Block private windows" covers every window tool and screenshots, not only typing.
 - Listing windows is Tier 0 and sends their titles to the model. Private ones are left out.
 - `ActionResult.data` is not logged. The clipboard and file lists use it. Text that is typed, copied or
   saved is logged by length only, or reusing clipboard text would log it after all. The user's own
   request is logged in full, apart from recognised secrets.
-- File tools use `data/files` until `JARVIS_FILE_ROOTS` names more folders. Any path part that starts
+- File tools use `data/files` until `HALO_FILE_ROOTS` names more folders. Any path part that starts
   with a dot is blocked, and so is the project itself.
 - `close_app` compares program names, not full paths, because Windows 11 starts Notepad through a stub.
 - `pyautogui` is not used, because it cannot type every character and sends press and release
@@ -113,19 +113,19 @@ Phase 4:
 - Approve works 1 s after the card shows, and Enter never approves. The card does not take the focus
   from other programs, so its keys work only after a click on it. Esc works everywhere.
 - `awaiting_approval` can also lead back to `thinking`, and every state to `idle` or `error`.
-- The overlay has a text box, so Jarvis works without a microphone. It starts without the microphone
+- The overlay has a text box, so Halo works without a microphone. It starts without the microphone
   or voice if either is missing, and says why.
 - Settings are saved in `data/settings.json`. The environment and `.env` win, and lock the field.
 - The API key is stored through keyring's Windows backend, named directly, because keyring could
   otherwise be configured to use a plain text file.
-- Jarvis's windows are left out of every window tool, also in a second Jarvis process, through a mark
+- Halo's windows are left out of every window tool, also in a second Halo process, through a mark
   on the window. File choosers and the start error message carry no mark.
-- `data/settings.json` may not hold `tool_overrides` or the API key. If the file is damaged, Jarvis
+- `data/settings.json` may not hold `tool_overrides` or the API key. If the file is damaged, Halo
   says so and does not start, because defaults could switch the microphone back on.
 - After an error that ends the session, the next typed request starts a new one.
 - Devices are looked for again whenever a session opens, but not while a stream is open. So a device
   plugged in later appears in the settings window only after the next start or saved change.
-- The talk key is shown in the settings window but changed only through `JARVIS_PTT_KEY`.
+- The talk key is shown in the settings window but changed only through `HALO_PTT_KEY`.
 - New dependencies: `pyside6-essentials` (LGPL; the smaller package without the web engine) and
   `keyring` (MIT).
 
@@ -134,7 +134,7 @@ Overhaul stage 1:
   shutdown become available with an on-screen confirmation every time. They moved from Tier 3 to Tier 2,
   so no setting can skip the question. Windows is never told to force programs to close.
 - Ollama is the default AI and is asked at a fixed local address. Models that Ollama runs remotely are
-  refused by name and by the remote fields it reports. Jarvis never switches to Claude by itself, and
+  refused by name and by the remote fields it reports. Halo never switches to Claude by itself, and
   does not read the saved API key while the local AI is chosen.
 - After a tool returned text from outside (window titles, file names, the clipboard), actions above
   Tier 0 that the model picks ask first, until a new conversation. Instant commands are exempt, because
@@ -150,10 +150,10 @@ Overhaul stage 1:
 
 Overhaul stage 2:
 - On 2026-12-24 the user asked for a better look and no plain "J". Hover's layout and behaviour stay. The
-  look on top is Jarvis's own, in `web/public/jarvis.css`: its mark (also drawn in `ui/theme.py` for
+  look on top is Halo's own, in `web/public/halo.css`: its mark (also drawn in `ui/theme.py` for
   Windows), neutral colours and one accent.
 - The user chose the look and behaviour of Hover 0.9.10. Its own page runs in Qt WebEngine, and only the
-  engine behind it is Jarvis's. `web/` holds the source, `ui/web/page/` the built page, so Node is
+  engine behind it is Halo's. `web/` holds the source, `ui/web/page/` the built page, so Node is
   needed only to change it: `npm ci`, `npm run build` and `npm test` in `web`.
 - A page can only call `control(op, data)`. `desk.py` allows a fixed list of operations per window, and
   the window is known from the Python object, not from what the page says. No local port is opened. The
@@ -176,26 +176,26 @@ Overhaul stage 2:
   outside text, since what the tools returned is not known any more.
 - The new model providers use the Chat Completions API over plain HTTP, without a new SDK. A key for a
   server the user typed in is kept with that address and is not sent to another one.
-- Python's garbage collector runs only on the window thread in `jarvis ui`. On the worker thread it
+- Python's garbage collector runs only on the window thread in `halo ui`. On the worker thread it
   destroyed Qt objects there, and both threads then waited for each other for good.
-- If the web engine is missing, `jarvis ui` opens the plain windows of Phase 4.
+- If the web engine is missing, `halo ui` opens the plain windows of Phase 4.
 - New dependency: `pyside6-webengine` (LGPL, about 340 MB on disk).
 
 Overhaul stage 3:
-- "Hey Jarvis" is found in the text that Parakeet recognises, not by a wake model. That needs no download
+- "Hey Halo" is found in the text that Parakeet recognises, not by a wake model. That needs no download
   and no licence, and checking 15 s of other speech takes about 0.2 s. Close misspellings also count.
-  The name alone does not, because people also talk about Jarvis.
-- It is off until the user turns it on in Connections, because Jarvis then recognises everything that is
+  The name alone does not, because people also talk about Halo.
+- It is off until the user turns it on in Connections, because Halo then recognises everything that is
   said near the PC. Speech without the phrase is not shown, logged or sent anywhere.
 - After an answer, more can be said for 6 s without the phrase, at most 5 times in a row, and not while
   another program plays sound, because the microphone would hear a song or film as a request.
 - "Go to sleep", "stop listening" and "that's all" end that, and also a call. The phrase works again at once.
 - A microphone that stops sending turns only the phrase off, not the session. The app looks for it again when
   one is plugged in, or after 30 s, then after longer and longer pauses.
-- Talk without a pause is cut after 15 s. If the phrase is in it, Jarvis listens up to 15 s more, and otherwise
+- Talk without a pause is cut after 15 s. If the phrase is in it, Halo listens up to 15 s more, and otherwise
   hears the last 1.5 s again, so that neither the phrase nor the request is split.
 - The microphone test pauses the phrase, because the test sentence would be carried out.
-- Jarvis does not listen while it speaks, so "Hey Jarvis" cannot interrupt an answer. Esc and the talk
+- Halo does not listen while it speaks, so "Hey Halo" cannot interrupt an answer. Esc and the talk
   key can.
 
 Overhaul stage 4:
@@ -203,7 +203,7 @@ Overhaul stage 4:
   So the current time is not added to each message, which would invite the AI to mention it.
 - "At 7" is the next 7 o'clock for a reminder and 7 in the morning for an alarm or a briefing. Repeats and
   hours before 7 are read as daytime, whenever they are said.
-- Reminders only go off while Jarvis runs. One that was missed is told at the next start. Repeats that were
+- Reminders only go off while Halo runs. One that was missed is told at the next start. Repeats that were
   missed are told once.
 - An alarm rings up to 8 times and a timer twice, until Stop, Esc or the talk key. What the user is saying or
   has asked goes first. Stop ends only the one that is being said, and one that a failing speaker cut off is said
@@ -214,20 +214,26 @@ Overhaul stage 4:
 - The weather is off until a city is set, and with "Device only". The saved city needs no question. Another
   city that the AI picks asks, because the name leaves the PC. The briefing cannot be started by the AI.
 - "Play" and "pause" look first whether a program makes sound, so "pause" no longer starts music.
-- Reminders need the app (`jarvis ui`). `jarvis chat` and `jarvis listen` have no store.
+- Reminders need the app (`halo ui`). `halo chat` and `halo listen` have no store.
+
+The name:
+- On 2026-12-24 the user renamed the assistant from Jarvis to Halo. The package, the command, the settings
+  (`HALO_...`), the saved files and the wake phrase changed with it. Keys saved under the old name are not read.
+- Speech recognition writes "Hey Halo" as "Hey hello" about half the time, so both wake Halo. Saying "Hey, hello"
+  to someone in the room therefore wakes it too. After "hi" or "hello" only "Halo" itself counts.
 
 Overhaul stage 5:
-- No `mediapipe` package, which would bring 13 others. Jarvis runs MediaPipe's two hand models (Apache-2.0, 8 MB,
+- No `mediapipe` package, which would bring 13 others. Halo runs MediaPipe's two hand models (Apache-2.0, 8 MB,
   OpenCV's ONNX copies) with the ONNX Runtime that it already has, and Qt reads the camera. The user approved
   the download on 2026-12-24.
-- The camera is off until the user turns gestures on. Then it runs while Jarvis runs, and the console says so.
+- The camera is off until the user turns gestures on. Then it runs while Halo runs, and the console says so.
   Pictures stay on the worker thread. The page gets only the 21 points of the hand, and only while it shows them.
 - Pictures are converted in `vision/frames.py` and not by Qt. Qt uses the graphics card for it, and its clean-up
   at the end of the thread could freeze the whole program.
 - Thumbs up listens to one sentence, a fist stops everything and puts the command bar away, a swipe turns the
   page of the console. While an approval is open only the fist works, and it can only deny.
 - A closed hand that hangs or rests on its side is not a fist, nor is the one that ends a thumbs up.
-- A fist does not turn off "Hey Jarvis", because nobody would remember why it no longer answers.
+- A fist does not turn off "Hey Halo", because nobody would remember why it no longer answers.
 - There is no globe to control, since Hover's interface replaced it.
 
 ## Phase 2 measurements
@@ -237,7 +243,7 @@ microphone stream and the offline demo model. 7 turns, from key release:
 - With a simulated 2.5 s model delay (5 turns): "One moment." after 1045 ms, the answer after 2796 ms.
   So an answer within 1.5 s needs the model and its tool calls to finish in about 1.2 s.
 - Speech stops after a key press: median 105 ms, at most 117 ms, by the driver's reported delay.
-- `jarvis listen` writes every turn to `data/latency.jsonl` and prints the medians on exit.
+- `halo listen` writes every turn to `data/latency.jsonl` and prints the medians on exit.
 
 ## Next
 Stage 6: installer.
@@ -257,7 +263,7 @@ in both themes. Nothing was played aloud.
 A spoken scene from the synthetic voice, in real time, with the real speech detection and recognition:
 talk before the phrase was ignored, requests with the phrase, after the chime and after an answer
 arrived about 0.5 s after the last word, and "that's all" ended the conversation. None of ten phrases that
-sound similar woke Jarvis.
+sound similar woke Halo.
 
 ## Stage 2 checks
 The real pages, windows, `desk.py`, controller and router ran together without a visible screen and with
@@ -272,7 +278,7 @@ once loaded. Also stopping a long answer, the message while Ollama is not runnin
 without it, and freeing the graphics memory on exit.
 
 ## Phase 4 live checks
-Done on this PC in `jarvis ui --mock`, with simulated clicks and keys in Jarvis's own windows and a test
+Done on this PC in `halo ui --mock`, with simulated clicks and keys in Halo's own windows and a test
 window:
 - Overlay, typed question, activity log and audit log.
 - Approval card: a click 0.3 s after it appeared did not count and a later one approved; Cancel, Enter
@@ -287,13 +293,13 @@ window:
 Done on this PC: window list, focus, minimize and close, and typing into a test window with accents
 and an emoji; refusal of password, read-only and non-text fields there; the same fields and private windows
 recognised in Edge, and private windows in Opera; Notepad's text field is recognised; volume reading; screenshot; the sleep
-privilege; time, volume, screenshot, window list and stop in `jarvis chat --mock`.
+privilege; time, volume, screenshot, window list and stop in `halo chat --mock`.
 Also setting the volume, mute, the media keys (caught before a player saw them) and the clipboard tools
-(on a separate clipboard). In `jarvis chat --mock` in Windows Terminal, with simulated key presses: `y`
+(on a separate clipboard). In `halo chat --mock` in Windows Terminal, with simulated key presses: `y`
 approves and the text then arrives in a test window, a `y` typed before the question does not count,
 `n` denies, Esc stops typing at once, Notepad opens and closes, and example.com opens.
 
-The demo for the user, in `jarvis chat --mock` in Windows Terminal, answering `y` when asked:
+The demo for the user, in `halo chat --mock` in Windows Terminal, answering `y` when asked:
 `what time is it`, `open notepad`, `type hello`, `volume`, `screenshot`, `lock`, `open example.com`,
 `stop`.
 
@@ -303,7 +309,7 @@ The demo for the user, in `jarvis chat --mock` in Windows Terminal, answering `y
 - Stage 4 with sound: an alarm, stopping it, and a reminder during a call or while music plays. Whether
   "pause" sees every player, for example one that is muted.
 - Stage 3 with a real voice and microphone: from across the room, with music on, with an accent, and how
-  often a television wakes Jarvis.
+  often a television wakes Halo.
 - Stage 2 on the real screen: transparency, dragging, resizing, display scaling, the global shortcut and
   the look with the graphics card in use; the microphone, a call and the local AI in the new windows.
 - Stage 2 with real services: OpenAI, OpenRouter, LM Studio, Firecrawl and Google. The field and model
@@ -314,14 +320,14 @@ The demo for the user, in `jarvis chat --mock` in Windows Terminal, answering `y
 - Phase 4 with a real person: the microphone test in the settings window and the talk key with your own
   voice, and reading the card at other display scales or with a screen reader.
 - Phase 4 with a real API key and model.
-- Unplugging and reconnecting a headset or microphone while `jarvis ui` runs.
+- Unplugging and reconnecting a headset or microphone while `halo ui` runs.
 - The final card layout and the file choosers by hand. After the reviews they were checked only by tests
   and one drawn card.
 - Phase 3 by hand: the demo above, above all `lock` and typing into Notepad itself. Notepad reopens
   its last file, so open a new tab before `type hello`. Also `sleep`, and a player's reaction to `play`.
 - Typing into a program that runs as administrator. Windows may drop the text without saying so.
 - Private windows of Chrome, Firefox and Brave, and of any browser in another language than English.
-- Phase 2 with the user's own voice: `jarvis mic-test`, then hold Right Ctrl in `jarvis listen` and
+- Phase 2 with the user's own voice: `halo mic-test`, then hold Right Ctrl in `halo listen` and
   say "what time is it"; interrupt an answer; say "yes" at an approval prompt (it must not approve).
 - Delay to the real answer with the Anthropic API. Only the demo model has been timed.
 - `faster-whisper` with a real model. Its adapter is tested with a fake only.
