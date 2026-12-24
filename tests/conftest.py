@@ -4,7 +4,7 @@ import os
 import socket
 import subprocess
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from datetime import UTC, datetime
 from importlib import import_module
 from importlib.util import find_spec
@@ -28,6 +28,7 @@ from jarvis.actions.windows import (
     BatteryStatus,
     InstalledApp,
     MediaKey,
+    PlainKey,
     Shortcut,
     SystemStatus,
     Volume,
@@ -88,6 +89,8 @@ class FakeBackend:
         self.can_press = True
         self.on_press: Callable[[], None] = lambda: None
         self.field_takes_text = True
+        self.shown: list[set[str]] = []
+        self.texts: list[Control] = []
 
     def now(self) -> datetime:
         return datetime(2026, 12, 23, 14, 5, tzinfo=UTC)
@@ -116,6 +119,9 @@ class FakeBackend:
         if self.launch_error:
             raise self.launch_error
         self.effects.append(("open installed", app_id))
+
+    def show_when_open(self, programs: Collection[str]) -> None:
+        self.shown.append(set(programs))
 
     def open_with_default_app(self, target: str) -> None:
         self.effects.append(("open", target))
@@ -164,6 +170,9 @@ class FakeBackend:
     def minimize_window(self, window: int) -> None:
         self.effects.append(("minimize", window))
 
+    def maximize_window(self, window: int) -> None:
+        self.effects.append(("maximize", window))
+
     def close_window(self, window: int) -> None:
         self.effects.append(("close", window))
         if not self.refuses_to_close:
@@ -198,12 +207,13 @@ class FakeBackend:
     def window_at(self, x: int, y: int) -> int | None:
         return self.covered_by or self.foreground
 
-    def read_controls(self, window: int) -> Reading:
+    def read_controls(self, window: int, *, text: bool = False) -> Reading:
         self.reads += 1
         self.on_read()
         if self.read_error:
             raise self.read_error
-        return Reading(controls=[c.model_copy() for c in self.controls], more=self.more_controls)
+        shown = self.controls + (self.texts if text else [])
+        return Reading(controls=[c.model_copy() for c in shown], more=self.more_controls)
 
     def press_control(self, control: Control) -> bool:
         if self.can_press:
@@ -228,6 +238,9 @@ class FakeBackend:
 
     def press_shortcut(self, shortcut: Shortcut) -> None:
         self.effects.append(("shortcut", shortcut))
+
+    def press_key(self, key: PlainKey) -> None:
+        self.effects.append(("key", key))
 
     def is_clipboard_private(self) -> bool:
         return self.clipboard_private
@@ -342,7 +355,7 @@ def no_real_pc(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("InputStream", "OutputStream", "RawInputStream", "RawOutputStream"):
         monkeypatch.setattr(sounddevice, name, refuse)
     monkeypatch.setattr(sounddevice, "query_devices", refuse)
-    for library in ("user32", "kernel32", "advapi32", "powrprof", "dwmapi"):
+    for library in ("user32", "kernel32", "advapi32", "powrprof", "dwmapi", "gdi32"):
         monkeypatch.setattr(win32, library, Untouchable())
     monkeypatch.setattr(win32, "mark_as_jarvis", lambda _: None)
     monkeypatch.setattr(uia, "_automation", refuse)
@@ -353,6 +366,7 @@ def no_real_pc(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(mss, "MSS", refuse)
     monkeypatch.setattr(WindowsBackend, "_speakers", refuse)
     monkeypatch.setattr(WindowsBackend, "installed_apps", lambda _: [])
+    monkeypatch.setattr(WindowsBackend, "show_when_open", lambda *_: None)
     monkeypatch.setattr(start_menu, "read_start_menu", refuse)
     monkeypatch.setattr(settings_dialog, "list_voices", lambda _: {})
 

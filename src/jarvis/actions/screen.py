@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import re
 import time
 from collections import Counter
@@ -21,6 +22,7 @@ from pydantic import (
 from pydantic.json_schema import SkipJsonSchema
 
 from jarvis.actions.desktop import (
+    ELEVATED,
     WindowRef,
     _is_terminal,
     _MouseWatch,
@@ -32,8 +34,8 @@ from jarvis.actions.desktop import (
 from jarvis.actions.registry import ActionResult, ToolParams, ToolSpec
 from jarvis.actions.system import NoParams
 from jarvis.actions.text import is_plain_line
-from jarvis.actions.uia import Control
-from jarvis.actions.windows import OSBackend, Shortcut, WindowInfo
+from jarvis.actions.uia import TEXT, Control
+from jarvis.actions.windows import OSBackend, PlainKey, Shortcut, WindowInfo
 from jarvis.safety.policy import Refusal, RiskTier
 
 _CREDENTIAL_APPS = re.compile(r"(credentialuibroker|consent|logonui|lockapp)\.exe")
@@ -42,6 +44,18 @@ _CREDENTIAL_CLASSES = frozenset({"Credential Dialog Xaml Host"})
 _CREDENTIAL_TITLES = frozenset({"windows security"})
 _TABBED_APPS = re.compile(
     r"(chrome|msedge|firefox|brave|opera|vivaldi|arc|chromium|zen|explorer)\.exe"
+)
+
+# With full control, only a click on one of these is still asked about.
+_FINAL = re.compile(
+    r"\b(?:buy|purchase|pay(?:ment)?|order|book|checkout|check out|subscribe|donate"
+    r"|transfer|withdraw|bid"
+    r"|send|submit|post|publish|reply|share|tweet|invite"
+    r"|delete|trash|recycle|overwrite|replace|don.?t save|remove|erase"
+    r"|discard|clear|empty|format|reset|uninstall|deactivate|unsubscribe"
+    r"|install|allow|accept|agree|authorize|approve|grant|confirm"
+    r"|sign.?out|log.?out|shut ?down|restart)\b",
+    re.I,
 )
 
 SafeShortcut = Literal[
@@ -58,10 +72,13 @@ SafeShortcut = Literal[
     "forward",
 ]
 ChangingShortcut = Literal["undo", "redo", "refresh", "new_tab"]
+_SEARCH_FIELD = re.compile(r"^(?:search|find)\b|^address (?:and search )?(?:bar|field)$", re.I)
 # In other programs these keys can mean something else, such as running a program with F5.
 _ONLY_WITH_TABS = frozenset({"next_tab", "previous_tab", "back", "forward", "refresh", "new_tab"})
 
 _SAME_PLACE_PX = 2
+# Recognised text jumps a little when something near it changes.
+_SAME_TEXT_PX = 10
 _KEYS_RELEASED_S = 2.0
 _UNCOVERED_S = 0.5
 _POLL_S = 0.02
@@ -120,7 +137,14 @@ def _squash(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
+def _shows_text(controls: list[Control]) -> bool:
+    return any(control.role == TEXT for control in controls)
+
+
 def _is_same(old: Control, new: Control) -> bool:
+    if old.role == TEXT:
+        moved = math.dist(old.center, new.center)
+        return (old.role, old.name) == (new.role, new.name) and moved <= _SAME_TEXT_PX
     return (old.role, old.name, old.state) == (new.role, new.name, new.state) and all(
         abs(a - b) <= _SAME_PLACE_PX
         for a, b in (
@@ -165,7 +189,7 @@ class _Screen:
         ):
             raise Refusal("sign-in and security windows are off limits")
         if self.backend.is_elevated(window.id):
-            raise Refusal("windows that run as administrator are off limits")
+            raise Refusal(ELEVATED)
         if acting and _is_terminal(window):
             raise Refusal("using a terminal is not allowed")
         if acting and is_launcher(window):
@@ -183,7 +207,7 @@ class _Screen:
         """Return a new reading, and whether the window has more controls."""
         self.snapshot = None
         window = self.front()
-        reading = self.backend.read_controls(window.id)
+        reading = self.backend.read_controls(window.id, text=True)
         # The user may have opened something else in the meantime.
         self.allow(_window_of(self.backend, _ref(window)), acting=False)
         content = [window.id, window.app, window.title, _identity(reading.controls)]
@@ -290,7 +314,7 @@ class _Screen:
             time.sleep(_KEY_GAP_S)
 
     def _find(self, window: WindowInfo, old: Control) -> tuple[Control, list[Control]]:
-        controls = self.backend.read_controls(window.id).controls
+        controls = self.backend.read_controls(window.id, text=old.role == TEXT).controls
         for control in controls:
             if _is_same(old, control):
                 return control, controls
@@ -334,7 +358,7 @@ class _Screen:
                     return "The window changed."
                 return f"The window is now called {now.title}."
             try:
-                after = self.backend.read_controls(window.id).controls
+                after = self.backend.read_controls(window.id, text=_shows_text(before)).controls
             except OSError:
                 unread = True
                 continue
@@ -348,9 +372,13 @@ def _read_screen_spec(screen: _Screen) -> ToolSpec[Any]:
     def run(_: NoParams) -> ActionResult:
         snapshot, more = screen.read()
         controls: list[Any] = []
+        texts: list[Any] = []
         for number, (control, label) in enumerate(
             zip(snapshot.controls, snapshot.labels, strict=True), start=1
         ):
+            if control.role == TEXT:
+                texts.append([number, label])
+                continue
             row: dict[str, Any] = {"number": number, "role": control.role, "name": label}
             if control.value:
                 row["value"] = control.value
@@ -358,6 +386,7 @@ def _read_screen_spec(screen: _Screen) -> ToolSpec[Any]:
                 row["state"] = control.state
             controls.append(row)
         count = "1 control" if len(controls) == 1 else f"{len(controls)} controls"
+        count += f" and {len(texts)} pieces of text" if texts else ""
         rest = " There are more, which were left out." if more else ""
         return ActionResult(
             ok=True,
@@ -367,6 +396,7 @@ def _read_screen_spec(screen: _Screen) -> ToolSpec[Any]:
                 "app": snapshot.ref.app,
                 "title": snapshot.ref.title,
                 "controls": controls,
+                "text": texts,
             },
         )
 
@@ -374,7 +404,9 @@ def _read_screen_spec(screen: _Screen) -> ToolSpec[Any]:
         name="read_screen",
         description=(
             "Read the window in front: its app, title and a numbered list of the buttons, links, "
-            "fields and other controls that show. Needed before click_control and fill_control."
+            "fields and other controls that show. The list called text has the number and words "
+            "of everything else there, which can be clicked too. Needed before click_control and "
+            "fill_control."
         ),
         params=NoParams,
         tier=RiskTier.READ,
@@ -418,7 +450,7 @@ def _click_control_spec(screen: _Screen) -> ToolSpec[Any]:
         window, control, label, before = screen.aim(params.snapshot, params.number)
         backend = screen.backend
         try:
-            if not backend.press_control(control):
+            if control.role == TEXT or not backend.press_control(control):
                 screen.require_clear(window, control.center)
                 backend.click(*control.center)
         except OSError:
@@ -440,6 +472,8 @@ def _click_control_spec(screen: _Screen) -> ToolSpec[Any]:
         params=_control_params(screen),
         tier=RiskTier.SENSITIVE,
         handler=run,
+        subject=lambda _: "",
+        is_final=lambda params: _FINAL.search(params.name) is not None,
         outside_text=True,
         irreversible=(
             "A click can send, buy, change or delete something. Jarvis cannot take it back."
@@ -517,6 +551,7 @@ def _fill_control_spec(screen: _Screen) -> ToolSpec[Any]:
         params=FillControlParams,
         tier=RiskTier.SENSITIVE,
         handler=run,
+        subject=lambda _: "",
         outside_text=True,
         irreversible=(
             "Text that is already in the field can be replaced. Jarvis cannot bring it back."
@@ -574,12 +609,29 @@ def _scroll_window_spec(screen: _Screen) -> ToolSpec[Any]:
         params=ScrollWindowParams,
         tier=RiskTier.LOW,
         handler=run,
+        subject=lambda _: "",
         outside_text=True,
     )
 
 
+def _finishes(backend: OSBackend, key: Shortcut | PlainKey) -> bool:
+    """Whether the key could send, buy or delete something. Enter in a search field cannot."""
+    if key not in {"enter", "space"}:
+        return False
+    field = backend.focused_field()
+    if field is None or _FINAL.search(field.name):
+        return True
+    return key == "enter" and not (field.editable and _SEARCH_FIELD.search(field.name))
+
+
 def _shortcut_spec(
-    screen: _Screen, name: str, description: str, choices: Any, tier: RiskTier, warning: str = ""
+    screen: _Screen,
+    name: str,
+    description: str,
+    choices: Any,
+    press: Callable[[Any], None],
+    tier: RiskTier,
+    warning: str = "",
 ) -> ToolSpec[Any]:
     base: Any = _front_params(screen)
 
@@ -603,8 +655,10 @@ def _shortcut_spec(
             raise _stop("a password field is selected")
         if field.terminal:
             raise _stop("a terminal is selected")
+        if params.name in {"enter", "paste"} and takes_commands(window):
+            raise _stop("this key could start a program there")
         screen.require_clear(window)
-        screen.backend.press_shortcut(params.name)
+        press(params.name)
         spoken = params.name.replace("_", " ")
         return ActionResult(ok=True, message=f"Pressed the keys for {spoken} in {window.title}.")
 
@@ -614,6 +668,8 @@ def _shortcut_spec(
         params=ShortcutParams,
         tier=tier,
         handler=run,
+        subject=lambda _: "",
+        is_final=lambda params: _finishes(screen.backend, params.name),
         outside_text=True,
         irreversible=warning,
     )
@@ -623,10 +679,12 @@ def screen_specs(
     backend: OSBackend,
     cancelled: Callable[[], bool],
     on_target: Callable[[Target], None] = lambda _: None,
+    *,
+    full_control: bool = False,
 ) -> list[ToolSpec[Any]]:
     """Return the screen tools. `on_target` is called just before an action on a control."""
     screen = _Screen(backend, cancelled, on_target)
-    return [
+    specs = [
         _read_screen_spec(screen),
         _click_control_spec(screen),
         _fill_control_spec(screen),
@@ -637,6 +695,7 @@ def screen_specs(
             "Press the keys for one harmless command in the window in front: "
             f"{', '.join(get_args(SafeShortcut))}.",
             SafeShortcut,
+            backend.press_shortcut,
             RiskTier.LOW,
         ),
         _shortcut_spec(
@@ -645,7 +704,22 @@ def screen_specs(
             "Press the keys for one command that can change something in the window in front: "
             f"{', '.join(get_args(ChangingShortcut))}.",
             ChangingShortcut,
+            backend.press_shortcut,
             RiskTier.SENSITIVE,
             "This can change a text, or lose what was typed into a web page.",
         ),
     ]
+    if full_control:
+        specs.append(
+            _shortcut_spec(
+                screen,
+                "press_key",
+                f"Press one key in the window in front: {', '.join(get_args(PlainKey))}. "
+                "Use enter to start a search after typing it.",
+                PlainKey,
+                backend.press_key,
+                RiskTier.SENSITIVE,
+                "Enter or Space can send or confirm something. Jarvis cannot take it back.",
+            )
+        )
+    return specs

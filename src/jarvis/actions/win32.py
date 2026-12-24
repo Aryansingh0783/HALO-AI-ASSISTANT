@@ -2,11 +2,15 @@
 
 import ctypes
 import os
+import struct
 import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from ctypes import wintypes
 from pathlib import PureWindowsPath
+
+import numpy as np
+import numpy.typing as npt
 
 from jarvis.actions.text import one_line
 
@@ -22,6 +26,7 @@ _PER_MONITOR_AWARE_V2 = -4
 # SHTDN_REASON_FLAG_PLANNED: Windows logs it as intended, not as a crash.
 _PLANNED = 0x80000000
 _MAX_TITLE = 200
+_ANSWER_MS = 300
 _JARVIS_MARK = "Jarvis.Window"
 
 
@@ -69,6 +74,7 @@ kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
 powrprof = ctypes.WinDLL("powrprof", use_last_error=True)
 dwmapi = ctypes.WinDLL("dwmapi")
+gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
 
 _EnumWindowsProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 user32.EnumWindows.argtypes = [_EnumWindowsProc, wintypes.LPARAM]
@@ -135,6 +141,34 @@ user32.WindowFromPoint.restype = wintypes.HWND
 user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
 user32.GetAncestor.restype = wintypes.HWND
 user32.GetWindowRect.argtypes = [wintypes.HWND, wintypes.LPRECT]
+user32.SendMessageTimeoutW.argtypes = [
+    wintypes.HWND,
+    wintypes.UINT,
+    wintypes.WPARAM,
+    wintypes.LPARAM,
+    wintypes.UINT,
+    wintypes.UINT,
+    ctypes.POINTER(ctypes.c_size_t),
+]
+user32.GetDC.argtypes = [wintypes.HWND]
+user32.GetDC.restype = wintypes.HDC
+user32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
+user32.PrintWindow.argtypes = [wintypes.HWND, wintypes.HDC, wintypes.UINT]
+gdi32.CreateCompatibleDC.argtypes = [wintypes.HDC]
+gdi32.CreateCompatibleDC.restype = wintypes.HDC
+gdi32.CreateDIBSection.argtypes = [
+    wintypes.HDC,
+    ctypes.c_char_p,
+    wintypes.UINT,
+    ctypes.POINTER(ctypes.c_void_p),
+    wintypes.HANDLE,
+    wintypes.DWORD,
+]
+gdi32.CreateDIBSection.restype = wintypes.HBITMAP
+gdi32.SelectObject.argtypes = [wintypes.HDC, wintypes.HGDIOBJ]
+gdi32.SelectObject.restype = wintypes.HGDIOBJ
+gdi32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
+gdi32.DeleteDC.argtypes = [wintypes.HDC]
 user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
 user32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
 user32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
@@ -300,6 +334,52 @@ def window_center(window: int) -> tuple[int, int]:
         if not user32.GetWindowRect(window, ctypes.byref(box)):
             raise _error()
     return (box.left + box.right) // 2, (box.top + box.bottom) // 2
+
+
+def window_picture(window: int) -> tuple[int, int, npt.NDArray[np.uint8]]:
+    """Return the left and top edge of a window, and what it shows in shades of grey.
+
+    The window draws itself, so nothing that covers it can get into the picture.
+    """
+    answer = ctypes.c_size_t()
+    # WM_NULL, SMTO_ABORTIFHUNG: a program that hangs would block PrintWindow just as long.
+    if not user32.SendMessageTimeoutW(window, 0, 0, 0, 2, _ANSWER_MS, ctypes.byref(answer)):
+        raise OSError("the program does not answer")
+    box = wintypes.RECT()
+    with _physical_pixels():
+        if not user32.GetWindowRect(window, ctypes.byref(box)):
+            raise _error()
+        width, height = box.right - box.left, box.bottom - box.top
+        if min(width, height) <= 0:
+            raise OSError("the window has no size")
+        screen = user32.GetDC(None)
+        canvas = gdi32.CreateCompatibleDC(screen)
+        # BITMAPINFOHEADER for 32 bits per pixel, with the top row first.
+        info = struct.pack("<IiiHHIIiiII", 40, width, -height, 1, 32, 0, 0, 0, 0, 0, 0)
+        pixels = ctypes.c_void_p()
+        bitmap = gdi32.CreateDIBSection(canvas, info, 0, ctypes.byref(pixels), None, 0)
+        try:
+            if not bitmap:
+                raise OSError("Windows gave no memory for the picture")
+            before = gdi32.SelectObject(canvas, bitmap)
+            # PW_RENDERFULLCONTENT, or a browser would stay black.
+            drawn = user32.PrintWindow(window, canvas, 2)
+            gdi32.GdiFlush()
+            colors = np.frombuffer(ctypes.string_at(pixels, width * height * 4), np.uint8)
+            gdi32.SelectObject(canvas, before)
+        finally:
+            gdi32.DeleteObject(bitmap)
+            gdi32.DeleteDC(canvas)
+            user32.ReleaseDC(None, screen)
+    if not drawn:
+        raise OSError("the window did not draw itself")
+    grey = colors.reshape(height, width, 4)[:, :, :3].mean(axis=2)
+    return box.left, box.top, grey.astype(np.uint8)
+
+
+def maximize_window(window: int) -> None:
+    if not user32.ShowWindowAsync(window, 3):  # SW_MAXIMIZE
+        raise _error()
 
 
 def focus_window(window: int) -> bool:

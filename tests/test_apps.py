@@ -173,7 +173,7 @@ def _registry(
         set_volume_spec(backend),
         open_url_spec(backend),
     ]
-    policy = policy or SafetyPolicy(Settings().tool_overrides)
+    policy = policy or SafetyPolicy(Settings().policy_overrides())
     return ActionRegistry(specs, policy, approver, AuditLogger(audit_path)), approver
 
 

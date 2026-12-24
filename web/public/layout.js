@@ -24,7 +24,7 @@ export const voices = {
   jarvis: 'Jarvis · On this PC',
   text: 'Text only',
 }
-export const modes = { drive: 'Safety', background: 'Read only' }
+export const modes = { drive: 'Safety', full: 'Full control', background: 'Read only' }
 export const modeName = (mode) => modes[mode] || 'Choose'
 export const clockNames = {
   capture: 'Capture',
@@ -47,6 +47,7 @@ export const tabs = {
 const mark = `<img class="brand" src="./brand.svg" alt="">`
 const modeHint = {
   drive: 'Ask before sensitive actions',
+  full: 'Do what you ask. Only final things, such as buying or deleting, still ask',
   background: 'Look and answer, but change nothing',
 }
 const mode = `<div class="modes" role="group" aria-label="Control mode">${Object.entries(modes)

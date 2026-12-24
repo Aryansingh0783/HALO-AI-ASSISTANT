@@ -128,7 +128,7 @@ def test_the_same_screen_keeps_its_id(desk: Desk, backend: FakeBackend) -> None:
 
 def test_a_refused_click_is_not_asked_about_again_after_a_second_look(desk: Desk) -> None:
     desk.approver.answer = False
-    desk.registry.new_request()
+    desk.registry.new_request("")
     for _ in range(2):
         snapshot = desk.read()["snapshot"]
         args = {"snapshot": snapshot, "number": 1, "name": "Save"}

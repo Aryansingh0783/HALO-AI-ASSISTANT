@@ -9,6 +9,7 @@ import httpx2
 import pytest
 from anthropic.types import Message
 
+from jarvis.brain import ollama_provider
 from jarvis.brain.mock import make_reply
 from jarvis.brain.ollama_provider import OllamaProvider
 from jarvis.brain.provider import LLMError, RequestCancelled
@@ -25,6 +26,8 @@ class FakeOllama:
 
     def __call__(self, request: httpx2.Request) -> httpx2.Response:
         assert request.url.host == "127.0.0.1"
+        if request.url.path == "/api/version":
+            return httpx2.Response(200, json={})
         self.requests.append((request.url.path, json.loads(request.content)))
         if request.url.path == "/api/show":
             return httpx2.Response(200, json=self.info)
@@ -66,7 +69,7 @@ def test_an_answer_is_put_together_from_the_stream() -> None:
         {"role": "system", "content": "be brief"},
         {
             "role": "user",
-            "content": "hi\n\n(It is now Wednesday 23 December 2026, 14:05.)",
+            "content": "hi",
         },
     ]
     assert body["tools"][0]["function"] == {
@@ -242,17 +245,20 @@ def test_cancelling_returns_at_once_and_closes_the_stream() -> None:
 def test_the_model_is_loaded_early_and_unloaded_at_the_end() -> None:
     ollama = FakeOllama()
     provider = _provider(ollama)
-    provider.preload()
+    provider.preload("be brief", [{"name": "t", "input_schema": {"type": "object"}}])
     deadline = time.monotonic() + 5
-    while not ollama.sent("/api/generate"):
+    while not ollama.sent("/api/chat"):
         assert time.monotonic() < deadline
         time.sleep(0.005)
     _ask(provider)
     provider.close()
-    load, unload = ollama.sent("/api/generate")
-    # Other options would make Ollama load the model a second time.
-    assert load["options"] == ollama.sent("/api/chat")[0]["options"]
-    assert load["keep_alive"] == "15m" and unload["keep_alive"] == 0
+    load, asked = ollama.sent("/api/chat")
+    [unload] = ollama.sent("/api/generate")
+    # Another context size would make Ollama load the model a second time.
+    assert load["options"] == {**asked["options"], "num_predict": 1}
+    assert load["messages"][0] == asked["messages"][0] and load["think"] is False
+    assert load["tools"][0]["function"]["name"] == "t"
+    assert load["keep_alive"] == "60m" and unload["keep_alive"] == 0
 
 
 def test_closing_after_ollama_was_stopped_is_quiet() -> None:
@@ -297,11 +303,32 @@ def test_only_the_newest_request_carries_the_time() -> None:
     _provider(ollama).complete(
         system="s",
         messages=[
-            {"role": "user", "content": "one"},
-            {"role": "assistant", "content": "1"},
-            {"role": "user", "content": "two"},
+            {"role": "user", "content": "what day is it"},
+            {"role": "assistant", "content": "Friday"},
+            {"role": "user", "content": "and tomorrow?"},
         ],
         tools=[],
     )
     _, first, _, last = ollama.sent("/api/chat")[0]["messages"]
-    assert first["content"] == "one" and "It is now" in last["content"]
+    assert first["content"] == "what day is it"
+    assert last["content"] == "and tomorrow?\n\n(It is now Wednesday 23 December 2026, 14:05.)"
+
+
+def test_the_model_is_loaded_as_soon_as_ollama_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ollama_provider, "_RETRY_S", 0.01)
+    ollama = FakeOllama()
+    refused: list[str] = []
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        if len(refused) < 3:
+            refused.append(request.url.path)
+            raise httpx2.ConnectError("refused")
+        return ollama(request)
+
+    provider = _provider(handle)
+    provider.preload("be brief", [])
+    deadline = time.monotonic() + 5
+    while not ollama.sent("/api/chat") and time.monotonic() < deadline:
+        time.sleep(0.005)
+    assert refused == ["/api/version"] * 3 and len(ollama.sent("/api/chat")) == 1
+    provider.close()

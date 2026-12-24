@@ -80,7 +80,11 @@ class Rig:
     ) -> Assistant:
         registry = ActionRegistry(
             build_specs(self.backend, settings, cancelled),
-            SafetyPolicy(settings.tool_overrides, read_only=settings.read_only),
+            SafetyPolicy(
+                settings.policy_overrides(),
+                read_only=settings.read_only,
+                full_control=settings.full_control,
+            ),
             approver,
             AuditLogger(settings.audit_path, on_write=on_write),
             cancelled,

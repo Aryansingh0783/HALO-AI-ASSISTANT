@@ -50,6 +50,7 @@ def open_file_spec(backend: OSBackend, sandbox: FileSandbox) -> ToolSpec[Any]:
         params=OpenFileParams,
         tier=RiskTier.LOW,
         handler=run,
+        subject=lambda params: Path(params.path).stem,
     )
 
 
@@ -77,6 +78,7 @@ def search_files_spec(sandbox: FileSandbox, cancelled: Callable[[], bool]) -> To
         params=SearchFilesParams,
         tier=RiskTier.LOW,
         handler=run,
+        subject=lambda _: "",
         outside_text=True,
     )
 
@@ -119,6 +121,7 @@ def create_file_spec(sandbox: FileSandbox) -> ToolSpec[Any]:
         params=CreateFileParams,
         tier=RiskTier.SENSITIVE,
         handler=run,
+        subject=lambda params: Path(params.path).stem,
         irreversible="Jarvis cannot delete the file again.",
         unlogged=frozenset({"content"}),
     )
@@ -164,4 +167,5 @@ def rename_file_spec(sandbox: FileSandbox) -> ToolSpec[Any]:
         params=RenameFileParams,
         tier=RiskTier.SENSITIVE,
         handler=run,
+        subject=lambda params: Path(params.path).stem,
     )

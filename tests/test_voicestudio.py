@@ -69,6 +69,7 @@ def test_it_speaks_with_the_same_british_voice(studio: Studio) -> None:
             "input": "Hello there.",
             "response_format": "pcm",
             "seed": 42,
+            "speed": 1.0,
             "instruct": "male, middle-aged, low pitch, british accent",
         }
     ]
@@ -211,3 +212,41 @@ def test_the_model_is_loaded_again_after_a_failure(studio: Studio) -> None:
     list(tts.synthesize("Three."))
     assert john.spoken == ["Two."]
     assert [body["input"] for body in studio.asked] == ["One.", "Ready.", "Three."]
+
+
+def test_a_short_answer_is_made_only_once(studio: Studio) -> None:
+    tts = _open(studio)
+    first, again = (_join(_heard(tts, "Opening Discord.")) for _ in range(2))
+    assert first == again == SOUND.tolist() and len(studio.asked) == 1
+    for _ in range(2):
+        list(tts.synthesize("A longer answer. " * 10))
+    assert len(studio.asked) == 3
+
+
+def test_an_answer_that_was_cut_off_is_not_kept(studio: Studio) -> None:
+    tts = _open(studio)
+    waiting = tts.synthesize("Opening Discord.")
+    while not next(waiting).size:
+        pass
+    waiting.close()  # type: ignore[attr-defined]
+    assert _join(_heard(tts, "Opening Discord.")) == SOUND.tolist()
+
+
+def test_the_model_is_kept_loaded_while_jarvis_is_used(
+    studio: Studio, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(voicestudio, "_REFRESH_S", 0.01)
+    tts = _open(studio)
+    tts.wake(lambda: None)
+    _wait(lambda: len(studio.asked) >= 4)
+    tts._keep_s = 0
+    _wait(lambda: not tts._is_kept_warm)
+    tts.close()
+
+
+def test_a_new_speed_also_counts_for_answers_that_were_kept(studio: Studio) -> None:
+    voice = _open(studio)
+    list(voice.synthesize("Hi."))
+    voice.speed = 0.9
+    list(voice.synthesize("Hi."))
+    assert [body["speed"] for body in studio.asked] == [1.0, 0.9]

@@ -7,6 +7,7 @@ import sys
 import unicodedata
 from collections.abc import Callable, Sequence
 from contextlib import closing
+from threading import Thread
 from typing import TYPE_CHECKING, Any, cast
 
 from jarvis import __version__
@@ -92,7 +93,7 @@ def _build_router(
     from jarvis.brain.fast_path import Assistant
     from jarvis.brain.mock import DemoLLM
     from jarvis.brain.ollama_provider import MAX_CONVERSATION_TOKENS
-    from jarvis.brain.router import MAX_CONTEXT_TOKENS, LLMRouter
+    from jarvis.brain.router import MAX_CONTEXT_TOKENS, SYSTEM_PROMPT, LLMRouter
     from jarvis.config import Settings
     from jarvis.safety.approval import CliApprovalProvider
     from jarvis.safety.audit import AuditLogger
@@ -117,10 +118,10 @@ def _build_router(
         *extra,
     ]
     missing = OPTIONAL_TOOLS - {spec.name for spec in specs}
-    overrides = {name: d for name, d in settings.tool_overrides.items() if name not in missing}
+    overrides = {name: d for name, d in settings.policy_overrides().items() if name not in missing}
     registry = ActionRegistry(
         specs,
-        SafetyPolicy(overrides, read_only=settings.read_only),
+        SafetyPolicy(overrides, read_only=settings.read_only, full_control=settings.full_control),
         approver or CliApprovalProvider(),
         AuditLogger(settings.audit_path, secrets, on_write),
         cancelled,
@@ -130,7 +131,9 @@ def _build_router(
     limit = MAX_CONVERSATION_TOKENS if is_small else MAX_CONTEXT_TOKENS
     router = LLMRouter(provider, registry, cancelled, limit)
     if local is not None:
-        local.preload()
+        local.preload(SYSTEM_PROMPT, router.tools)
+    # Read ahead, so that the first app opens as quickly as the others.
+    Thread(target=apps.names, name="find apps", daemon=True).start()
     return Assistant(
         router,
         registry,

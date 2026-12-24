@@ -2,6 +2,7 @@
 
 import re
 import time
+from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from contextlib import suppress
 from queue import Empty, SimpleQueue
@@ -26,6 +27,10 @@ _ANSWER_S = 4.0
 _LOAD_S = 90.0
 # VoiceStudio unloads its model after 15 minutes without use.
 _COLD_AFTER_S = 600.0
+_REFRESH_S = 500.0
+# Short answers, such as "Opening Discord.", are kept and play at once the next time.
+_MAX_KEPT = 64
+_MAX_KEPT_TEXT = 80
 _RETRY_S = 15.0
 _CHUNK_BYTES = _RATE // 2
 # How often a caller that waits for the first sound can give up.
@@ -91,6 +96,8 @@ class VoiceStudioTTS:
         voice: str = "",
         backup: TTS | None = None,
         *,
+        keep_minutes: int = 60,
+        speed: float = 1.0,
         tell: Callable[[str], None] = lambda _: None,
         transport: httpx2.BaseTransport | None = None,
     ) -> None:
@@ -101,8 +108,13 @@ class VoiceStudioTTS:
         self._lock = Lock()
         # Piper is not made for two threads at once.
         self._backup_lock = Lock()
+        self._speed = speed
         self._loading = False
-        self._closed = False
+        self._closed = Event()
+        self._keep_s = keep_minutes * 60.0
+        self._used = time.monotonic()
+        self._is_kept_warm = False
+        self._spoken: OrderedDict[str, list[Samples]] = OrderedDict()
         self._told = False
         self._answered: float | None = None
         self._retry_at = 0.0
@@ -110,6 +122,12 @@ class VoiceStudioTTS:
     def synthesize(self, text: str) -> Iterator[Samples]:
         """Yields empty samples while it waits, so that the caller can stop at any time."""
         text = speakable(text)
+        self._used = time.monotonic()
+        if (clips := self._spoken.get(text)) is not None:
+            self._spoken.move_to_end(text)
+            yield from clips
+            return
+        clips = []
         waiting = self._loading or time.monotonic() < self._retry_at
         if self._backup is None or not waiting:
             started = False
@@ -118,7 +136,13 @@ class VoiceStudioTTS:
                     patience = _ANSWER_S if self._backup else _LOAD_S
                     for samples in self._request_aside(part, patience):
                         started = started or samples.size > 0
+                        if samples.size and len(text) <= _MAX_KEPT_TEXT:
+                            clips.append(samples)
                         yield samples
+                if clips:
+                    self._spoken[text] = clips
+                    if len(self._spoken) > _MAX_KEPT:
+                        self._spoken.popitem(last=False)
                 return
             except SpeechError as exc:
                 self._failed()
@@ -128,6 +152,15 @@ class VoiceStudioTTS:
         with self._backup_lock:
             for samples in self._backup.synthesize(text):
                 yield _resample(samples, self._backup.sample_rate)
+
+    @property
+    def speed(self) -> float:
+        return self._speed
+
+    @speed.setter
+    def speed(self, value: float) -> None:
+        self._speed = value
+        self._spoken.clear()
 
     def _failed(self) -> None:
         self._retry_at = time.monotonic() + _RETRY_S
@@ -140,7 +173,7 @@ class VoiceStudioTTS:
         with self._lock:
             now = time.monotonic()
             warm = self._answered is not None and now - self._answered < _COLD_AFTER_S
-            if warm or self._loading or self._closed:
+            if warm or self._loading or self._closed.is_set():
                 return
             self._loading = True
         Thread(target=self._load, args=[then], name="voicestudio", daemon=True).start()
@@ -153,14 +186,35 @@ class VoiceStudioTTS:
         except SpeechError as exc:
             self._failed()
             is_ready = self._backup is not None and not self._told
-            if not self._closed:
+            if not self._closed.is_set():
                 self._tell_once(exc)
         finally:
             self._loading = False
-        if is_ready and not self._closed:
+        if is_ready and not self._closed.is_set():
             # Without the fixed phrases Jarvis still works.
             with suppress(SpeechError):
                 then()
+        self._keep_warm()
+
+    def _keep_warm(self) -> None:
+        """Keep the model from being unloaded until Jarvis was not used for a while."""
+        with self._lock:
+            if self._is_kept_warm:
+                return
+            self._is_kept_warm = True
+        try:
+            while (answered := self._answered) is not None:
+                if self._closed.wait(max(0.0, answered + _REFRESH_S - time.monotonic())):
+                    return
+                if time.monotonic() - self._used > self._keep_s:
+                    return
+                if self._answered == answered:
+                    for _ in self._request("Ready.", _LOAD_S):
+                        pass
+        except SpeechError:
+            self._failed()
+        finally:
+            self._is_kept_warm = False
 
     def _tell_once(self, problem: SpeechError) -> None:
         if not self._told:
@@ -168,7 +222,7 @@ class VoiceStudioTTS:
             self._tell(f"{problem} John speaks until then." if self._backup else str(problem))
 
     def close(self) -> None:
-        self._closed = True
+        self._closed.set()
         self._client.close()
 
     def _request_aside(self, text: str, patience: float) -> Iterator[Samples]:
@@ -208,6 +262,7 @@ class VoiceStudioTTS:
             "input": text,
             "response_format": "pcm",
             "seed": _SEED,
+            "speed": self._speed,
             **self._voice,
         }
         timeout = httpx2.Timeout(patience, connect=_CONNECT_S)

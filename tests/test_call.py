@@ -191,7 +191,7 @@ def test_a_saved_chat_is_continued_but_not_trusted(
     model = MockLLM([make_reply("", ("set_volume", {"percent": 10})), make_reply("No.")])
     registry = ActionRegistry(
         build_specs(backend, settings, lambda: False),
-        SafetyPolicy(settings.tool_overrides),
+        SafetyPolicy(settings.policy_overrides()),
         approver,
         AuditLogger(audit_path),
     )
@@ -215,7 +215,7 @@ def test_a_tool_chosen_on_the_screen_skips_the_model_but_not_the_question(
     approver = FakeApprover(answer=False)
     registry = ActionRegistry(
         build_specs(backend, settings, lambda: False),
-        SafetyPolicy(settings.tool_overrides),
+        SafetyPolicy(settings.policy_overrides()),
         approver,
         AuditLogger(audit_path),
     )
@@ -236,3 +236,15 @@ def test_a_call_waits_for_typed_requests_first(call: tuple[Rig, list[Line]]) -> 
     started = time.perf_counter()
     rig.loop.run(asker)
     assert asker.asked == ["Typed"] and time.perf_counter() - started < 2
+
+
+def test_a_complete_request_is_answered_early_and_recognised_once(
+    call: tuple[Rig, list[Line]],
+) -> None:
+    rig, _ = call
+    asker = StubAsker()
+    asker.complete = "What time is it?"
+    rig.loop.start_call()
+    assert take_turn(rig.loop, rig.start, asker)
+    assert asker.asked == ["What time is it?"] and len(rig.stt.heard) == 1
+    assert rig.loop.timings[0].stt < 50

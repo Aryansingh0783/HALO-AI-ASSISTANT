@@ -20,7 +20,7 @@ from anthropic.types import (
 from pydantic import BaseModel, Field, ValidationError
 
 from jarvis.brain.interrupt import interruptible
-from jarvis.brain.provider import LLMError, RequestCancelled, never_cancelled
+from jarvis.brain.provider import LLMError, RequestCancelled, never_cancelled, time_note
 from jarvis.config import is_cloud_name
 from jarvis.services.http import StatusError, request_text
 
@@ -141,9 +141,7 @@ def _convert(
     # As for Ollama, only the newest request carries the time.
     for message_out in reversed(converted):
         if message_out["role"] == "user":
-            message_out["content"] += (
-                f"\n\n(It is now {now:%A} {now.day} {now:%B %Y}, {now:%H:%M}.)"
-            )
+            message_out["content"] += time_note(message_out["content"], now)
             break
     return converted
 

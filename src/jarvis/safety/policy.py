@@ -36,16 +36,27 @@ _STRICTNESS = {Decision.ALLOW: 0, Decision.ASK: 1, Decision.BLOCK: 2}
 
 class SafetyPolicy:
     def __init__(
-        self, overrides: Mapping[str, Decision] | None = None, *, read_only: bool = False
+        self,
+        overrides: Mapping[str, Decision] | None = None,
+        *,
+        read_only: bool = False,
+        full_control: bool = False,
     ) -> None:
         # Blocks everything that is not tier 0.
         self.read_only = read_only
+        # The user's choice: what they ask for runs without approval, unless it is final.
+        self.full_control = full_control
         # Coerced so that a plain string can never slip past an identity check.
         self._overrides = {name: Decision(value) for name, value in (overrides or {}).items()}
 
-    def decide(self, tool: str, tier: RiskTier, *, tainted: bool = False) -> Decision:
-        """`tainted` means that the model asks for it after it read text from outside."""
+    def decide(
+        self, tool: str, tier: RiskTier, *, tainted: bool = False, final: bool = False
+    ) -> Decision:
+        """`tainted` means that the model asks for it after it read text from outside, and `final`
+        that it cannot be undone, which matters only with full control."""
         default = _TIER_DEFAULT[tier]
+        if self.full_control and tier is not RiskTier.FORBIDDEN:
+            default = Decision.ASK if final else Decision.ALLOW
         caution = Decision.ASK if tainted and tier is not RiskTier.READ else default
         mode = Decision.BLOCK if self.read_only and tier is not RiskTier.READ else default
         candidates = (default, caution, mode, self._overrides.get(tool, default))

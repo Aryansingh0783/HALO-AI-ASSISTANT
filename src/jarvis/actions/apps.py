@@ -112,7 +112,6 @@ class AppList:
         with self._lock:
             if self._scanned is not None and now - self._scanned < _RESCAN_S:
                 return
-            self._scanned = now
             try:
                 found = self._backend.installed_apps()
             except OSError:
@@ -128,6 +127,8 @@ class AppList:
                 apps.setdefault(_key(app.name), entry)
             if found or not self._apps:
                 self._apps = apps
+            # Last, because `exact` does not wait for a scan once this is set.
+            self._scanned = time.monotonic()
 
     def names(self) -> list[str]:
         self._scan()
@@ -145,6 +146,10 @@ class AppList:
             if len(same) == 1:
                 return same[0]
         return None
+
+    def is_unfinished(self, spoken: str) -> bool:
+        """Whether the name of another app goes on after this one."""
+        return any(key.startswith(f"{_wanted(spoken)} ") for key in self._apps)
 
     def _similar(self, spoken: str) -> dict[str, App]:
         words = _wanted(spoken).split()
@@ -215,6 +220,7 @@ def open_app_spec(backend: OSBackend, apps: AppList) -> ToolSpec[Any]:
 
     def run(params: OpenAppParams) -> ActionResult:
         app = apps.find(params.name)
+        backend.show_when_open(app.programs)
         try:
             if app.path:
                 backend.launch(app.path)
@@ -230,7 +236,10 @@ def open_app_spec(backend: OSBackend, apps: AppList) -> ToolSpec[Any]:
 
     return ToolSpec(
         name="open_app",
-        description="Open an app or game that is installed on this PC.",
+        description=(
+            "Open an app, or start a game to play, that is installed on this PC. Give a game its "
+            "own name, such as Counter-Strike 2. It starts directly, without opening Steam first."
+        ),
         params=OpenAppParams,
         tier=RiskTier.LOW,
         handler=run,

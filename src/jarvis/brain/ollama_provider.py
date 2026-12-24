@@ -20,7 +20,7 @@ from anthropic.types import (
 from pydantic import BaseModel, ValidationError
 
 from jarvis.brain.interrupt import interruptible
-from jarvis.brain.provider import LLMError, RequestCancelled, never_cancelled
+from jarvis.brain.provider import LLMError, RequestCancelled, never_cancelled, time_note
 from jarvis.config import is_cloud_name
 
 # Fixed, because requests and clipboard text must not go to another PC by a wrong setting.
@@ -32,7 +32,9 @@ _ANSWER_TOKENS = 1_500
 MAX_CONVERSATION_TOKENS = 9_000
 _MAX_RESULT = 5_000
 # Loading a model from a slow disk can take minutes.
-_TIMEOUT = httpx2.Timeout(180, connect=3)
+# Windows takes 2 s to report that nothing listens at an address, which this cuts short.
+_TIMEOUT = httpx2.Timeout(180, connect=0.5)
+_RETRY_S = 3.0
 _UNREADABLE = "Ollama sent an unreadable answer."
 
 
@@ -107,11 +109,23 @@ def _to_ollama(
     # Only the newest request carries it, so that Ollama can reuse the work on everything before.
     for message_out in reversed(converted):
         if message_out["role"] == "user":
-            message_out["content"] += (
-                f"\n\n(It is now {now:%A} {now.day} {now:%B %Y}, {now:%H:%M}.)"
-            )
+            message_out["content"] += time_note(message_out["content"], now)
             break
     return converted
+
+
+def _tools_to_ollama(tools: Sequence[ToolParam]) -> list[dict[str, Any]]:
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": tool["name"],
+                "description": tool.get("description", ""),
+                "parameters": tool["input_schema"],
+            },
+        }
+        for tool in tools
+    ]
 
 
 class OllamaProvider:
@@ -119,7 +133,7 @@ class OllamaProvider:
         self,
         model: str,
         *,
-        keep_loaded_minutes: int = 15,
+        keep_loaded_minutes: int = 60,
         cancelled: Callable[[], bool] = never_cancelled,
         transport: httpx2.BaseTransport | None = None,
         now: Callable[[], datetime] = datetime.now,
@@ -131,6 +145,7 @@ class OllamaProvider:
         self._transport = transport
         self._client = self._connect()
         self._info: _Model | None = None
+        self._closed = Event()
 
     def _connect(self) -> httpx2.Client:
         # A proxy or a redirect could carry the request off this PC.
@@ -148,17 +163,7 @@ class OllamaProvider:
         # Converted here, because the history may change once an interrupted request is dropped.
         body = {
             "messages": _to_ollama(system, messages, self._now()),
-            "tools": [
-                {
-                    "type": "function",
-                    "function": {
-                        "name": tool["name"],
-                        "description": tool.get("description", ""),
-                        "parameters": tool["input_schema"],
-                    },
-                }
-                for tool in tools
-            ],
+            "tools": _tools_to_ollama(tools),
         }
         stopped = Event()
         client = self._connect()
@@ -170,19 +175,39 @@ class OllamaProvider:
             stopped.set()
             client.close()
 
-    def preload(self) -> None:
-        """Load the model in the background. A problem is reported by the first request."""
+    def preload(self, system: str, tools: Sequence[ToolParam]) -> None:
+        """Load the model in the background, as soon as Ollama runs, and let it read what every
+        request starts with. Another problem is reported by the first request."""
+        body = {
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": "Hi"}],
+            "tools": _tools_to_ollama(tools),
+            "stream": False,
+        }
 
         def load() -> None:
             # Also covers a client that `close` closed meanwhile.
             with contextlib.suppress(LLMError, RuntimeError):
-                self._check()
-                self._post("/api/generate", self._request({}))
+                while not self._is_running():
+                    if self._closed.wait(_RETRY_S):
+                        return
+                if "thinking" in self._check().capabilities:
+                    body["think"] = False
+                request = self._request(body)
+                request["options"] = {**request["options"], "num_predict": 1}
+                self._post("/api/chat", request)
 
         Thread(target=load, name="load model", daemon=True).start()
 
+    def _is_running(self) -> bool:
+        try:
+            self._client.get("/api/version")
+        except httpx2.HTTPError:
+            return False
+        return True
+
     def close(self) -> None:
         """Free the graphics memory, if Ollama is running and the model was used."""
+        self._closed.set()
         if self._info is not None:
             with contextlib.suppress(httpx2.HTTPError):
                 self._client.post(

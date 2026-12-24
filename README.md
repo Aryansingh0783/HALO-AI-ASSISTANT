@@ -25,7 +25,9 @@ ollama pull qwen3:8b
 
 The Connections page can switch to another local server, Claude, OpenAI or a compatible service instead.
 The online ones need an API key and receive your requests. Common commands such as "what time is it", "volume up", "open notepad" and
-"restart the PC" work at once, without the AI.
+"restart the PC" work at once, without the AI. So do "play Counter-Strike 2", "open Steam and start
+Counter-Strike 2", "go to my library in Steam", "search for lo-fi beats on YouTube",
+"maximize the window" and "speak slower".
 
 Jarvis finds the apps installed on this PC and opens them without asking. It can also close them, set the volume, press media keys, lock, restart or shut down
 the PC or put it to sleep, save screenshots, manage windows, type a line of text, use the clipboard, open web addresses,
@@ -38,7 +40,8 @@ Without a microphone or speech models, `jarvis ui` still works by typing. Its se
 settings and [the threat model](docs/THREAT_MODEL.md) for the rules.
 
 The interface is that of [Hover](THIRD_PARTY_NOTICES.md) 0.9.10 by Prompt Advisers (MIT), adapted.
-"Safety" asks before sensitive actions, and "Read only" blocks every change. With "Share text" on, Jarvis
+"Safety" asks before sensitive actions, "Full control" does what you ask and checks only before final
+things such as buying, sending or shutting down, and "Read only" blocks every change. With "Share text" on, Jarvis
 can read, click and fill in the controls of the window in front, one approved step at a time. Research
 needs a Firecrawl key and Studio a Google key. To change the pages, run `npm ci` and `npm run build` in
 `web`.

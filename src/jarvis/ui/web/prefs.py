@@ -59,9 +59,15 @@ def to_prefs(settings: Settings) -> dict[str, Any]:
         "compatible_url": settings.compatible_url,
         "compatible_model": settings.compatible_model,
         "mic": "" if settings.input_device is None else str(settings.input_device),
-        "control_mode": "background" if settings.read_only else "drive",
+        "control_mode": control_mode(settings),
         **{name: getattr(settings, name) for name in _SAME},
     }
+
+
+def control_mode(settings: Settings) -> str:
+    if settings.read_only:
+        return "background"
+    return "full" if settings.full_control else "drive"
 
 
 def to_changes(draft: object, settings: Settings) -> dict[str, Any]:

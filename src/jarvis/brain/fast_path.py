@@ -2,6 +2,9 @@
 
 import re
 from collections.abc import Callable, Sequence
+from urllib.parse import quote_plus
+
+from pydantic import BaseModel
 
 from jarvis.actions.apps import AppList
 from jarvis.actions.registry import NO_RETRY, ActionRegistry, ActionResult
@@ -10,6 +13,8 @@ from jarvis.brain.router import DoneCall, LLMRouter
 
 _Call = tuple[str, dict[str, object]]
 _VOLUME_STEP = 10
+_MAX_PARTS = 4
+_NEEDS_WINDOW = frozenset({"close_app", "maximize_window", "minimize_window"})
 _PC = r"(?: (?:the |this |my )?(?:pc|computer|laptop))"
 _VOLUME = r"(?:the )?(?:volume|sound)"
 _MUSIC = r"(?: (?:the |this )?(?:music|song|track|video|playback))?"
@@ -55,13 +60,22 @@ _LOUDER = re.compile(
     rf"(?:turn |bring )?{_VOLUME} (up|down)|turn it (up|down)|(?:turn|bring) (up|down) {_VOLUME}"
     r"|(louder|quieter)"
 )
-_POLITE_START = re.compile(r"(?:(?:hey |ok |okay )?jarvis|please|(?:can|could|would) you) ")
+# Also what speech recognition makes of "Jarvis", and names that people use instead.
+_NAME = r"(?:jarvis|jervis|charvis|quinn|quin|qwen)"
+# People have these names too, as in "Travis opened Discord".
+_PEOPLE = r"(?:gervais|travis|queen|gwen)"
+_PAST = r"(?:open(?:ed|s)|launch(?:ed|es)) "
+_POLITE_START = re.compile(
+    rf"(?:(?:hey |hi |hello |ok |okay )?(?:{_NAME}|{_PEOPLE}(?! {_PAST}))|please"
+    r"|(?:can|could|would|will) you|i (?:want|need|would like) you to|i'd like you to"
+    rf"|go ahead and|also|now|then|um|uh|so|just(?! {_PAST})) "
+)
 # People say the name of the model, and speech recognition gets names wrong, as in "Hey Quinn, open
 # Notepad". The comma shows that it is a name. Words that would turn the request around are kept.
 _OTHER_NAME = re.compile(
     r"^\s*(?:hey|hi|hello|ok|okay) (?!(?:no|not|never|stop|wait|cancel)\b)\w+, ", re.I
 )
-_POLITE_END = re.compile(r" (?:jarvis|please|now|right now|for me|sir)")
+_POLITE_END = re.compile(r" (?:jarvis|please|now|right now|instead|for me|sir)")
 
 
 def _plain(text: str) -> str:
@@ -74,6 +88,81 @@ def _plain(text: str) -> str:
         words = words[: match.start()]
     return words
 
+
+_OPENS = (
+    r"open(?:ed|s)?|launch(?:ed|es)?|start|play|run|load(?: up)?|boot up|fire up|bring up|pull up"
+)
+_AND = re.compile(r" (?:and then|and|then) ")
+_GO = r"(?:go|navigate|switch|get|head)(?: over| back)? to|take me to|show(?: me)?|visit"
+_GO_TO = re.compile(rf"(?:{_GO}|open(?:ed|s)?) (?:the |my )?(.+)")
+_WEB_ADDRESS = re.compile(
+    r"((?:[a-z0-9-]+(?: dot |\.))+(?:com|org|net|io|co|in|uk|tv|gg|dev|app|ai|edu|gov|me))"
+)
+_KEYS = {
+    "enter": "enter",
+    "return": "enter",
+    "tab": "tab",
+    "space": "space",
+    "space bar": "space",
+    "spacebar": "space",
+    "up": "up",
+    "down": "down",
+    "left": "left",
+    "right": "right",
+}
+_PRESS = re.compile(
+    rf"(?:press|hit|push|tap)(?: the)? ({'|'.join(_KEYS)}|escape|esc)(?: key| button| arrow)?"
+)
+_SELECT_ALL = re.compile(r"select (?:all|everything)(?: (?:of )?(?:the |this )?text)?")
+_SCROLL = re.compile(
+    r"scroll (?:a (?:bit|little) )?(?:further )?(up|down)(?: a (?:bit|little)| more)?"
+)
+_TYPE = re.compile(r"\b(?:type in|type|write down)[:,]? (?P<text>.+)", re.I | re.S)
+_RESIZE = re.compile(
+    r"(maximi[sz]e|minimi[sz]e)(?: (?:the |my )?(.+?))?(?: window)?"
+    r"|make (?:the |my )?(.+?)(?: window)? (?:full ?screen|bigger)"
+)
+_SEARCH = re.compile(
+    r"(?:search(?: up| for)?|look (?:up|for)) (?P<what>.+) (?:on|in) (?P<site>.+)"
+    r"|(?:search|look on) (?P<site2>.+?) for (?P<what2>.+)|google (?P<what3>.+)"
+    r"|play (?P<what4>.+) on (?P<site4>youtube)"
+)
+_SECOND = re.compile(
+    r" (?:and then|and|then) (?:open|play|click|start|press|close|show|go|scroll|type|select|tell"
+    r"|read)\b"
+)
+_TYPE_END = re.compile(r"(?:,? (?:for me|please|jarvis|now))+[.?!]*$", re.I)
+_IN_APP = re.compile(r" (?:in|into|on|to) (?:the |my )?(.+)$")
+_SEARCHES = {
+    "youtube": "https://www.youtube.com/results?search_query=",
+    "google": "https://www.google.com/search?q=",
+    "the web": "https://www.google.com/search?q=",
+    "the internet": "https://www.google.com/search?q=",
+    "amazon": "https://www.amazon.com/s?k=",
+    "wikipedia": "https://en.wikipedia.org/w/index.php?search=",
+    "reddit": "https://www.reddit.com/search/?q=",
+    "github": "https://github.com/search?q=",
+}
+_CLICK = re.compile(r"(?:(?:open|go) and )?(?:click|tap|press|select)(?: on)? (?:the |my )?(.+)")
+_PLACE = re.compile(r" (?:in|inside|on|from) (?:the |my |this )?")
+_KIND = re.compile(r" (?:button|tab|link|icon|menu|thing|option|section)$")
+_SPEED = re.compile(
+    r"(?:(?:speak|talk)(?: a (?:bit|little))? (?:more )?"
+    r"(?:(slow(?:er|ly)?)|(?:fast(?:er)?|quick(?:er|ly)?))|(slow down)|speed up)"
+    r"(?: a (?:bit|little))?"
+)
+# Answered without the model, which would only make conversation of them.
+_UNFINISHED = re.compile(
+    rf"|(?:(?:hey |hi |hello |ok |okay )?{_NAME}|just|can you|could you|will you|would you|please"
+    r"|i want you to|i need you to|um|uh|so)"
+)
+_YES = re.compile(r"yes|yeah|yep|yup|sure|go on|do it")
+_FINE = re.compile(
+    r"ok|okay|right|alright|all right|cool|great|nice|good|fine|got it|i see|perfect"
+)
+_THANKS = re.compile(
+    r"(?:ok |okay |great |cool )?(?:thanks|thank you)(?: (?:so|very) much| a lot)?"
+)
 
 # Words that stand in the names of apps but rarely mean one.
 _VAGUE = {
@@ -113,6 +202,57 @@ _VAGUE = {
 }
 
 
+# Opened in the browser, unless an app has the name. The user still approves the address.
+_SITES = {
+    "youtube": "https://www.youtube.com/",
+    "google": "https://www.google.com/",
+    "gmail": "https://mail.google.com/",
+    "google maps": "https://www.google.com/maps",
+    "github": "https://github.com/",
+    "netflix": "https://www.netflix.com/",
+    "reddit": "https://www.reddit.com/",
+    "instagram": "https://www.instagram.com/",
+    "facebook": "https://www.facebook.com/",
+    "twitter": "https://x.com/",
+    "amazon": "https://www.amazon.com/",
+    "wikipedia": "https://www.wikipedia.org/",
+    "chatgpt": "https://chatgpt.com/",
+    "whatsapp": "https://web.whatsapp.com/",
+    "spotify": "https://open.spotify.com/",
+    "twitch": "https://www.twitch.tv/",
+}
+
+
+def _label(name: str) -> str:
+    return " ".join(re.sub(r"[.,!?]+(?=\s|$)", "", name.casefold()).split())
+
+
+class _Seen(BaseModel):
+    number: int
+    name: str
+
+
+def _named(seen: Sequence[_Seen], name: str) -> list[_Seen]:
+    """Return what has this name, or else what begins with it."""
+    same = [c for c in seen if _label(c.name) == name]
+    return same or [c for c in seen if f"{_label(c.name)} ".startswith(f"{name} ")]
+
+
+def _reason(result: ActionResult) -> str:
+    """Say why the arguments were refused, without what only the model needs."""
+    reason = result.message.rpartition("Value error, ")[2]
+    return f"{reason[:1].upper()}{reason[1:]}."
+
+
+class _Screen(BaseModel):
+    """What read_screen returns, as far as it is needed here."""
+
+    snapshot: str
+    title: str
+    controls: list[_Seen]
+    text: list[tuple[int, str]] = []
+
+
 class Assistant:
     """Answers fixed commands at once, and passes everything else to the model."""
 
@@ -134,6 +274,9 @@ class Assistant:
         self.on_new_chat = on_new_chat
         self._chat: Sequence[tuple[str, str]] | None = None
         self._done: list[DoneCall] = []
+        self._asked_back = False
+        # Whether the last answer was the model's, so that "yes" is meant for it.
+        self._model_spoke = False
         # Whether the last answer came from the model.
         self.asked_model = False
 
@@ -154,6 +297,7 @@ class Assistant:
         turns, self._chat = self._chat, None
         if turns is not None:
             self._router.recall(turns)
+            self._model_spoke = bool(turns)
 
     def ask(self, text: str) -> str:
         """Raises what the router raises."""
@@ -168,12 +312,25 @@ class Assistant:
         answer = self._answer(words, text)
         if answer is None:
             self.asked_model = True
-            return self._router.ask(text)
+            self._asked_back = False
+            answer = self._router.ask(text)
+            self._asked_back = answer.rstrip().endswith("?")
+            self._model_spoke = True
+            return answer
+        self._asked_back = self._model_spoke = False
         # So that "close it again" is understood later.
         self._router.remember(text, self._done, answer)
         if self._cancelled():
             raise RequestCancelled
         return answer
+
+    def is_complete(self, text: str) -> bool:
+        """Whether `text` opens an app by its full name, so that nothing more needs to be said."""
+        words = _plain(text)
+        match = re.fullmatch(rf"(?:{_OPENS}) (.+)", words)
+        if match is None or self._apps is None or self._apps.exact(match[1]) is None:
+            return False
+        return not self._apps.is_unfinished(match[1])
 
     def reset(self) -> None:
         self._router.reset()
@@ -194,33 +351,161 @@ class Assistant:
             return f"It is {time if _TIME.fullmatch(words) else day}."
         if match := _LOUDER.fullmatch(words):
             return self._change_volume(up=bool({"up", "louder"} & set(match.groups())), text=text)
+        if not self._asked_back:
+            if _UNFINISHED.fullmatch(words) or (_YES.fullmatch(words) and not self._model_spoke):
+                return "Go on, I'm listening."
+            if _FINE.fullmatch(words):
+                return "Alright."
+            if _THANKS.fullmatch(words):
+                return "Any time."
+        if (match := _SPEED.fullmatch(words)) and self._registry.offers("set_speaking_speed"):
+            change = "slower" if match[1] or match[2] else "faster"
+            return _spoken(self._run(("set_speaking_speed", {"change": change}), text))
+        if keys := self._find_keys(words, text):
+            result = self._run(keys, text)
+            return _reason(result) if result.invalid else _spoken(result)
+        if match := _CLICK.fullmatch(words):
+            return self._click(match[1], text)
         call = self._find(words)
         if call is None:
-            return None
+            answer = self._answer_parts(words, text)
+            if answer is None and (match := _GO_TO.fullmatch(words)):
+                answer = self._click(match[1], text, needs_place=not re.match(_GO, words))
+            return answer
         result = self._run(call, text)
-        if call[0] == "close_app" and result.invalid:
+        if call[0] in _NEEDS_WINDOW and result.invalid:
             # No window or several match, which the model can sort out. Nothing has run.
             self._done = []
             return None
         return _spoken(result)
 
+    def _answer_parts(self, words: str, text: str) -> str | None:
+        """Do several things, as in "open Steam and start Counter-Strike 2", if all are clear."""
+        parts = [_plain(part) for part in _AND.split(words)]
+        calls = [call for part in parts if (call := self._find(part))]
+        if not 1 < len(parts) == len(calls) <= _MAX_PARTS:
+            return None
+        if any(call[0] in _NEEDS_WINDOW and call[1] == {"window": "front"} for call in calls[1:]):
+            # The window of the app that opens first is not there yet.
+            return None
+        results: list[str] = []
+        for call in calls:
+            result = self._run(call, text)
+            if result.invalid and not results:
+                # Nothing has run, so the model can do all of it.
+                self._done = []
+                return None
+            results.append(_reason(result) if result.invalid else _spoken(result))
+        return " ".join(results)
+
+    def _find_keys(self, words: str, text: str) -> _Call | None:
+        """Return what to do in the window in front."""
+        call: _Call | None = None
+        if match := _PRESS.fullmatch(words):
+            call = "press_shortcut", {"name": "escape"}
+            if key := _KEYS.get(match[1]):
+                call = "press_key", {"name": key}
+        elif _SELECT_ALL.fullmatch(words):
+            call = "press_key", {"name": "select_all"}
+        elif match := _SCROLL.fullmatch(words):
+            call = "scroll_window", {"direction": match[1]}
+        elif re.match(r"(?:type|write down) ", words) and not _AND.search(words):
+            typed = _TYPE.search(text)
+            if typed and self._registry.offers("press_key"):
+                place = _IN_APP.search(words)
+                if place and self._apps and self._apps.exact(place[1]):
+                    return None
+                dictated = typed["text"].strip()
+                if re.match(r"\W*(?:.+, )?(?:can|could|will|would) you ", text, re.I):
+                    dictated = _TYPE_END.sub("", dictated)
+                call = "type_text", {"window": "front", "text": dictated}
+        return call if call and self._registry.offers(call[0]) else None
+
+    def _click(self, wanted: str, text: str, *, needs_place: bool = False) -> str | None:
+        """Click a control by its name. Return None if it is not clear which one is meant."""
+        answer = None
+        if self._registry.offers("click_control"):
+            answer = self._try_click(wanted, text, needs_place=needs_place)
+        if answer is None:
+            self._done = []
+        return answer
+
+    def _try_click(self, wanted: str, text: str, *, needs_place: bool) -> str | None:
+        # "Click sign in on the page" has two places where the name could end.
+        for place in reversed(list(_PLACE.finditer(wanted))):
+            window = re.sub(r" (?:window|app)$", "", wanted[place.end() :])
+            focused = self._run(("focus_window", {"window": window}), text)
+            if focused.ok:
+                wanted = wanted[: place.start()]
+                break
+            if not focused.invalid:
+                return _spoken(focused)
+        else:
+            if needs_place:
+                return None
+        read = self._run(("read_screen", {}), text)
+        # Without "click", it may be about something else, as in "show me a joke".
+        sure = re.search(r"\b(?:click|tap)\b", text, re.I) is not None
+        if not read.ok:
+            return _spoken(read) if sure else None
+        screen = _Screen.model_validate(read.data)
+        if not screen.controls and not screen.text:
+            return f"I can't see anything to click in {screen.title}." if sure else None
+        texts = [_Seen(number=number, name=name) for number, name in screen.text]
+        for name in (wanted, _KIND.sub("", wanted)):
+            found = _named(screen.controls, name) or _named(texts, name)
+            if len(found) == 1:
+                target = {"snapshot": screen.snapshot, "number": found[0].number}
+                return _spoken(
+                    self._run(("click_control", {**target, "name": found[0].name}), text)
+                )
+        return None
+
     def _find(self, words: str) -> _Call | None:
         for pattern, make in _CALLS:
             if match := re.fullmatch(pattern, words):
                 return make(match)
-        match = re.fullmatch(r"(open|launch|start|close|quit) (.+)", words)
+        if match := _RESIZE.fullmatch(words):
+            bigger = match[1] is None or match[1].startswith("max")
+            window = match[2] or match[3] or "front"
+            window = "front" if window in {"it", "that"} else window
+            return "maximize_window" if bigger else "minimize_window", {"window": window}
+        is_app = self._apps is not None and self._apps.exact(words) is not None
+        search = None if is_app or self._asked_back else _SEARCH.fullmatch(words)
+        if search and not _SECOND.search(words):
+            found = search.groupdict()
+            what = next(value for key, value in found.items() if key.startswith("what") and value)
+            where = found["site"] or found["site2"] or found["site4"] or "google"
+            if address := _SEARCHES.get(where):
+                return "open_url", {"url": address + quote_plus(what)}
+        if (match := _GO_TO.fullmatch(words)) and (there := self._place(match[1])):
+            return there
+        # "Jarvis, open Discord" is often heard as "Jarvis opened Discord".
+        match = re.fullmatch(rf"({_OPENS}|close|quit) (.+)", words)
         if match is None or self._apps is None:
             return None
+        opens = match[1].startswith(("open", "launch"))
         # "Open" is nearly always about an app. The other words need its full name.
         # "Open the file" is about something that the model knows from the conversation.
         vague = set(match[2].split()) <= _VAGUE
-        by_part = match[1] in {"open", "launch"} and not vague
+        by_part = opens and not vague
         look = self._apps.search if by_part else self._apps.exact
         if (app := look(match[2])) is None:
-            return None
+            site = _SITES.get(match[2]) if opens else None
+            return ("open_url", {"url": site}) if site else None
         if match[1] in {"close", "quit"}:
             return "close_app", {"window": match[2]}
         return "open_app", {"name": app.name}
+
+    def _place(self, name: str) -> _Call | None:
+        """Return how to open an app, a well-known site or a spoken web address."""
+        if self._apps and (app := self._apps.exact(name)):
+            return "open_app", {"name": app.name}
+        if site := _SITES.get(name):
+            return "open_url", {"url": site}
+        if _WEB_ADDRESS.fullmatch(name):
+            return "open_url", {"url": f"https://{name.replace(' dot ', '.')}/"}
+        return None
 
     def _change_volume(self, *, up: bool, text: str) -> str:
         now = self._run(("get_volume", {}), text)

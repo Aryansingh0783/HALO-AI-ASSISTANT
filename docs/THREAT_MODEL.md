@@ -34,8 +34,8 @@ Files, credentials, messages, money, and control of the user's desktop session.
 | Hostile text shown in a page | Drawn as cleaned Markdown under a strict content policy; pages cannot load anything from outside, open windows, download or leave |
 | Approving something that was not shown | The card puts the arguments first, each apart from the others; Approve needs a scroll to the end if they do not fit |
 | Text that starts a program | No text into terminals, File Explorer, Run, Start, Task Manager or classic dialogs; no clicks in Run, Start, Task Manager or known launchers such as PowerToys Run. An unknown launcher is not recognised |
-| Clicking or filling in the wrong control | Off by default; approval names the window, the control and its state; both are looked up and compared again just before one single action; no second try |
-| Private text on the screen reaching an online model | "Share text" is off by default; private windows, password managers, credential dialogs and administrator windows are refused; password fields and values that look secret are hidden. Other visible names and values are sent. A chat with the AI on this PC is not passed on when an online one is chosen |
+| Clicking or filling in the wrong control | Off by default; approval names the window, the control and its state; both are looked up and compared again just before one single action; no second try. Text recognised in the picture of a window is clicked with the mouse, where it was found again |
+| Private text on the screen reaching an online model | "Share text" is off by default; private windows, password managers, credential dialogs and administrator windows are refused; password fields and values that look secret are hidden. Other visible names, values and recognised text are sent. A chat with the AI on this PC is not passed on when an online one is chosen |
 | A key sent to the wrong server | A key for an address the user typed is kept with that address; redirects are refused |
 | Money spent or data sent by a model through research or images | Approval every time when the model picks them; not offered without a key or in device only |
 | Damage beyond the user's own rights | Runs as a standard user, never as administrator |
@@ -56,6 +56,24 @@ Every tier is audited. Configuration may make a tool stricter, never looser than
 
 A click on a control can have any effect that the program gives it, also one that tier 3 blocks elsewhere,
 such as sending or buying. Only the approval of that click stands before it.
+
+### Full control
+A mode that the user turns on. It is off by default, and only the page or the settings file can change
+it, never a tool. What the user asks for then runs without approval, also tier 2, and the tools for the
+window in front are offered. These still ask:
+
+- restart, shut down, and paid images
+- a click on a control whose name says that it is final, such as Buy, Send, Delete, Install or Allow.
+  Only English names are recognised, and a button without such a name is clicked.
+- Enter, unless a search or address field is selected, and Space on such a control. These keys exist
+  only in this mode
+- after the AI has read text from outside: closing an app, opening a website, creating, renaming or
+  opening a file, saving a memory, writing to the clipboard and web research, unless the user's own last
+  three requests name it. For a website its registered name counts, and for a text most of its words
+
+Tier 3 stays blocked, Read only wins, everything is audited, and private windows, password fields,
+password managers, terminals and launchers stay off limits. What remains: text on the screen can trick
+the AI into clicks, typing and other steps that are not on this list.
 
 ## Out of scope
 Malware already running as the user, and physical access to an unlocked PC.

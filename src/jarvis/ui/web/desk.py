@@ -49,6 +49,7 @@ from jarvis.ui.web.host import WebHost, to_logical
 from jarvis.ui.web.placement import BAR_WIDTH, MAX_BAR, MIN_BAR, VIEWS, card_height
 from jarvis.ui.web.prefs import (
     appearance,
+    control_mode,
     executor_name,
     settings_id,
     to_changes,
@@ -65,7 +66,11 @@ _METER_MS = 33
 _ACK_MS = 45_000
 _BUSY = "Finish the current task first"
 _STALE = "Settings changed in another window. Refresh and review your changes."
-_MODES = {"drive": False, "background": True}
+_MODES = {
+    "drive": {"read_only": False, "full_control": False},
+    "full": {"read_only": False, "full_control": True},
+    "background": {"read_only": True, "full_control": False},
+}
 _STATES = {
     JarvisState.TRANSCRIBING: "running",
     JarvisState.THINKING: "running",
@@ -526,10 +531,10 @@ class Desk(Engine):
     def _op_mode(self, caller: Caller, data: Data) -> object:
         mode = data.text("mode", 20)
         if mode not in _MODES:
-            raise Refused("Jarvis has two modes: Safety and Read only")
+            raise Refused("Jarvis has three modes: Safety, Full control and Read only")
         if self._page_state() != "idle":
             raise Refused("Stop the active run before changing mode")
-        changes: dict[str, Any] = {"read_only": _MODES[mode]}
+        changes: dict[str, Any] = dict(_MODES[mode])
         if data.get("setup") is True:
             changes["onboarded"] = True
         self._change({k: v for k, v in changes.items() if v != getattr(self.settings, k)})
@@ -929,7 +934,7 @@ class Desk(Engine):
             "sequence": self._sequence,
             "step": 0,
             "at": timestamp(),
-            "mode": "background" if self.settings.read_only else "drive",
+            "mode": control_mode(self.settings),
             "phase": _PHASES.get(record.event, "blocked"),
             "message": _step_name(record)[:220],
             "reason": visible(record.detail or "")[:200],
@@ -1439,10 +1444,12 @@ class Desk(Engine):
         Only for jobs, because it waits while the user is asked.
         """
         settings = self.settings
-        overrides = {k: v for k, v in settings.tool_overrides.items() if k == spec.name}
+        overrides = {k: v for k, v in settings.policy_overrides().items() if k == spec.name}
         registry = ActionRegistry(
             [spec],
-            SafetyPolicy(overrides, read_only=settings.read_only),
+            SafetyPolicy(
+                overrides, read_only=settings.read_only, full_control=settings.full_control
+            ),
             CardApprovalProvider(self._bridge.ask.emit, self._bridge.answered.emit, cancelled),
             AuditLogger(settings.audit_path, secrets, self._log_step),
             cancelled,

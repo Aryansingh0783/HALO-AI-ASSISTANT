@@ -1,6 +1,7 @@
 """Speaker volume and media keys."""
 
-from typing import Any
+from collections.abc import Callable
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -46,6 +47,7 @@ def set_volume_spec(backend: OSBackend) -> ToolSpec[Any]:
         params=SetVolumeParams,
         tier=RiskTier.LOW,
         handler=run,
+        subject=lambda _: "",
     )
 
 
@@ -63,6 +65,7 @@ def set_mute_spec(backend: OSBackend) -> ToolSpec[Any]:
         params=SetMuteParams,
         tier=RiskTier.LOW,
         handler=run,
+        subject=lambda _: "",
     )
 
 
@@ -81,4 +84,32 @@ def press_media_key_spec(backend: OSBackend) -> ToolSpec[Any]:
         params=PressMediaKeyParams,
         tier=RiskTier.LOW,
         handler=run,
+        subject=lambda _: "",
+    )
+
+
+def set_speaking_speed_spec(
+    speed: Callable[[], float], change_speed: Callable[[float], None]
+) -> ToolSpec[Any]:
+    class SpeakingSpeedParams(ToolParams):
+        change: Literal["slower", "faster", "normal"]
+        percent: int = Field(default=10, ge=1, le=50, description="How much slower or faster.")
+
+    def run(params: SpeakingSpeedParams) -> ActionResult:
+        step = {"slower": -params.percent, "faster": params.percent, "normal": 0}[params.change]
+        old = 1.0 if params.change == "normal" else speed()
+        new = min(2.0, max(0.5, round(old + step / 100, 2)))
+        try:
+            change_speed(new)
+        except (OSError, ValueError):
+            return ActionResult(ok=False, message="The speaking speed could not be changed.")
+        return ActionResult(ok=True, message=f"Speaking at {new:.0%} speed now.")
+
+    return ToolSpec(
+        name="set_speaking_speed",
+        description="Make your own voice speak slower, faster or at normal speed.",
+        params=SpeakingSpeedParams,
+        tier=RiskTier.LOW,
+        handler=run,
+        subject=lambda _: "",
     )

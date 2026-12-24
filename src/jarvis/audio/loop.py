@@ -4,6 +4,7 @@ import json
 import sys
 import time
 from collections.abc import Callable, Iterator, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -13,6 +14,7 @@ from threading import Event, Lock, Timer
 from typing import Literal
 from uuid import uuid4
 
+import numpy as np
 from pydantic import BaseModel
 
 from jarvis.audio.interfaces import (
@@ -144,6 +146,10 @@ class VoiceLoop:
             self.prepare_phrases()
         self.timings: list[TurnTimings] = []
 
+    @property
+    def tts(self) -> TTS:
+        return self._tts
+
     def prepare_phrases(self) -> None:
         """Speak the fixed phrases ahead of time, so that they play at once."""
         self._ack = [clip for clip in self._tts.synthesize(_ACK_TEXT) if clip.size]
@@ -261,8 +267,18 @@ class VoiceLoop:
         self._on_line(Line(request=turn.id, kind=kind, text=text, spoken=turn.text is None))
 
     def _run_turn(self, turn: Turn, router: Asker) -> None:
+        early: tuple[Samples, str] | None = None
+
+        def is_complete(samples: Samples) -> bool:
+            nonlocal early
+            # A problem is reported once the user has finished.
+            with suppress(SpeechError):
+                early = samples, self._stt.transcribe(samples)
+                return router.is_complete(early[1])
+            return False
+
         if turn.hands_free:
-            utterance = self._segmenter.segment(self._listen(turn))
+            utterance = self._segmenter.segment(self._listen(turn), is_complete=is_complete)
         else:
             self._on_state(JarvisState.LISTENING)
             utterance = self._segmenter.segment(self._listen(turn), lambda: turn.released)
@@ -278,7 +294,10 @@ class VoiceLoop:
         if turn.hands_free:
             self._on_state(JarvisState.LISTENING)
         self._on_state(JarvisState.TRANSCRIBING)
-        text = self._stt.transcribe(utterance.samples)
+        if early is not None and np.array_equal(early[0], utterance.samples):
+            text = early[1]
+        else:
+            text = self._stt.transcribe(utterance.samples)
         transcribed = time.perf_counter()
         if turn.cancelled.is_set():
             return

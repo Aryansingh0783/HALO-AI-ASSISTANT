@@ -45,10 +45,17 @@ _CLOSE_S = 2.0
 _MOUSE_SLACK_PX = 6
 _MOUSE_STILL_S = 0.5
 _MOUSE_PAUSE_S = 10.0
+_FRONT = frozenset(
+    {"front", "this", "window", "this window", "the window", "current window", "the current window"}
+)
 _NO_FIELD = "no text field is selected"
 _WINDOW_HELP = (
-    "Window id from list_windows, or part of the title or app name if only one window matches."
+    "Window id from list_windows, or part of the title or app name if only one window matches, or "
+    "front for the one in front."
 )
+
+
+ELEVATED = "Windows does not let Jarvis control windows that run as administrator"
 
 
 class WindowRef(BaseModel):
@@ -105,7 +112,10 @@ def _search(windows: Sequence[WindowInfo], query: str, apps: AppList) -> list[Wi
     return [w for w in windows if text and (text in w.app or text in _spoken(w.title))]
 
 
-def _find(windows: Sequence[WindowInfo], query: str, apps: AppList) -> WindowRef:
+def _find(backend: OSBackend, query: str, apps: AppList) -> WindowRef:
+    windows = backend.windows()
+    if _spoken(query) in _FRONT:
+        query = str(backend.active_window())
     matches = _search([w for w in windows if not is_off_limits(w)], query, apps)
     if len(matches) == 1:
         return WindowRef(id=matches[0].id, app=matches[0].app, title=matches[0].title)
@@ -134,7 +144,7 @@ def _resolver(backend: OSBackend, apps: AppList) -> BeforeValidator:
             _window_of(backend, ref)
             return ref
         if isinstance(value, str | int):
-            return _find(backend.windows(), str(value), apps)
+            return _find(backend, str(value), apps)
         raise ValueError("must be a window id or name")
 
     return BeforeValidator(resolve, json_schema_input_type=str)
@@ -180,6 +190,7 @@ def take_screenshot_spec(backend: OSBackend, folder: Path) -> ToolSpec[Any]:
         params=NoParams,
         tier=RiskTier.LOW,
         handler=run,
+        subject=lambda _: "",
     )
 
 
@@ -199,6 +210,7 @@ def focus_window_spec(backend: OSBackend, apps: AppList) -> ToolSpec[Any]:
         params=FocusWindowParams,
         tier=RiskTier.LOW,
         handler=run,
+        subject=lambda _: "",
         outside_text=True,
     )
 
@@ -218,6 +230,30 @@ def minimize_window_spec(backend: OSBackend, apps: AppList) -> ToolSpec[Any]:
         params=MinimizeWindowParams,
         tier=RiskTier.LOW,
         handler=run,
+        subject=lambda _: "",
+        outside_text=True,
+    )
+
+
+def maximize_window_spec(backend: OSBackend, apps: AppList) -> ToolSpec[Any]:
+    class MaximizeWindowParams(ToolParams):
+        window: Annotated[WindowRef, _resolver(backend, apps)] = Field(description=_WINDOW_HELP)
+
+    def run(params: MaximizeWindowParams) -> ActionResult:
+        window = _window_of(backend, params.window)
+        if backend.is_elevated(window.id):
+            raise Refusal(ELEVATED)
+        backend.maximize_window(window.id)
+        backend.focus_window(window.id)
+        return ActionResult(ok=True, message=f"Maximized {window.title}.")
+
+    return ToolSpec(
+        name="maximize_window",
+        description="Make a window fill the screen.",
+        params=MaximizeWindowParams,
+        tier=RiskTier.LOW,
+        handler=run,
+        subject=lambda _: "",
         outside_text=True,
     )
 
@@ -257,6 +293,7 @@ def close_app_spec(backend: OSBackend, apps: AppList) -> ToolSpec[Any]:
         params=CloseAppParams,
         tier=RiskTier.SENSITIVE,
         handler=run,
+        subject=lambda params: f"{params.window.title} {params.window.app}",
         outside_text=True,
         irreversible="The window is gone, and unsaved work in it may be lost.",
     )
@@ -394,6 +431,7 @@ def type_text_spec(
         params=TypeTextParams,
         tier=RiskTier.SENSITIVE,
         handler=run,
+        subject=lambda _: "",
         outside_text=True,
         irreversible="Jarvis cannot take back what it has typed.",
         unlogged=frozenset({"text"}),

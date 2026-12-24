@@ -65,6 +65,7 @@ def lock_pc_spec(backend: OSBackend) -> ToolSpec[Any]:
         params=NoParams,
         tier=RiskTier.SENSITIVE,
         handler=run,
+        subject=lambda _: "",
     )
 
 
@@ -79,6 +80,7 @@ def sleep_pc_spec(backend: OSBackend) -> ToolSpec[Any]:
         params=NoParams,
         tier=RiskTier.SENSITIVE,
         handler=run,
+        subject=lambda _: "",
     )
 
 
@@ -95,6 +97,7 @@ def _end_session_spec(
         params=NoParams,
         tier=RiskTier.SENSITIVE,
         handler=run,
+        is_final=lambda _: True,
         irreversible="All programs are closed. Save your work first.",
     )
 

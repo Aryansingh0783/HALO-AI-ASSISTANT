@@ -9,8 +9,9 @@ from typing import Any
 import comtypes.client
 import pytest
 
-from jarvis.actions import uia, win32
-from jarvis.actions.uia import Control, ScreenReader
+from jarvis.actions import ocr, uia, win32, windows
+from jarvis.actions.ocr import Text, join_words
+from jarvis.actions.uia import TEXT, Control, ScreenReader
 
 BUTTON, EDIT, DOCUMENT, CHECK_BOX, TAB = 50000, 50004, 50030, 50002, 50019
 
@@ -313,3 +314,72 @@ def test_text_and_cursor(client: FakeClient) -> None:
     assert not reader.focus(control)
     client.focused = field
     assert reader.focus(control)
+
+
+def _word(text: str, x: int, y: int = 0) -> Text:
+    return Text(text=text, x=x, y=y, width=8 * len(text), height=14)
+
+
+def test_words_of_one_name_are_joined_and_buttons_stay_apart() -> None:
+    words = [_word("STORE", 0), _word("Counter-Strike", 60), _word("2", 176)]
+    assert [text.text for text in join_words(words)] == ["STORE", "Counter-Strike 2"]
+
+
+def test_text_is_added_to_the_controls(monkeypatch: pytest.MonkeyPatch, client: FakeClient) -> None:
+    client.elements = [FakeElement(BUTTON, "Store", (0, 0, 80, 20), invoke=True)]
+    found = [
+        _word("LIBRARY", 300),
+        _word("STORE", 10),
+        _word("...", 400),
+        _word("4111 1111 1111 1111", 10, 90),
+    ]
+    monkeypatch.setattr(ocr, "read_window", lambda *_: found)
+    reader = ScreenReader()
+    controls = reader.read(5, text=True).controls
+    assert [(c.role, c.name) for c in controls] == [("button", "Store"), (TEXT, "LIBRARY")]
+    assert len(reader.read(5).controls) == 1
+
+
+def test_controls_are_enough_if_the_text_cannot_be_read(
+    monkeypatch: pytest.MonkeyPatch, client: FakeClient
+) -> None:
+    def fail(*_: object) -> list[Text]:
+        raise OSError
+
+    monkeypatch.setattr(ocr, "read_window", fail)
+    reader = ScreenReader()
+    client.elements = [FakeElement(BUTTON, "Store", (0, 0, 80, 20))]
+    assert len(reader.read(5, text=True).controls) == 1
+    client.elements = []
+    with pytest.raises(OSError):
+        reader.read(5, text=True)
+
+
+@pytest.mark.parametrize(
+    ("before", "later", "shown"), [([], [7], 7), ([3], [7, 3], 7), ([3], [3], 3)]
+)
+def test_an_opened_app_comes_to_the_front(
+    monkeypatch: pytest.MonkeyPatch, before: list[int], later: list[int], shown: int
+) -> None:
+    raised: list[int] = []
+    monkeypatch.setattr(windows, "_APP_ANSWERS_S", 0.05)
+    monkeypatch.setattr(windows, "_APP_POLL_S", 0.01)
+    monkeypatch.setattr(win32, "list_windows", lambda: later)
+    monkeypatch.setattr(win32, "window_app", lambda _: "steam.exe")
+    monkeypatch.setattr(win32, "foreground_window", lambda: 99)
+    monkeypatch.setattr(win32, "focus_window", raised.append)
+    windows._bring_up({"steam.exe"}, before)
+    assert raised == [shown]
+
+
+def test_the_picture_does_not_bring_back_what_a_field_keeps_private(
+    monkeypatch: pytest.MonkeyPatch, client: FakeClient
+) -> None:
+    client.elements = [
+        FakeElement(EDIT, "Password", (0, 0, 200, 20), password=True),
+        FakeElement(EDIT, "CVV", (0, 50, 200, 20), has_value=True, text="123"),
+    ]
+    found = [_word("hunter2pass", 10), _word("123", 10, 52), _word("Pay", 10, 90)]
+    monkeypatch.setattr(ocr, "read_window", lambda *_: found)
+    controls = ScreenReader().read(5, text=True).controls
+    assert [c.name for c in controls if c.role == TEXT] == ["Pay"]

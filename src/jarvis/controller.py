@@ -69,6 +69,8 @@ class Asker(Protocol):
 
     def do(self, text: str, call: ToolCall) -> str: ...
 
+    def is_complete(self, text: str) -> bool: ...
+
 
 class Conversation(Protocol):
     """The part of the voice loop that the controller uses. Only `run` blocks."""

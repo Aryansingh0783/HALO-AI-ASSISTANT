@@ -22,7 +22,7 @@ def test_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = Settings()
     notepad = Path(settings.allowed_apps["notepad"])
     assert notepad == system_directory() / "notepad.exe"
-    assert settings.tool_overrides == SHIPPED
+    assert settings.policy_overrides() == SHIPPED
     assert settings.anthropic_api_key is None
     assert settings.audit_path == PROJECT_ROOT / "data" / "audit.jsonl"
 
@@ -50,7 +50,7 @@ def test_key_is_not_shown(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_overrides_merge_with_the_shipped_ones(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("JARVIS_TOOL_OVERRIDES", '{"get_time": "ask"}')
-    assert Settings().tool_overrides == {**SHIPPED, "get_time": Decision.ASK}
+    assert Settings().policy_overrides() == {**SHIPPED, "get_time": Decision.ASK}
 
 
 @pytest.mark.parametrize(
@@ -148,7 +148,7 @@ def test_example_env_file_is_valid(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
         line.removeprefix("# ") for line in lines if "=" in line and "JARVIS_DATA" not in line
     ]
     _use_env_file(monkeypatch, tmp_path / ".env", "\n".join(enabled))
-    assert Settings().tool_overrides == SHIPPED
+    assert Settings().policy_overrides() == SHIPPED
 
 
 def test_the_model_runs_on_this_pc_unless_chosen_otherwise(monkeypatch: pytest.MonkeyPatch) -> None:

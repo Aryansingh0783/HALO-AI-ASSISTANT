@@ -37,6 +37,7 @@ class StubAsker:
         self.answer = answer
         self.during = during
         self.asked: list[str] = []
+        self.complete = ""
         self.on_ask: Callable[[], None] = lambda: None
 
     def ask(self, text: str) -> str:
@@ -49,6 +50,9 @@ class StubAsker:
 
     def do(self, text: str, call: tuple[str, dict[str, object]]) -> str:
         return self.ask(text)
+
+    def is_complete(self, text: str) -> bool:
+        return text == self.complete
 
 
 class Rig:

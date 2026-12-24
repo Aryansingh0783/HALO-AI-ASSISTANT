@@ -10,6 +10,7 @@ from jarvis.actions.desktop import (
     close_app_spec,
     focus_window_spec,
     list_windows_spec,
+    maximize_window_spec,
     minimize_window_spec,
     take_screenshot_spec,
     type_text_spec,
@@ -47,12 +48,14 @@ OPTIONAL_TOOLS = frozenset(
     {
         "save_memory",
         "recall_memory",
+        "set_speaking_speed",
         "read_screen",
         "click_control",
         "fill_control",
         "scroll_window",
         "press_shortcut",
         "press_changing_shortcut",
+        "press_key",
         "research_web",
         "create_image",
         "propose_code",
@@ -76,7 +79,11 @@ def build_specs(
         settings.workspace_dir, settings.file_roots, protected=[PROJECT_ROOT, settings.data_dir]
     )
     memory = [save_memory_spec(store), recall_memory_spec(store)] if store else []
-    screen = screen_specs(backend, cancelled, on_target) if settings.read_screen else []
+    screen = (
+        screen_specs(backend, cancelled, on_target, full_control=settings.full_control)
+        if settings.uses_screen
+        else []
+    )
     return [
         get_time_spec(backend),
         get_system_status_spec(backend),
@@ -95,6 +102,7 @@ def build_specs(
         list_windows_spec(backend),
         focus_window_spec(backend, apps),
         minimize_window_spec(backend, apps),
+        maximize_window_spec(backend, apps),
         type_text_spec(backend, apps, cancelled),
         read_clipboard_spec(backend, model_is_local=settings.model_is_local),
         write_clipboard_spec(backend),

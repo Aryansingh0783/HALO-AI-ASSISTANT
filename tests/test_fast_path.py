@@ -5,6 +5,7 @@ import pytest
 from jarvis.actions.apps import AppList
 from jarvis.actions.catalog import build_specs
 from jarvis.actions.registry import ActionRegistry
+from jarvis.actions.uia import TEXT, Control, FocusedField
 from jarvis.actions.windows import InstalledApp
 from jarvis.brain.fast_path import Assistant
 from jarvis.brain.mock import MockLLM, make_reply
@@ -13,18 +14,18 @@ from jarvis.brain.router import LLMRouter
 from jarvis.config import Settings
 from jarvis.safety.audit import AuditLogger
 from jarvis.safety.policy import SafetyPolicy
-from tests.conftest import NOTEPAD, FakeApprover, FakeBackend, Rows
+from tests.conftest import BROWSER, NOTEPAD, TERMINAL, FakeApprover, FakeBackend, Rows
 
 
 class Rig:
-    def __init__(self, backend: FakeBackend, audit_path: Path) -> None:
-        settings = Settings()
+    def __init__(self, backend: FakeBackend, audit_path: Path, *, full: bool = False) -> None:
+        settings = Settings().model_copy(update={"full_control": full})
         self.approver = FakeApprover()
         self.stopped = False
         self.llm = MockLLM([make_reply("From the model.")] * 3)
         registry = ActionRegistry(
             build_specs(backend, settings, lambda: False),
-            SafetyPolicy(settings.tool_overrides),
+            SafetyPolicy(settings.policy_overrides(), full_control=full),
             self.approver,
             AuditLogger(audit_path),
         )
@@ -109,7 +110,9 @@ def test_commands_run_without_the_model(
         "Volume down 40 percent",
         "Bring it up",
         "open photoshop",
-        "Set the volume to 30 and open notepad",
+        "Set the volume to 30 and tell me a joke",
+        "Don't open notepad and mute",
+        "Click the start button",
         "play some jazz",
         "Mute my microphone",
         "remind me to lock the pc",
@@ -216,7 +219,324 @@ def test_a_stopped_command_gives_no_answer(rig: Rig) -> None:
 
 
 @pytest.mark.parametrize(
-    "text", ["Hey Quinn mute", "Hey no, mute", "Okay never, mute", "Tell Quinn, mute"]
+    "text", ["Hey Bruno mute", "Hey no, mute", "Okay never, mute", "Tell Quinn, mute"]
 )
 def test_only_a_name_is_dropped_from_the_start(rig: Rig, text: str) -> None:
     assert rig.ask(text) == "From the model."
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Quinn opened Discord.",
+        "Jarvis opened discord",
+        "Travis, open Discord please",
+        "Hey Quinn open discord",
+        "I want you to open Discord",
+        "Go ahead and launch Discord",
+        "Bring up Discord",
+        "Will you just open up Discord for me?",
+    ],
+)
+def test_a_misheard_or_wordy_request_opens_the_app_without_the_model(
+    rig: Rig, backend: FakeBackend, text: str
+) -> None:
+    backend.installed = [InstalledApp(name="Discord", id="discord")]
+    assert rig.ask(text) == "Opening Discord."
+    assert backend.effects == [("open installed", "discord")]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Don't open Discord", "Who opened Discord", "Just opened Discord", "Travis opened Discord"],
+)
+def test_a_sentence_about_an_app_does_not_open_it(
+    rig: Rig, backend: FakeBackend, text: str
+) -> None:
+    backend.installed = [InstalledApp(name="Discord", id="discord")]
+    assert rig.ask(text) == "From the model." and backend.effects == []
+
+
+def test_a_known_site_opens_after_approval_unless_an_app_has_its_name(
+    rig: Rig, backend: FakeBackend
+) -> None:
+    rig.ask("Open YouTube")
+    assert [request.tool for request in rig.approver.requests] == ["open_url"]
+    assert backend.effects == [("open", "https://www.youtube.com/")]
+
+
+def test_only_the_full_name_of_an_app_completes_a_request(
+    rig: Rig, backend: FakeBackend, audit_path: Path
+) -> None:
+    backend.installed = [InstalledApp(name="Visual Studio Code", id="code")]
+    assert rig.assistant.is_complete("Quinn, open Visual Studio Code.")
+    for text in ("Open Visual", "Open", "Close notepad", "Open YouTube", "What time is it?"):
+        assert not rig.assistant.is_complete(text)
+    backend.installed.append(InstalledApp(name="Visual Studio", id="vs"))
+    rig.assistant = Rig(backend, audit_path).assistant
+    assert not rig.assistant.is_complete("Open Visual Studio")
+
+
+STEAM = InstalledApp(name="Steam", id="steam")
+GAME = InstalledApp(name="Counter-Strike 2", id="cs2")
+
+
+@pytest.mark.parametrize(
+    ("text", "opened"),
+    [
+        ("Play Counter Strike 2", ["cs2"]),
+        ("Can you start up Counter-Strike 2?", ["cs2"]),
+        ("Can you open Steam and start up Counter Strike 2?", ["steam", "cs2"]),
+        ("Open Steam, then play Counter Strike 2.", ["steam", "cs2"]),
+    ],
+)
+def test_a_game_starts_directly(
+    rig: Rig, backend: FakeBackend, text: str, opened: list[str]
+) -> None:
+    backend.installed = [STEAM, GAME]
+    rig.ask(text)
+    assert backend.effects == [("open installed", app) for app in opened]
+    assert rig.llm.requests == [] and rig.approver.requests == []
+
+
+@pytest.mark.parametrize(
+    ("text", "answer"),
+    [
+        ("Okay.", "Alright."),
+        ("Yeah,", "Go on, I'm listening."),
+        ("Can you just", "Go on, I'm listening."),
+        ("Thank you, Jarvis!", "Any time."),
+    ],
+)
+def test_a_word_in_passing_needs_no_model(rig: Rig, text: str, answer: str) -> None:
+    assert rig.ask(text) == answer and rig.llm.requests == []
+
+
+def test_yes_answers_the_question_of_the_model(rig: Rig) -> None:
+    rig.llm = MockLLM([make_reply("Shall I open it?"), make_reply("Done.")])
+    rig.router._provider = rig.llm
+    rig.ask("something odd")
+    assert rig.ask("Yes.") == "Done."
+
+
+def _button(name: str, y: int) -> Control:
+    return Control(handle=y, role="button", name=name, x=100, y=y, width=80, height=20)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Click library",
+        "I would like you to open and click library in my Notepad window",
+        "Press the Library button in Notepad",
+    ],
+)
+def test_a_named_button_is_clicked_without_the_model(
+    backend: FakeBackend, audit_path: Path, text: str
+) -> None:
+    rig = Rig(backend, audit_path, full=True)
+    backend.foreground = NOTEPAD.id
+    backend.controls = [_button("Store", 100), _button("Library", 200)]
+    assert rig.ask(text).startswith("Clicked Library in ")
+    assert rig.llm.requests == [] and rig.approver.requests == []
+
+
+def test_clicking_says_when_there_is_nothing_to_click(
+    backend: FakeBackend, audit_path: Path
+) -> None:
+    rig = Rig(backend, audit_path, full=True)
+    backend.foreground = NOTEPAD.id
+    assert "can't see anything to click" in rig.ask("Click library")
+
+
+def test_an_unclear_button_is_left_to_the_model(backend: FakeBackend, audit_path: Path) -> None:
+    rig = Rig(backend, audit_path, full=True)
+    backend.foreground = NOTEPAD.id
+    backend.controls = [_button("Play now", 100), _button("Play later", 200)]
+    assert rig.ask("Click play") == "From the model."
+
+
+def test_a_final_click_still_asks_with_full_control(backend: FakeBackend, audit_path: Path) -> None:
+    rig = Rig(backend, audit_path, full=True)
+    rig.approver.answer = False
+    backend.foreground = NOTEPAD.id
+    backend.controls = [_button("Buy now", 100)]
+    assert rig.ask("Click buy now") == "Not approved."
+    assert [request.tool for request in rig.approver.requests] == ["click_control"]
+
+
+def _text(name: str, y: int) -> Control:
+    return _button(name, y).model_copy(update={"role": TEXT})
+
+
+@pytest.mark.parametrize(
+    "text", ["Go to my library in Notepad", "Now can you navigate to library?", "Click library"]
+)
+def test_words_in_the_picture_are_clicked_with_the_mouse(
+    backend: FakeBackend, audit_path: Path, text: str
+) -> None:
+    rig = Rig(backend, audit_path, full=True)
+    backend.foreground = NOTEPAD.id
+    backend.texts = [_text("STORE", 100), _text("LIBRARY", 200)]
+    assert rig.ask(text).startswith("Clicked LIBRARY in ")
+    assert ("click", 140, 210) in backend.effects
+    assert rig.llm.requests == [] and rig.approver.requests == []
+
+
+@pytest.mark.parametrize(
+    ("text", "effect"),
+    [
+        ("Press the down arrow", ("key", "down")),
+        ("Press escape", ("shortcut", "escape")),
+        ("Select all the text", ("key", "select_all")),
+        ("Scroll down a bit", ("scroll", 500, 500, -5)),
+        ("Maximize the window.", ("maximize", NOTEPAD.id)),
+        ("Can you minimize Chrome?", ("minimize", BROWSER.id)),
+        ("Go to YouTube", ("open", "https://www.youtube.com/")),
+        ("Open amazon dot com", ("open", "https://amazon.com/")),
+        ("Go to WhatsApp", ("open", "https://web.whatsapp.com/")),
+        (
+            "Search for lo-fi beats on YouTube",
+            ("open", "https://www.youtube.com/results?search_query=lo-fi+beats"),
+        ),
+        (
+            "Google the best pizza & pasta",
+            ("open", "https://www.google.com/search?q=the+best+pizza+%26+pasta"),
+        ),
+    ],
+)
+def test_the_window_in_front_and_the_web_need_no_model_or_approval(
+    backend: FakeBackend, audit_path: Path, text: str, effect: tuple[object, ...]
+) -> None:
+    rig = Rig(backend, audit_path, full=True)
+    backend.foreground = NOTEPAD.id
+    rig.ask(text)
+    assert effect in backend.effects
+    assert rig.llm.requests == [] and rig.approver.requests == []
+
+
+def test_dictated_text_keeps_its_capitals(backend: FakeBackend, audit_path: Path) -> None:
+    rig = Rig(backend, audit_path, full=True)
+    backend.foreground = NOTEPAD.id
+    rig.ask("Jarvis, type Hello World!")
+    assert backend.typed == "Hello World!" and rig.approver.requests == []
+
+
+@pytest.mark.parametrize(
+    ("field", "asks"),
+    [
+        ("Search", 0),
+        ("Address and search bar", 0),
+        ("Message to Sam", 1),
+        ("Message #research", 1),
+        ("Street address", 1),
+    ],
+)
+def test_enter_asks_unless_it_only_starts_a_search(
+    backend: FakeBackend, audit_path: Path, field: str, asks: int
+) -> None:
+    rig = Rig(backend, audit_path, full=True)
+    backend.foreground = NOTEPAD.id
+    backend.field = FocusedField(editable=True, password=False, name=field)
+    rig.ask("Press enter")
+    assert len(rig.approver.requests) == asks and ("key", "enter") in backend.effects
+
+
+def test_a_refusal_is_said_in_plain_words(backend: FakeBackend, audit_path: Path) -> None:
+    rig = Rig(backend, audit_path, full=True)
+    backend.foreground = NOTEPAD.id
+    backend.elevated = {NOTEPAD.id}
+    answer = rig.ask("Press escape")
+    assert "administrator" in answer and "Invalid" not in answer and "Value error" not in answer
+
+
+def test_file_names_are_not_web_addresses(backend: FakeBackend, audit_path: Path) -> None:
+    rig = Rig(backend, audit_path, full=True)
+    rig.ask("open todo.txt")
+    assert not any(effect[0] == "open" for effect in backend.effects)
+
+
+def test_a_part_of_a_button_name_is_left_to_the_model(
+    backend: FakeBackend, audit_path: Path
+) -> None:
+    rig = Rig(backend, audit_path, full=True)
+    backend.foreground = NOTEPAD.id
+    backend.controls = [_button("Save file", 100)]
+    assert rig.ask("Click file") == "From the model."
+
+
+def test_yes_after_a_statement_of_the_model_reaches_it(rig: Rig) -> None:
+    rig.ask("something odd")
+    asked = len(rig.llm.requests)
+    rig.ask("do it")
+    assert len(rig.llm.requests) == asked + 1
+
+
+def test_several_requests_go_to_the_model_if_the_first_is_unclear(
+    rig: Rig, backend: FakeBackend
+) -> None:
+    backend.open_windows = [TERMINAL]
+    assert rig.ask("Close notepad and mute") == "From the model."
+    assert backend.effects == []
+
+
+def test_enter_on_a_button_asks(backend: FakeBackend, audit_path: Path) -> None:
+    rig = Rig(backend, audit_path, full=True)
+    backend.foreground = NOTEPAD.id
+    backend.field = FocusedField(editable=False, password=False, name="Yes")
+    rig.ask("Press enter")
+    assert len(rig.approver.requests) == 1
+
+
+@pytest.mark.parametrize("text", ["Minimize it", "Minimize that window"])
+def test_it_is_the_window_in_front(backend: FakeBackend, audit_path: Path, text: str) -> None:
+    rig = Rig(backend, audit_path, full=True)
+    backend.open_windows = [NOTEPAD, BROWSER.model_copy(update={"title": "GitHub - that site"})]
+    backend.foreground = NOTEPAD.id
+    rig.ask(text)
+    assert backend.effects == [("minimize", NOTEPAD.id)]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Show me a joke",
+        "Show me how to cook rice",
+        "Press F5",
+        "Open notepad and maximize it",
+        "Google cats and open the first link",
+        "Search YouTube for lofi and play the first one",
+        "Look at my pull request on GitHub",
+        "Type hello in Notepad",
+    ],
+)
+def test_what_is_not_clear_reaches_the_model(
+    backend: FakeBackend, audit_path: Path, text: str
+) -> None:
+    rig = Rig(backend, audit_path, full=True)
+    backend.foreground = BROWSER.id
+    assert rig.ask(text) == "From the model."
+    assert backend.effects == []
+
+
+@pytest.mark.parametrize(
+    ("text", "typed"),
+    [
+        ("Type in hello world", "hello world"),
+        ("Can you type hello for me, please?", "hello"),
+        ("Type see you now", "see you now"),
+    ],
+)
+def test_only_the_dictated_words_are_typed(
+    backend: FakeBackend, audit_path: Path, text: str, typed: str
+) -> None:
+    rig = Rig(backend, audit_path, full=True)
+    backend.foreground = BROWSER.id
+    rig.ask(text)
+    assert backend.typed == typed
+
+
+def test_the_name_of_an_app_can_be_an_answer(backend: FakeBackend, audit_path: Path) -> None:
+    rig = Rig(backend, audit_path, full=True)
+    backend.installed = [InstalledApp(name="Google Chrome", id="chrome")]
+    assert rig.ask("Google Chrome") == "From the model." and backend.effects == []

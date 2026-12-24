@@ -12,11 +12,12 @@ from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from jarvis import preferences
+from jarvis.actions.media import set_speaking_speed_spec
 from jarvis.actions.registry import ToolSpec
 from jarvis.actions.screen import Target
 from jarvis.audio.devices import AudioDeviceError
 from jarvis.audio.hotkey import HotkeyMonitor
-from jarvis.audio.interfaces import SpeechError
+from jarvis.audio.interfaces import TTS, SpeechError
 from jarvis.audio.loop import AnnouncedApproval, VoiceLoop, is_stop_phrase
 from jarvis.audio.session import open_loop
 from jarvis.brain.fast_path import Assistant
@@ -96,6 +97,9 @@ class Relay:
     def do(self, text: str, call: ToolCall) -> str:
         return self._current().do(text, call)
 
+    def is_complete(self, text: str) -> bool:
+        return self._assistant is not None and self._assistant.is_complete(text)
+
     def close(self) -> None:
         if self._assistant is not None:
             self._assistant.close()
@@ -110,6 +114,22 @@ class Relay:
             except ValueError as exc:
                 raise LLMError(preferences.explain(exc)) from exc
         return self._assistant
+
+
+def _voice_tools(tts: TTS) -> list[ToolSpec[Any]]:
+    from jarvis.audio.voicestudio import VoiceStudioTTS
+
+    if not isinstance(tts, VoiceStudioTTS):
+        return []
+    voice = tts
+
+    def change(speed: float) -> None:
+        if "voice_speed" in preferences.fixed_by_environment():
+            raise ValueError("fixed by the environment")
+        preferences.save({"voice_speed": speed})
+        voice.speed = speed
+
+    return [set_speaking_speed_spec(lambda: voice.speed, change)]
 
 
 class Engine(QObject):
@@ -224,6 +244,7 @@ class Engine(QObject):
             def build() -> Assistant:
                 now = self._read_settings()
                 extra, secrets = self._extra_tools(now, loop.cancelled)
+                extra = [*extra, *_voice_tools(loop.tts)]
                 assistant = self._build_router(
                     settings=now,
                     approver=approver,

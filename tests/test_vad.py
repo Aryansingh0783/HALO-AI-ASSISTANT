@@ -101,3 +101,33 @@ def test_a_release_after_speech_ends_the_recording_at_once() -> None:
     frames = iter(to_frames(np.concatenate([tone(1), _silence(2)])))
     assert UtteranceSegmenter(EnergyVAD()).segment(frames, lambda: 1.5) is not None
     assert next(frames).end == pytest.approx(1.5, abs=3 * FRAME_S)
+
+
+def test_a_complete_request_ends_after_a_shorter_silence() -> None:
+    frames = to_frames(np.concatenate([tone(0.5), _silence(0.4), tone(0.5), _silence(1)]))
+    heard: list[Samples] = []
+    clock = [0.0]
+
+    def cut(answers: list[bool]) -> tuple[Utterance | None, int]:
+        left = iter(frames)
+
+        def is_complete(samples: Samples) -> bool:
+            heard.append(samples)
+            return answers.pop(0)
+
+        found = UtteranceSegmenter(EnergyVAD(), lambda: clock[0]).segment(
+            left, is_complete=is_complete
+        )
+        return found, len(list(left))
+
+    first, unread = cut([True])
+    # The words that came during the check show that the request goes on.
+    clock[0] = 1.0
+    late, _ = cut([True, False])
+    assert late is not None and late.speech_end == pytest.approx(1.4, abs=2 * FRAME_S)
+    assert first is not None and first.speech_end == pytest.approx(0.5, abs=2 * FRAME_S)
+    assert unread * FRAME_S > 1.5 and np.array_equal(first.samples, heard[0])
+    # Asked once in each pause.
+    second, _ = cut([False, False])
+    assert second is not None and second.speech_end == pytest.approx(1.4, abs=2 * FRAME_S)
+    assert len(heard) == 5

@@ -104,8 +104,9 @@ class Settings(BaseSettings):
     # Never switched automatically, because "ollama" promises that requests stay on this PC.
     llm_provider: Literal["ollama", "local_server", "anthropic", "openai", "compatible"] = "ollama"
     ollama_model: str = Field(default="qwen3:8b", min_length=1)
-    # How long the local model keeps its graphics memory after a request.
-    ollama_keep_minutes: int = Field(default=15, ge=1, le=1440)
+    # How long the models for answers and speech keep their graphics memory after a request. Loading
+    # them again takes up to 20 s.
+    ollama_keep_minutes: int = Field(default=60, ge=1, le=1440)
     llm_model: str = Field(default="claude-opus-5-6", min_length=1)
     # Another server on this PC with the Chat Completions API, such as LM Studio.
     local_server_url: Annotated[str, AfterValidator(loopback_base)] = "http://127.0.0.1:1234/v1"
@@ -122,6 +123,11 @@ class Settings(BaseSettings):
     read_screen: bool = False
     # Blocks every action that changes something.
     read_only: bool = False
+    # What the user asks for runs without approval. Only final actions still ask: see
+    # docs/THREAT_MODEL.md. Also offers the tools for the window in front.
+    full_control: bool = False
+    # How fast VoiceStudio speaks. 1 is normal.
+    voice_speed: float = Field(default=1.0, ge=0.5, le=2.0)
     data_dir: Path = PROJECT_ROOT / "data"
     # Programs that are not in the Start menu, or that need another name. Installed apps are found
     # without it.
@@ -130,7 +136,7 @@ class Settings(BaseSettings):
     )
     # Folders whose files Jarvis may use, besides its own `workspace_dir`.
     file_roots: list[Path] = Field(default_factory=list)
-    tool_overrides: dict[str, Decision] = Field(default_factory=dict, validate_default=True)
+    tool_overrides: dict[str, Decision] = Field(default_factory=dict)
     ptt_key: str = "right ctrl"
     # A device number, or part of a name, from `jarvis devices`. The default is the Windows one.
     input_device: int | str | None = None
@@ -270,7 +276,12 @@ class Settings(BaseSettings):
             raise ValueError("app names must be non-empty and unique")
         return apps
 
-    @field_validator("tool_overrides")
-    @classmethod
-    def _keep_shipped_overrides(cls, value: dict[str, Decision]) -> dict[str, Decision]:
-        return {**_SHIPPED_OVERRIDES, **value}
+    @property
+    def uses_screen(self) -> bool:
+        return self.read_screen or self.full_control
+
+    def policy_overrides(self) -> dict[str, Decision]:
+        """The user's overrides, and the shipped ones unless full control replaces them."""
+        if self.full_control:
+            return self.tool_overrides
+        return _SHIPPED_OVERRIDES | self.tool_overrides

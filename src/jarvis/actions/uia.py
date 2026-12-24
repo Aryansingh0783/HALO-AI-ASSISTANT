@@ -14,7 +14,7 @@ import comtypes
 import comtypes.client
 from pydantic import BaseModel
 
-from jarvis.actions import win32
+from jarvis.actions import ocr, win32
 from jarvis.actions.text import one_line
 from jarvis.safety.audit import contains_secret
 
@@ -64,12 +64,18 @@ _PRIVATE_FIELD = re.compile(
 )
 _LONG_NUMBER = re.compile(r"(?:\d[ -]?){12,}")
 _TIMEOUT_MS = 1000
+_HIDDEN = "(hidden, because it may be private)"
+_HIDDEN_NAME = "(hidden, because it may hold a secret)"
 
+# The role of text that was recognised in the picture of a window, which may be a button or not.
+TEXT = "text"
 MAX_CONTROLS = 80
+_MAX_TEXTS = 120
 _MAX_ELEMENTS = 2000
 _MAX_TEXT = 80
 _MIN_SIZE_PX = 4
 _READ_S = 1.5
+_READ_TEXT_S = 1.5
 _ACT_S = 2.5
 # Chromium describes a page only after somebody asked for it.
 _PAGE_READY_S = 0.7
@@ -81,6 +87,7 @@ class FocusedField(BaseModel):
     editable: bool
     password: bool
     terminal: bool = False
+    name: str = ""
 
 
 class Control(BaseModel):
@@ -145,6 +152,7 @@ def focused_field() -> FocusedField | None:
             editable=writable and kind in _TEXT_KINDS and not terminal,
             password=bool(element.CurrentIsPassword),
             terminal=terminal,
+            name=_short(element.CurrentName),
         )
     except (COMError, OSError, ValueError):
         return None
@@ -176,6 +184,23 @@ def _is_private(label: str, value: str) -> bool:
     )
 
 
+def _covers(control: Control, text: ocr.Text) -> bool:
+    """Whether the text is only the name of this control, or something that it keeps private."""
+    if control.password or control.value == _HIDDEN or control.name == _HIDDEN_NAME:
+        return (
+            text.x < control.x + control.width
+            and control.x < text.x + text.width
+            and text.y < control.y + control.height
+            and control.y < text.y + text.height
+        )
+    x, y = text.x + text.width // 2, text.y + text.height // 2
+    return (
+        control.x <= x < control.x + control.width
+        and control.y <= y < control.y + control.height
+        and " ".join(text.text.split()).casefold() in control.name.casefold()
+    )
+
+
 class ScreenReader:
     """Reads the controls of a window and uses one of them.
 
@@ -192,9 +217,16 @@ class ScreenReader:
         self._elements: dict[int, Any] = {}
         self._next_handle = 1
 
-    def read(self, window: int) -> Reading:
+    def read(self, window: int, *, text: bool = False) -> Reading:
+        """Read the controls and, with `text`, also what else stands in the window."""
         deadline = time.monotonic() + _READ_S
-        reading: Reading = self._run(lambda: self._read(window, deadline), _READ_S)
+        if not text:
+            reading: Reading = self._run(lambda: self._read(window, deadline), _READ_S)
+        else:
+            last = deadline + _READ_TEXT_S
+            reading = self._run(
+                lambda: self._read_all(window, deadline, last), _READ_S + _READ_TEXT_S
+            )
         return reading
 
     def press(self, control: Control) -> bool:
@@ -247,6 +279,41 @@ class ScreenReader:
                 result.set_result(answer)
             else:
                 result.set_exception(error)
+
+    def _read_all(self, window: int, deadline: float, last: float) -> Reading:
+        try:
+            reading = self._read(window, deadline)
+        except COMError:
+            # Some programs describe nothing at all.
+            self._elements = {}
+            reading = Reading(controls=[])
+        try:
+            texts = ocr.read_window(window, last)
+        except OSError:
+            if not reading.controls:
+                raise
+            return reading
+        texts = [
+            text
+            for text in sorted(texts, key=lambda text: (text.y, text.x))
+            if any(map(str.isalnum, text.text))
+            and not _is_private("", text.text)
+            and not any(_covers(control, text) for control in reading.controls)
+        ]
+        for text in texts[:_MAX_TEXTS]:
+            self._next_handle += 1
+            reading.controls.append(
+                Control(
+                    handle=self._next_handle,
+                    role=TEXT,
+                    name=_short(text.text),
+                    x=text.x,
+                    y=text.y,
+                    width=text.width,
+                    height=text.height,
+                )
+            )
+        return Reading(controls=reading.controls, more=reading.more or len(texts) > _MAX_TEXTS)
 
     def _read(self, window: int, deadline: float) -> Reading:
         client = self._client
@@ -316,7 +383,7 @@ class ScreenReader:
         if not name and role not in _UNNAMED_ROLES:
             return None
         if contains_secret(full_name):
-            name = "(hidden, because it may hold a secret)"
+            name = _HIDDEN_NAME
         control = Control(handle=handle, role=role, name=name or f"unnamed {role}", **place)
         if cached(_HAS_TOGGLE):
             control.state = _TOGGLE_STATES.get(cached(_TOGGLE_STATE), "")
@@ -340,7 +407,7 @@ class ScreenReader:
             value = str(element.GetCurrentPropertyValue(_VALUE) or "")
             control.filled = bool(value)
             private = value and _is_private(full_name, value)
-            control.value = "(hidden, because it may be private)" if private else _short(value)
+            control.value = _HIDDEN if private else _short(value)
         return control
 
     def _element(self, control: Control) -> Any:

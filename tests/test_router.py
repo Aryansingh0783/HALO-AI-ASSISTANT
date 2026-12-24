@@ -111,7 +111,7 @@ def test_history_is_append_only_and_keeps_thinking(rig: Rig) -> None:
 
 def test_step_limit_ends_the_turn(rig: Rig, audit_rows: Rows) -> None:
     router = rig.router(*[make_reply("", TIME)] * MAX_STEPS, make_reply("Hello."))
-    assert "stopped after 5 steps" in router.ask("loop")
+    assert f"stopped after {MAX_STEPS} steps" in router.ask("loop")
     assert len(rig.llm.requests) == MAX_STEPS
     assert len([row for row in audit_rows() if row["event"] == "ok"]) == MAX_STEPS - 1
     _assert_valid(router)
@@ -301,3 +301,56 @@ def test_a_silent_ending_after_a_refusal_is_not_called_done(rig: Rig) -> None:
     rig.approver.answer = False
     router = rig.router(make_reply("", NOTEPAD), make_reply(""))
     assert router.ask("open notepad") == "I could not do all of that."
+
+
+def test_a_model_that_only_announces_an_action_is_told_to_do_it(rig: Rig) -> None:
+    router = rig.router(
+        make_reply("Okay, I'll open Notepad first."),
+        make_reply("", NOTEPAD),
+        make_reply("There you go."),
+    )
+    assert router.ask("open the editor") == "There you go."
+    assert rig.backend.launched and len(rig.llm.requests) == 3
+    _assert_valid(router)
+
+
+def test_it_is_reminded_only_once(rig: Rig) -> None:
+    router = rig.router(make_reply("Let me check."), make_reply("I'll look."))
+    assert router.ask("hm") == "I'll look."
+    _assert_valid(router)
+
+
+def test_a_model_that_gives_up_without_trying_is_told_to_try(rig: Rig) -> None:
+    router = rig.router(
+        make_reply("Sorry, I can’t open programs."), make_reply("", NOTEPAD), make_reply("Done.")
+    )
+    assert router.ask("open the editor") == "Done." and rig.backend.launched
+    _assert_valid(router)
+
+
+def test_an_action_is_never_repeated_because_of_the_wording(rig: Rig) -> None:
+    router = rig.router(make_reply("", NOTEPAD), make_reply("There. Now let's get writing!"))
+    assert router.ask("open the editor") == "There. Now let's get writing!"
+    assert len(rig.backend.launched) == 1
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Why don't skeletons fight? They don't have the guts!",
+        "You can't win them all.",
+        "I can't believe it!",
+        "Two reports. Let me know which one.",
+    ],
+)
+def test_ordinary_talk_is_not_taken_for_giving_up(rig: Rig, answer: str) -> None:
+    router = rig.router(make_reply(answer))
+    assert router.ask("tell me something") == answer
+
+
+def test_an_offer_of_more_help_is_cut_off(rig: Rig) -> None:
+    router = rig.router(make_reply("Paris. Let me know if you need anything else!"))
+    assert router.ask("capital of France?") == "Paris."
+    assert router.history[-1]["content"] == "Paris."
+    router = rig.router(make_reply("Let me know if it hurts."))
+    assert router.ask("ouch") == "Let me know if it hurts."

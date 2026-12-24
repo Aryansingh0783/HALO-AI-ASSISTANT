@@ -194,7 +194,7 @@ def test_the_local_model_is_used_without_reading_the_saved_key(
         def __init__(self, model: str, **_: object) -> None:
             calls.append(model)
 
-        def preload(self) -> None:
+        def preload(self, *_: object) -> None:
             calls.append("preload")
 
         def complete(self, **_: object) -> object:
@@ -219,7 +219,7 @@ def test_the_local_model_gets_its_settings_and_can_be_stopped(
 
     def local(model: str, **options: object) -> object:
         given.update(options, model=model)
-        return SimpleNamespace(preload=lambda: None, close=lambda: None)
+        return SimpleNamespace(preload=lambda *_: None, close=lambda: None)
 
     def stop() -> bool:
         return False
@@ -272,10 +272,10 @@ def test_read_only_blocks_every_change(
 
 def test_the_memory_and_further_tools_are_offered(tmp_path: Path) -> None:
     store = Store(tmp_path / "notes.sqlite")
-    names = {tool["name"] for tool in cli._build_router(mock=True)._router._tools}
+    names = {tool["name"] for tool in cli._build_router(mock=True)._router.tools}
     assert not {"save_memory", "recall_memory"} & names
     extra = replace(get_time_spec(FakeBackend()), name="more")
     assistant = cli._build_router(mock=True, store=store, extra=[extra])
-    names = {tool["name"] for tool in assistant._router._tools}
+    names = {tool["name"] for tool in assistant._router.tools}
     assert {"save_memory", "recall_memory", "more"} <= names
     store.close()

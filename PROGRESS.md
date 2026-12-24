@@ -26,6 +26,22 @@ loosen one, as with restart, shutdown and opening apps.
   from outside, and every installed app is allowed. The app must be in the Start menu list or the
   settings, and never gets arguments, so such text could at most open one of the user's own apps.
   Read only and a stricter override still win. Closing an app asks every time, and websites still ask.
+- Decided on 2026-12-23 by the user, who wants Jarvis to do anything they ask without safety prompts: a
+  third mode, Full control, next to Safety (still the default) and Read only. It replaces invariant 5 of
+  `CLAUDE.md` for that mode only. Kept: a question before final actions, and before some actions that
+  text from outside may have caused. The exact list is in `docs/THREAT_MODEL.md`.
+- Jarvis starts games but does not play them. Automated input can get an account banned.
+- Some programs, such as Steam and Opera, often describe none of their buttons. Jarvis then also reads the
+  text in the picture of the window with the recognition that is part of Windows (`ocr.py`), on this PC
+  and in memory, and clicks on it. It needs no download. Icons without text cannot be clicked this way.
+- An opened app is brought to the front once its window is there, because Windows can open it behind others.
+- An AI that says it cannot do something without trying a tool is told once to try. The limits per request
+  went from 5 to 8 steps and calls, because finding and clicking something takes three or four.
+- Windows does not let a normal program control one that runs as administrator, such as Task Manager.
+  Jarvis says so. It is not run as administrator itself.
+- The time is given to the AI only with requests that may be about time, because it kept repeating it.
+- Several clear requests in one sentence, clicks on a named control, and words in passing such as "okay"
+  are handled without the AI. An AI that only announces an action is told once to carry it out.
 - Uninstallers, installers, documents and web links in the Start menu are left out of the app list.
 - The VoiceStudio voice uses its local speech API, only on a loopback address. While VoiceStudio is
   closed or loads its model, Piper speaks. The default stays Piper, because VoiceStudio is a separate app.
@@ -202,7 +218,7 @@ The demo for the user, in `jarvis chat --mock` in Windows Terminal, answering `y
   the look with the graphics card in use; the microphone, a call and the local AI in the new windows.
 - Stage 2 with real services: OpenAI, OpenRouter, LM Studio, Firecrawl and Google. The field and model
   names for the last two come from Hover's source.
-- Reading and clicking controls in real programs. Only the taskbar was read.
+- Reading and clicking controls in real programs, such as Steam. Only the taskbar was read.
 - Stage 1: really restarting or shutting down, with and without unsaved work open; the local AI together
   with voice; PCs without a strong graphics card.
 - Phase 4 with a real person: the microphone test in the settings window and the talk key with your own

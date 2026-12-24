@@ -90,7 +90,7 @@ def test_an_answer_from_openai() -> None:
     body = server.body()
     assert body["messages"] == [
         {"role": "system", "content": "be brief"},
-        {"role": "user", "content": "hi\n\n(It is now Wednesday 23 December 2026, 14:05.)"},
+        {"role": "user", "content": "hi"},
     ]
     assert body["tools"] == [
         {
@@ -180,7 +180,7 @@ def test_history_is_converted_with_its_tool_results() -> None:
         _provider(server, "local" if kind == "local" else "compatible").complete(
             system="s",
             messages=[
-                {"role": "user", "content": "find a"},
+                {"role": "user", "content": "find a now"},
                 asked.to_param(),
                 {
                     "role": "user",

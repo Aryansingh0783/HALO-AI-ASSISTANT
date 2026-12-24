@@ -93,4 +93,11 @@ def _open_voicestudio(settings: "Settings", show: Callable[[str], None]) -> "Voi
         backup = PiperTTS(settings.models_dir)
     except SpeechError:
         backup = None
-    return VoiceStudioTTS(settings.voicestudio_url, settings.voicestudio_voice, backup, tell=show)
+    return VoiceStudioTTS(
+        settings.voicestudio_url,
+        settings.voicestudio_voice,
+        backup,
+        keep_minutes=settings.ollama_keep_minutes,
+        speed=settings.voice_speed,
+        tell=show,
+    )

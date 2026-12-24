@@ -332,8 +332,19 @@ def test_read_only_blocks_changes_at_once_and_is_saved(rig: Rig, audit_rows: Row
     assert rig.host.replies[call][1]["answer"].startswith("It is")
 
 
+def test_full_control_does_what_is_asked_and_is_saved(rig: Rig) -> None:
+    rig.start()
+    rig.ask("console", "mode", mode="full")
+    assert Settings().full_control and not Settings().read_only
+    call = rig.request("close notepad")
+    rig.wait(lambda: call in rig.host.replies)
+    assert [effect[0] for effect in rig.backend.effects] == ["close"]
+    rig.ask("console", "mode", mode="drive")
+    assert not Settings().full_control
+
+
 @pytest.mark.parametrize("mode", ["yolo", "dry_run", "", None])
-def test_there_is_no_mode_without_approval(rig: Rig, mode: object) -> None:
+def test_an_unknown_mode_is_refused(rig: Rig, mode: object) -> None:
     rig.start()
     with pytest.raises(RuntimeError):
         rig.ask("console", "mode", mode=mode)

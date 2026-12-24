@@ -2,6 +2,9 @@
 
 import os
 import subprocess
+import threading
+import time
+from collections.abc import Collection
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol
@@ -63,10 +66,27 @@ _SHORTCUTS: dict[Shortcut, tuple[int, ...]] = {
     "forward": (_ALT, 0x27),
     "refresh": (0x74,),
 }
+# Only for full control.
+PlainKey = Literal["enter", "tab", "space", "up", "down", "left", "right", "select_all", "paste"]
+_PLAIN_KEYS: dict[PlainKey, tuple[int, ...]] = {
+    "enter": (0x0D,),
+    "tab": (0x09,),
+    "space": (0x20,),
+    "up": (0x26,),
+    "down": (0x28,),
+    "left": (0x25,),
+    "right": (0x27,),
+    "select_all": (_CTRL, ord("A")),
+    "paste": (_CTRL, ord("V")),
+}
 # Opera and Chrome mark a private window only in its name for screen readers, not in the title.
 _CHROMIUM_CLASS = "Chrome_WidgetWin_1"
 
 _GB = 1024**3
+_APP_STARTS_S = 15.0
+# An app that runs already shows its window within this time.
+_APP_ANSWERS_S = 1.0
+_APP_POLL_S = 0.1
 
 
 class BatteryStatus(BaseModel):
@@ -126,6 +146,9 @@ class OSBackend(Protocol):
     def open_installed(self, app_id: str) -> None:
         """Open an app by an id from `installed_apps`, or raise OSError."""
 
+    def show_when_open(self, programs: Collection[str]) -> None:
+        """Call this before opening an app. Its window then comes to the front once it is there."""
+
     def open_with_default_app(self, target: str) -> None:
         """Open a checked document path or web address."""
 
@@ -158,6 +181,8 @@ class OSBackend(Protocol):
 
     def minimize_window(self, window: int) -> None: ...
 
+    def maximize_window(self, window: int) -> None: ...
+
     def close_window(self, window: int) -> None:
         """Ask the window to close, without forcing it."""
 
@@ -185,7 +210,8 @@ class OSBackend(Protocol):
     def window_at(self, x: int, y: int) -> int | None:
         """Return the window that a click at this place would reach. Physical pixels."""
 
-    def read_controls(self, window: int) -> Reading: ...
+    def read_controls(self, window: int, *, text: bool = False) -> Reading:
+        """Read the controls and, with `text`, also what else stands in the window."""
 
     def press_control(self, control: Control) -> bool:
         """Press a control of the last reading. Returns False, having done nothing, if it has no
@@ -205,11 +231,30 @@ class OSBackend(Protocol):
 
     def press_shortcut(self, shortcut: Shortcut) -> None: ...
 
+    def press_key(self, key: PlainKey) -> None: ...
+
     def is_clipboard_private(self) -> bool: ...
 
     def read_clipboard(self) -> str: ...
 
     def write_clipboard(self, text: str) -> None: ...
+
+
+def _windows_of(programs: Collection[str]) -> list[int]:
+    return [w for w in win32.list_windows() if win32.window_app(w) in programs]
+
+
+def _bring_up(programs: Collection[str], before: Collection[int]) -> None:
+    """Bring the new window of an app to the front, or the one it had if none appears."""
+    start = time.monotonic()
+    while (waited := time.monotonic() - start) < _APP_STARTS_S:
+        windows = _windows_of(programs)
+        new = [w for w in windows if w not in before]
+        if found := new or (windows if waited > _APP_ANSWERS_S else []):
+            if win32.foreground_window() != found[0]:
+                win32.focus_window(found[0])
+            return
+        time.sleep(_APP_POLL_S)
 
 
 class WindowsBackend:
@@ -251,6 +296,11 @@ class WindowsBackend:
 
     def open_installed(self, app_id: str) -> None:
         os.startfile(f"shell:AppsFolder\\{app_id}")  # noqa: S606
+
+    def show_when_open(self, programs: Collection[str]) -> None:
+        if programs:
+            args = (programs, _windows_of(programs))
+            threading.Thread(target=_bring_up, args=args, name="show app", daemon=True).start()
 
     def open_with_default_app(self, target: str) -> None:
         os.startfile(target)  # noqa: S606
@@ -327,6 +377,9 @@ class WindowsBackend:
     def minimize_window(self, window: int) -> None:
         win32.minimize_window(window)
 
+    def maximize_window(self, window: int) -> None:
+        win32.maximize_window(window)
+
     def close_window(self, window: int) -> None:
         win32.close_window(window)
 
@@ -357,8 +410,8 @@ class WindowsBackend:
     def window_at(self, x: int, y: int) -> int | None:
         return win32.window_at(x, y)
 
-    def read_controls(self, window: int) -> Reading:
-        return screen_reader.read(window)
+    def read_controls(self, window: int, *, text: bool = False) -> Reading:
+        return screen_reader.read(window, text=text)
 
     def press_control(self, control: Control) -> bool:
         return screen_reader.press(control)
@@ -377,6 +430,9 @@ class WindowsBackend:
 
     def press_shortcut(self, shortcut: Shortcut) -> None:
         win32.press_shortcut(_SHORTCUTS[shortcut])
+
+    def press_key(self, key: PlainKey) -> None:
+        win32.press_shortcut(_PLAIN_KEYS[key])
 
     def is_clipboard_private(self) -> bool:
         return win32.is_clipboard_private()

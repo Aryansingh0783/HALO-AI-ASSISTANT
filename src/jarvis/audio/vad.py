@@ -1,5 +1,6 @@
 """Voice activity detection and cutting a stream into one utterance."""
 
+import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,6 +23,8 @@ from jarvis.audio.models import SILERO_FILE, require
 PRE_ROLL_S = 0.3
 MIN_SPEECH_S = 0.25
 MIN_SILENCE_S = 0.6
+# After this silence, a request that is already complete is not waited out.
+EARLY_SILENCE_S = 0.3
 MAX_UTTERANCE_S = 15.0
 _TAIL_S = 0.2
 _RELEASE_GRACE_S = 0.3
@@ -74,16 +77,20 @@ class Utterance:
 
 
 class UtteranceSegmenter:
-    def __init__(self, vad: VAD) -> None:
+    def __init__(self, vad: VAD, clock: Callable[[], float] = time.perf_counter) -> None:
         self._vad = vad
+        self._clock = clock
 
     def segment(
-        self, frames: Iterable[Frame], released: Callable[[], float | None] | None = None
+        self,
+        frames: Iterable[Frame],
+        released: Callable[[], float | None] | None = None,
+        is_complete: Callable[[Samples], bool] = lambda _: False,
     ) -> Utterance | None:
         """Return the speech in `frames`, or None if there was too little of it.
 
         With `released`, the talk key decides when the utterance ends, so the user may pause.
-        Without it, a silence ends the utterance.
+        Without it, a silence ends the utterance, or a shorter one if `is_complete` agrees.
         """
         self._vad.reset()
         kept: list[Frame] = []
@@ -91,6 +98,7 @@ class UtteranceSegmenter:
         last = 0
         spoken = 0
         speaking = False
+        settled: float | None = None
         for frame in frames:
             kept.append(frame)
             probability = self._vad.probability(frame.samples)
@@ -99,6 +107,7 @@ class UtteranceSegmenter:
                 last = len(kept) - 1
                 first = last if first is None else first
                 spoken += 1
+                settled = None
 
             if first is None:
                 del kept[: -_frames(PRE_ROLL_S)]
@@ -107,6 +116,12 @@ class UtteranceSegmenter:
                 key_up = released()
                 if key_up is not None and frame.end >= key_up + speaking * _RELEASE_GRACE_S:
                     break
+            elif first is not None and len(kept) - 1 - last == _frames(EARLY_SILENCE_S):
+                if spoken >= _frames(MIN_SPEECH_S) and is_complete(_join(kept, first, last)):
+                    # What was said during the check is still waiting to be read.
+                    settled = self._clock()
+            elif settled is not None and frame.end >= settled:
+                break
             elif first is not None and len(kept) - 1 - last >= _frames(MIN_SILENCE_S):
                 if spoken >= _frames(MIN_SPEECH_S):
                     break
@@ -117,5 +132,9 @@ class UtteranceSegmenter:
 
         if first is None or spoken < _frames(MIN_SPEECH_S):
             return None
-        speech = kept[max(0, first - _frames(PRE_ROLL_S)) : last + 1 + _frames(_TAIL_S)]
-        return Utterance(np.concatenate([frame.samples for frame in speech]), kept[last].end)
+        return Utterance(_join(kept, first, last), kept[last].end)
+
+
+def _join(kept: list[Frame], first: int, last: int) -> Samples:
+    speech = kept[max(0, first - _frames(PRE_ROLL_S)) : last + 1 + _frames(_TAIL_S)]
+    return np.concatenate([frame.samples for frame in speech])
