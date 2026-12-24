@@ -69,6 +69,8 @@ class Turn:
     hands_free: bool = False
     # Waits for "Hey Jarvis". Until then nobody learns of what is heard.
     standby: bool = False
+    # Asked for without a key: chimes first, and ends at this time if nobody starts to talk.
+    until: float | None = None
     heard: bool = False
     released: float | None = None
     cancelled: Event = field(default_factory=Event)
@@ -195,6 +197,11 @@ class VoiceLoop:
     def press(self, at: float) -> None:
         self._start(Turn(at))
 
+    def listen_once(self) -> None:
+        """Chime and hear one sentence, which a silence ends."""
+        now = time.perf_counter()
+        self._start(Turn(now, hands_free=True, until=now + _FOLLOW_UP_S))
+
     def submit(self, text: str, request: str = "", call: ToolCall | None = None) -> None:
         """Answer a typed request, as if it had been spoken. `call` skips the model."""
         turn = Turn(time.perf_counter(), text, call=call)
@@ -233,8 +240,9 @@ class VoiceLoop:
                 self._stop_waiting()
 
     def _stop_waiting(self) -> None:
-        if self._latest is not None and self._latest.standby and not self._latest.heard:
-            self._latest.cancelled.set()
+        turn = self._latest
+        if turn is not None and (turn.standby or turn.until is not None) and not turn.heard:
+            turn.cancelled.set()
 
     def end_call(self) -> None:
         self._in_call = False
@@ -375,7 +383,7 @@ class VoiceLoop:
             self._say(turn, "error", str(exc))
             if turn.standby and not turn.heard:
                 self._wake_word, turn.heard = False, True
-            elif turn.hands_free and not turn.heard:
+            elif turn.hands_free and turn.until is None and not turn.heard:
                 self._in_call = False
                 self._say(turn, "call_ended", str(exc))
         finally:
@@ -403,6 +411,12 @@ class VoiceLoop:
             # Others may have talked without a pause until then.
             return turn.standby and after_wake_phrase(self._stt.transcribe(samples)) is not None
 
+        if turn.until is not None:
+            self._on_state(JarvisState.LISTENING)
+            # What Jarvis was just saying is not for it.
+            quiet = self._output.last_audible + _ECHO_S + PRE_ROLL_S
+            self._play_chime(turn)
+            turn.pressed = max(turn.pressed, quiet)
         if turn.hands_free:
             utterance = self._segmenter.segment(
                 self._listen(turn), is_complete=is_complete, goes_on=has_wake_phrase
@@ -527,7 +541,11 @@ class VoiceLoop:
         for frame in self._source.stream(turn.pressed - PRE_ROLL_S):
             if turn.cancelled.is_set():
                 return
-            if turn.hands_free and self._announcements and not self._segmenter.has_speech:
+            waits = turn.hands_free and turn.until is None
+            if waits and self._announcements and not self._segmenter.has_speech:
+                return
+            is_late = turn.until is not None and frame.end > turn.until
+            if is_late and not self._segmenter.has_speech:
                 return
             if turn.hands_free and turn.released is not None and frame.end > turn.released:
                 return

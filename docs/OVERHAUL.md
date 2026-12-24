@@ -27,7 +27,7 @@ Measured on the development PC, 2026-12-23:
   about 340 MB on disk. The page's own network access was blocked. A bare test page, not the dashboard.
 - `qwen3:8b` in Ollama with 5 sample tools: 10 of 10 sensible replies, 0.2 to 0.4 s each once loaded,
   22 s for the first load, 7.6 GB of graphics memory in use in total. One run, not a full evaluation.
-- `mediapipe` 1.5.0 resolves together with `numpy` 2.5.5. Not yet run.
+- `mediapipe` 1.5.0 resolves together with `numpy` 2.5.5. Not used in the end, see `PROGRESS.md`.
 
 ## Stages
 Each stage ends with working software, tests, a check on the real PC and a commit.

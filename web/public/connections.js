@@ -1,5 +1,6 @@
 import { setupChecks, setupDialog } from './check-setup.js'
 import { MicCheck } from './mic-check.js'
+import { handView } from './hand.js'
 import { providerForm, providerPanel } from './providers.js'
 import { $, all, icon, safe, option, select, sw, header, voices, fireIcon } from './layout.js'
 
@@ -15,6 +16,7 @@ const themes = { system: 'Match system', light: 'Light', dark: 'Dark' }
 const sections = {
   planner: 'Execution',
   voice: 'Voice',
+  gestures: 'Gestures',
   permissions: 'Desktop access',
   keys: 'API keys',
   integrations: 'Integrations',
@@ -31,6 +33,20 @@ ${sw('screen', 'Read the active window', 'Allow your model to see the window tit
 <div class="group"><h2>System permissions</h2><p class="hint">Voice needs the microphone. Windows asks for no other permission.</p>
 <div class="provider-line"><span><strong>Microphone</strong><small id="permission-microphone">Checking</small></span><button class="soft" data-permission="microphone" type="button">Open settings ${icon('arrow-square-out')}</button></div>
 </div>`
+const moves = [
+  ['thumbs-up', 'Thumbs up', 'Jarvis listens to one sentence.'],
+  ['hand-fist', 'Fist', 'Stops everything, ends a call and puts the command bar away.'],
+  ['hand-swipe-left', 'Swipe left', 'Next page of this window.'],
+  ['hand-swipe-right', 'Swipe right', 'Previous page of this window.'],
+]
+const gestures = () => `<div class="group"><h2>Hand gestures</h2>
+${sw('gestures', 'Watch for hand gestures', 'Uses the default camera of Windows while Jarvis runs. Pictures are looked at on this PC and forgotten at once.')}
+<div class="provider-line" id="hand-models" hidden><span><strong>Hand tracking files</strong><small>Two files, 8 MB together, from huggingface.co. Needed once.</small></span><button class="soft" type="button" data-action="hand-models">${icon('download-simple')} Download</button></div>
+</div>
+<div class="group gesture-view"><div class="hand-view"><canvas id="hand" width="480" height="270" aria-hidden="true"></canvas></div>
+<div><p id="camera-state" role="status"></p><button class="quiet" data-permission="camera" id="camera-settings" type="button" hidden>Open settings ${icon('arrow-square-out')}</button>
+<dl class="moves">${moves.map(([symbol, name, does]) => `<div>${icon(symbol)}<dt>${name}</dt><dd>${does}</dd></div>`).join('')}</dl>
+<p class="hint">Hold a thumbs up or fist for about a second. A gesture never approves an action.</p></div></div>`
 function form() {
   return `${header('Connections', 'Choose what runs tasks, answers questions and searches the web.', `<div class="button-row"><button type="button" data-action="check-setup" class="soft">${icon('pulse')} Check Jarvis</button><button data-action="refresh" class="soft">${icon('arrow-clockwise')} Refresh</button></div>`)}
     <div class="config-tabs" aria-label="Connection settings" role="tablist">${Object.entries(sections)
@@ -63,6 +79,7 @@ function form() {
        </div>
       </div>
     </div>
+    <div data-section="gestures" hidden>${gestures()}</div>
     <div data-section="permissions" hidden>${consent()}</div>
     <div data-section="keys" hidden>
       <div class="group"><h2>API keys</h2><p class="hint">Keys are stored in Windows Credential Manager. Saved keys are never displayed.</p><p class="hint" id="bound-key"></p>
@@ -130,6 +147,7 @@ export function connections({ send, save, refresh, current, notify, protect }) {
     baseline = null,
     activePanel = 'planner',
     version = null
+  const hand = handView($('#hand'))
   const provider = providerPanel({ current, send, values, changed })
   for (const x of all('[data-section]')) {
     x.id = 'settings-' + x.dataset.section
@@ -156,8 +174,16 @@ export function connections({ send, save, refresh, current, notify, protect }) {
       x.setAttribute('aria-selected', String(selected))
       x.tabIndex = selected ? 0 : -1
     }
+    watchHand(name === 'gestures' && !root.hidden)
     if (focus) target.focus({ preventScroll: true })
     $('#scroll').scrollTop = 0
+  }
+  let watching = false
+  function watchHand(on) {
+    if (on === watching) return
+    watching = on
+    hand.show(null)
+    void send('watch_hand', { on }).catch(() => {})
   }
   const diagnostics = setupChecks({ current, send, panel, refresh, notify })
   panel('planner', false)
@@ -211,6 +237,7 @@ export function connections({ send, save, refresh, current, notify, protect }) {
         : (source[s.sources?.local] || 'Key available') + ' · Test it before use'
     $('#permission-microphone').textContent = s.permissions?.microphone ? 'Available' : 'Off'
     refreshMics(s.microphones)
+    camera(s.camera)
     if (!force && dirty) {
       if (version && s.settings_id !== version) {
         // Take over what changed elsewhere, such as the mode or a newly connected
@@ -239,6 +266,20 @@ export function connections({ send, save, refresh, current, notify, protect }) {
     $('#discard-settings').hidden = true
     $('#save-hint').textContent = 'Changes apply when you save.'
     change()
+  }
+  function camera(state) {
+    if (!state) return
+    const text = {
+      off: 'The camera is off.',
+      starting: 'Starting the camera.',
+      on: 'The camera is on. Show your hand.',
+    }
+    $('.camera-link').hidden = !['on', 'dark'].includes(state.state)
+    if (state.state !== 'on') hand.show(null)
+    $('#hand-models').hidden = state.ready
+    $('#gestures').disabled = !state.ready
+    $('#camera-settings').hidden = state.state !== 'error'
+    $('#camera-state').textContent = state.message || text[state.state]
   }
   function fill(k, v) {
     const el = formField(k)
@@ -430,6 +471,10 @@ export function connections({ send, save, refresh, current, notify, protect }) {
         notify('Saved settings restored')
       }
       if (action === 'open-settings') await send('open_settings')
+      if (action === 'hand-models') {
+        await send('get_hand_models')
+        notify('Hand tracking is ready. Turn it on and save.')
+      }
       if (permission) await send('permission', { kind: permission })
       if (action === 'refresh') {
         await send('reload_keys', { expected: current().settings_id })
@@ -447,6 +492,12 @@ export function connections({ send, save, refresh, current, notify, protect }) {
     micTest(event) {
       check.receive(event)
       diagnostics.micTest(event)
+    },
+    camera,
+    hand: hand.show,
+    leave() {
+      watchHand(false)
+      this.stopPreview()
     },
     stopPreview() {
       diagnostics.stop()

@@ -3,7 +3,7 @@
 import contextlib
 import hashlib
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from http.client import HTTPException
 from pathlib import Path
 
@@ -83,13 +83,13 @@ MODEL_FILES = (
 )
 
 
-def missing_files(models_dir: Path) -> list[ModelFile]:
+def missing_files(models_dir: Path, files: Sequence[ModelFile] | None = None) -> list[ModelFile]:
     # Checked by size only: hashing 700 MB on every start would be slow.
     def is_present(file: ModelFile) -> bool:
         path = models_dir / file.path
         return path.is_file() and path.stat().st_size == file.size
 
-    return [file for file in MODEL_FILES if not is_present(file)]
+    return [file for file in files or MODEL_FILES if not is_present(file)]
 
 
 def require(models_dir: Path, *paths: str) -> None:

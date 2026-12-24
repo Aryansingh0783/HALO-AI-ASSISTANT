@@ -5,6 +5,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
+import numpy as np
 import pytest
 
 from jarvis.actions.apps import AppList, open_app_spec
@@ -21,7 +22,7 @@ from jarvis.audio.loop import (
     summarize,
 )
 from jarvis.audio.stt import MockSTT
-from jarvis.audio.vad import UtteranceSegmenter
+from jarvis.audio.vad import PRE_ROLL_S, UtteranceSegmenter
 from jarvis.brain.mock import DemoLLM, MockLLM, make_reply
 from jarvis.brain.provider import LLMError, RequestCancelled
 from jarvis.brain.router import LLMRouter
@@ -503,3 +504,49 @@ def test_an_alarm_survives_one_broken_speaker() -> None:
         rig.loop.say_again(unsaid)
         if not left:
             assert not rig.loop._announce_next()
+
+
+def test_a_gesture_listens_to_one_sentence() -> None:
+    rig = Rig()
+    rig.loop.listen_once()
+    turn = rig.loop._presses.get_nowait()
+    turn.pressed, turn.until = rig.start + 0.4, rig.start + 6
+    asker = StubAsker("Fine.")
+    rig.loop.run_turn(turn, asker)
+    assert "You: What time is it?" in rig.shown
+    assert rig.states[0] == "listening" and rig.states[-1] == "idle"
+
+
+def test_a_gesture_gives_up_when_nobody_talks() -> None:
+    rig = Rig()
+    rig.loop._source = FakeInput(to_frames(np.zeros(16_000 * 9, np.float32), rig.start))
+    turn = Turn(rig.start, hands_free=True, until=rig.start + 6)
+    heard = list(rig.loop._listen(turn))
+    assert heard[-1].end <= rig.start + 6.01
+
+
+def test_a_gesture_does_not_hear_what_jarvis_was_saying() -> None:
+    rig = Rig()
+    rig.output.last_audible = rig.start + 1.1
+    turn = Turn(rig.start + 1, hands_free=True, until=rig.start + 6)
+    rig.loop.run_turn(turn, StubAsker("Fine."))
+    assert turn.pressed - PRE_ROLL_S >= rig.start + 1.1
+
+
+def test_a_reminder_waits_for_a_gesture_that_listens() -> None:
+    rig = Rig()
+    turn = Turn(rig.start, hands_free=True, until=rig.start + 6)
+    rig.loop.announce("Time's up.")
+    assert next(rig.loop._listen(turn), None) is not None
+
+
+@pytest.mark.parametrize("ends", ["call", "rest"])
+def test_a_call_or_microphone_test_ends_listening_by_gesture(ends: str) -> None:
+    rig = Rig()
+    rig.loop.listen_once()
+    turn = rig.loop._presses.get_nowait()
+    if ends == "call":
+        rig.loop.start_call(muted=True)
+    else:
+        rig.loop.rest(True)
+    assert turn.cancelled.is_set()

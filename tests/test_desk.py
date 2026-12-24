@@ -21,11 +21,13 @@ from jarvis.audio.mic_test import MicTestResult
 from jarvis.brain.fast_path import Assistant
 from jarvis.config import Settings
 from jarvis.controller import JarvisState
+from jarvis.safety.approval import PendingApproval
 from jarvis.safety.audit import AuditRecord
 from jarvis.services.research import Table
 from jarvis.store import ChatTurn, Store, timestamp
 from jarvis.ui import app as ui_app
 from jarvis.ui import settings_dialog
+from jarvis.ui.camera import Seen
 from jarvis.ui.web import desk as desk_module
 from jarvis.ui.web import panels
 from jarvis.ui.web.desk import Desk
@@ -925,3 +927,120 @@ def test_what_is_due_is_said_and_shown(
     assert alerts[0]["text"] == "Time's up. Tea."
     rig.desk._ring_due()
     assert len(said) == 2
+
+
+class FakeCamera(QObject):
+    seen = Signal(object)
+    gesture = Signal(str)
+    changed = Signal(str, str)
+
+    def __init__(self, models_dir: Path) -> None:
+        super().__init__()
+        self.running = False
+
+    def start(self) -> None:
+        self.running = True
+
+    def stop(self) -> None:
+        self.running = False
+
+
+@pytest.fixture
+def watching(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> FakeCamera:
+    """The desk with gestures on, and the camera that it uses."""
+    monkeypatch.setattr(desk_module, "missing_hand_files", lambda _: [])
+    monkeypatch.setattr(rig.desk, "_open_camera", FakeCamera)
+    rig.start()
+    assert rig.desk._camera is None
+    rig.desk._change({"gestures": True})
+    return cast(FakeCamera, rig.desk._camera)
+
+
+def told(rig: Rig, kind: str) -> list[Any]:
+    return [
+        payload for surface, name, payload in rig.host.told if (surface, name) == ("console", kind)
+    ]
+
+
+def test_the_camera_runs_only_while_gestures_are_on(rig: Rig, watching: FakeCamera) -> None:
+    assistants = rig.assistants
+    assert watching.running
+    rig.desk._change({"gestures": False})
+    assert not watching.running
+    rig.desk._change({"gestures": True})
+    assert watching.running and rig.assistants == assistants
+    rig.desk.shut_down()
+    assert not watching.running
+
+
+def test_the_camera_stays_off_without_its_files(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(rig.desk, "_open_camera", FakeCamera)
+    rig.start()
+    rig.desk._change({"gestures": True})
+    assert rig.desk._camera is None
+    assert rig.ask("console", "snapshot")["camera"]["ready"] is False
+
+
+def test_the_hand_is_only_sent_to_a_page_that_shows_it(rig: Rig, watching: FakeCamera) -> None:
+    seen = Seen([[0.5, 0.5]], "open", None, False)
+    rig.host.show_console()
+    watching.seen.emit(seen)
+    assert told(rig, "hand") == []
+    rig.ask("console", "watch_hand", on=True)
+    watching.seen.emit(seen)
+    assert told(rig, "hand") == [{"points": [[0.5, 0.5]], "pose": "open"}]
+    with pytest.raises(RuntimeError, match="console"):
+        rig.ask("widget", "watch_hand", on=True)
+
+
+def test_gestures_listen_stop_and_turn_pages(
+    rig: Rig, watching: FakeCamera, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    done: list[str] = []
+    assert rig.desk._loop is not None
+    monkeypatch.setattr(rig.desk._loop, "listen_once", lambda: done.append("listen"))
+    monkeypatch.setattr(rig.desk.controller, "stop", lambda: done.append("stop"))
+    rig.desk._on_gesture("thumbs_up")
+    rig.host.show_widget()
+    rig.desk._on_gesture("fist")
+    assert done == ["listen", "stop"] and not rig.host.is_visible("widget")
+    rig.host.hide("console")
+    rig.desk._on_gesture("swipe_left")
+    assert told(rig, "swipe") == []
+    rig.host.show_console()
+    rig.desk._on_gesture("swipe_left")
+    rig.desk._on_gesture("swipe_right")
+    assert told(rig, "swipe") == [{"to": "next"}, {"to": "last"}]
+
+
+def test_no_gesture_answers_an_approval(
+    rig: Rig, watching: FakeCamera, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    done: list[str] = []
+    decided: list[bool] = []
+    assert rig.desk._loop is not None
+    monkeypatch.setattr(rig.desk._loop, "listen_once", lambda: done.append("listen"))
+    monkeypatch.setattr(PendingApproval, "decide", lambda self, allow: decided.append(allow))
+    rig.host.show_console()
+    rig.desk._on_state(JarvisState.AWAITING_APPROVAL)
+    for gesture in ("thumbs_up", "swipe_left", "swipe_right"):
+        rig.desk._on_gesture(gesture)
+    assert done == [] and told(rig, "swipe") == [] and True not in decided
+
+
+def test_the_hand_files_are_downloaded_after_a_click(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, audit_rows: Rows
+) -> None:
+    fetched: list[str] = []
+    monkeypatch.setattr(panels, "download", lambda file, *_: fetched.append(file.path))
+    rig.start()
+    assert fetched == []
+    rig.ask("console", "get_hand_models")
+    assert len(fetched) == 2
+
+
+def test_the_page_says_listening_only_if_jarvis_listens(rig: Rig, watching: FakeCamera) -> None:
+    rig.host.show_console()
+    rig.desk._change({"microphone": False})
+    rig.desk._on_gesture("thumbs_up")
+    assert told(rig, "gesture") == []

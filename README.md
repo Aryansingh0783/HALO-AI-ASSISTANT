@@ -40,6 +40,10 @@ Jarvis runs; one that was missed is told at the next start. Stop, Esc or the tal
 weather, set your city in Connections, Integrations. Its name is then sent to
 [Open-Meteo](https://open-meteo.com).
 
+With a camera, Jarvis can also follow your hand: thumbs up and it listens to one sentence, a fist stops
+everything, and a swipe with an open hand turns the page of its window. Turn it on in Connections, Gestures,
+which downloads 8 MB once. The camera is off until then. Pictures never leave this PC and are not kept.
+
 Jarvis finds the apps installed on this PC and opens them without asking. It can also close them, set the volume, press media keys, lock, restart or shut down
 the PC or put it to sleep, save screenshots, manage windows, type a line of text, use the clipboard, open web addresses,
 and find, open, create and rename files in `data/files` and the folders you list in

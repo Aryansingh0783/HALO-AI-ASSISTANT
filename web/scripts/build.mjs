@@ -19,7 +19,7 @@ const target = (name) => {
   return join(dist, name)
 }
 const icons =
-  'waveform arrow-up-left phone-disconnect crosshair cursor-click cursor check-circle check caret-down caret-right arrow-up arrow-right arrow-square-out sliders-horizontal dots-six-vertical x stop-circle stop pause play power microphone microphone-slash notebook brain plugs-connected plugs globe-hemisphere-west globe magnifying-glass stack stack-simple database download-simple upload-simple image-square image shield-check shield-warning warning-circle lock-key eye list plus minus copy trash lightning folder-open monitor arrow-clockwise arrow-counter-clockwise circle circle-half squares-four map-pin code timer pulse chat-circle-text chats-circle speaker-high wrench user keyboard compass arrow-left files calendar-check bell alarm sun pencil-simple'
+  'waveform arrow-up-left phone-disconnect crosshair cursor-click cursor check-circle check caret-down caret-right arrow-up arrow-right arrow-square-out sliders-horizontal dots-six-vertical x stop-circle stop pause play power microphone microphone-slash notebook brain plugs-connected plugs globe-hemisphere-west globe magnifying-glass stack stack-simple database download-simple upload-simple image-square image shield-check shield-warning warning-circle lock-key eye list plus minus copy trash lightning folder-open monitor arrow-clockwise arrow-counter-clockwise circle circle-half squares-four map-pin code timer pulse chat-circle-text chats-circle speaker-high wrench user keyboard compass arrow-left files calendar-check bell alarm sun pencil-simple video-camera thumbs-up hand-fist hand-swipe-left hand-swipe-right'
     .toLowerCase()
     .split(' ')
 const collection = {}

@@ -15,8 +15,10 @@ Files, credentials, messages, money, and control of the user's desktop session.
 | Being asked again until the user gives in | An action that was refused is not asked about again in the same request |
 | Speech from TV, music or other people | "Hey Jarvis" is off by default. Anyone near the PC can say it, and in Full control nothing asks. Voice never approves Tier 2 or 3; pressing the talk key at an approval prompt denies it |
 | Always-open microphone while `jarvis listen` or `jarvis ui` runs | Only the last 5 s are held, in memory; speech is recognised locally and only after a key press, during a call, or all the time if the user turned on "Hey Jarvis", and then speech without that phrase is forgotten at once; the transcript goes to the chosen AI, by default on this PC; the settings window can keep it closed |
+| The camera sees the room | Off by default; Windows and the console show when it is on. Pictures are looked at in memory and dropped at once; only the points of one hand go on, and only to the page that shows them |
+| Someone else's hand, or one by accident | A gesture can only start listening, stop, or turn a page. It never approves anything, and what is then said passes the same checks as other speech |
 | Global key monitoring | Polls only the talk key and Esc; no keyboard hook |
-| Tampered speech models | Pinned revision and SHA-256, checked on download |
+| Tampered speech or hand models | Pinned revision and SHA-256, checked on download |
 | Model picks a harmful or malformed action | Typed schemas, only installed or listed apps, step limit, no shell tool |
 | Text from outside opens an app, which never asks | Only an app from the Start menu or the settings, by name, without arguments; uninstallers, installers, documents and web links are left out |
 | Private notes and reminders in the audit log | Their tools log neither the text nor the request, only its length. Another tool used in the same request still logs it |

@@ -153,7 +153,7 @@ export function consoleUI(ctx) {
     if ((active === 'voice') !== (name === 'voice'))
       void send('voice_workspace', { active: name === 'voice' }).catch((error) => notify(error, true))
     document.body.dataset.consolePage = name
-    if (name !== 'connections') config.stopPreview()
+    if (name !== 'connections') config.leave()
     active = name
     const session = $('#session')
     session.dataset.view = name
@@ -823,6 +823,13 @@ export function consoleUI(ctx) {
       stopReplay()
     },
     active: () => active,
+    // The next or previous page, in the order of the menu.
+    turn(to) {
+      if (document.querySelector('dialog[open]')) return
+      const pages = all('nav button[data-tab]').map((b) => b.dataset.tab)
+      const next = pages.indexOf(active) + (to === 'next' ? 1 : -1)
+      if (next in pages) tab(pages[next])
+    },
     plansChanged() {
       if (active === 'plans') protect(null, showPlans)
     },

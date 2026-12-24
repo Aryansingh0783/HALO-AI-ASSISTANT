@@ -10,11 +10,14 @@ from typing import Any, Literal
 from pydantic import Field
 
 from jarvis.actions.registry import ActionResult, ToolParams, ToolSpec
+from jarvis.audio.interfaces import SpeechError
+from jarvis.audio.models import download
 from jarvis.brain.provider import LLMError, LLMProvider, RequestCancelled
 from jarvis.safety.policy import RiskTier
 from jarvis.services.code import propose_change
 from jarvis.services.research import Table, research
 from jarvis.services.studio import create_image
+from jarvis.vision.hands import missing_hand_files
 
 MAX_SOURCE = 24_576
 _MODEL_ROWS = 20
@@ -45,8 +48,13 @@ class ExportParams(ToolParams):
     size: int
 
 
+class DownloadParams(ToolParams):
+    path: str
+    size: int
+
+
 class WindowsSettingsParams(ToolParams):
-    page: Literal["microphone"]
+    page: Literal["microphone", "camera"]
 
 
 def _explained[P: ToolParams](
@@ -146,8 +154,33 @@ def export_spec(content: bytes) -> ToolSpec[ExportParams]:
     )
 
 
+def hand_models_spec(models_dir: Path, cancelled: Cancelled) -> ToolSpec[DownloadParams]:
+    def stop_if_asked(_: int) -> None:
+        if cancelled():
+            raise SpeechError("Stopped.")
+
+    def run(params: DownloadParams) -> ActionResult:
+        try:
+            for file in missing_hand_files(models_dir):
+                download(file, models_dir, stop_if_asked)
+        except SpeechError as exc:
+            return ActionResult(ok=False, message=str(exc))
+        return ActionResult(ok=True, message="Hand tracking is ready.")
+
+    return ToolSpec(
+        name="download_hand_models",
+        description="Download the two files that find a hand in the camera picture.",
+        params=DownloadParams,
+        tier=RiskTier.LOW,
+        handler=run,
+    )
+
+
 def windows_settings_spec(open_page: Callable[[str], None]) -> ToolSpec[WindowsSettingsParams]:
-    pages: Mapping[str, str] = {"microphone": "ms-settings:privacy-microphone"}
+    pages: Mapping[str, str] = {
+        "microphone": "ms-settings:privacy-microphone",
+        "camera": "ms-settings:privacy-webcam",
+    }
 
     def run(params: WindowsSettingsParams) -> ActionResult:
         open_page(pages[params.page])

@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from threading import Event
-from typing import Any, Literal, NamedTuple, get_args
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, get_args
 from uuid import uuid4
 
 from PySide6.QtCore import QStandardPaths, Qt, QTimer, Signal, Slot
@@ -67,6 +67,10 @@ from jarvis.ui.web.prefs import (
     with_choice,
 )
 from jarvis.ui.web.shortcut import GlobalShortcut
+from jarvis.vision.hands import missing_hand_files
+
+if TYPE_CHECKING:
+    from jarvis.ui.camera import HandCamera, Seen
 
 SERVICES: tuple[Service, ...] = get_args(Service)
 MAX_GOAL = 4096
@@ -121,7 +125,7 @@ _AUDIO = {
     *("microphone", "wake_word", "input_device", "output_device"),
     *("voice", "ptt_key", "stt_engine"),
 }
-_COSMETIC = {"theme", "display_name", "timezone", "onboarded", "start_muted"}
+_COSMETIC = {"theme", "display_name", "timezone", "onboarded", "start_muted", "gestures"}
 _PLAN_TOOLS = {
     *("set_reminder", "cancel_reminder", "change_todo"),
     *("remove_reminder", "tick_todo", "remove_todo"),
@@ -245,6 +249,7 @@ class Desk(Engine):
         open_page: Callable[[str], None] = os.startfile,
         downloads: Path | None = None,
         backend: OSBackend | None = None,
+        open_camera: "Callable[[Path], HandCamera] | None" = None,
     ) -> None:
         super().__init__(build_router, settings, store)
         self.store = store
@@ -289,6 +294,10 @@ class Desk(Engine):
         self._clock = QTimer(self)
         self._clock.setInterval(_CLOCK_MS)
         self._clock.timeout.connect(self._ring_due)
+        self._open_camera = open_camera or _camera_of_pc
+        self._camera: HandCamera | None = None
+        self._camera_state = {"state": "off", "message": ""}
+        self._watches_hand = False
         self._mic_count = 0
         self._mic_retry_at = 0.0
         self._mic_delay = _MIC_RETRY_S
@@ -337,6 +346,7 @@ class Desk(Engine):
         self.tray.icon.show()
         self.reveal()
         self.controller.start()
+        self._follow_camera()
 
     def close_windows(self) -> None:
         self._deny_card()
@@ -344,6 +354,8 @@ class Desk(Engine):
 
     def shut_down(self) -> None:
         self._quitting = True
+        if self._camera is not None:
+            self._camera.stop()
         self._stop_jobs()
         self._meter.stop()
         self._clock.stop()
@@ -429,6 +441,7 @@ class Desk(Engine):
             "cost": [0, 0, 0],
             "appearance": appearance(self.settings.theme),
             "microphones": self._microphones,
+            "camera": self._camera_state | {"ready": self._can_see_hands()},
         }
 
     def _needs(self) -> str:
@@ -503,6 +516,7 @@ class Desk(Engine):
             self._relay.refresh()
         if "theme" in names:
             self._follow_theme()
+        self._follow_camera()
         self._send_settings()
 
     @Slot()
@@ -1242,6 +1256,82 @@ class Desk(Engine):
         self._tell("focus_target", {"phase": "target", "step": 1}, "overlay")
         self.host.show_target(box, 0.85)
 
+    # Hand gestures
+
+    def _can_see_hands(self) -> bool:
+        return not missing_hand_files(self.settings.models_dir)
+
+    def _follow_camera(self) -> None:
+        if not (self.settings.gestures and self._can_see_hands()):
+            if self._camera is not None:
+                self._camera.stop()
+            return
+        if self._camera is None:
+            try:
+                self._camera = self._open_camera(self.settings.models_dir)
+            except (ImportError, OSError) as exc:
+                self._on_camera("error", f"The camera cannot be used ({type(exc).__name__}).")
+                return
+            self._camera.changed.connect(self._on_camera)
+            self._camera.seen.connect(self._on_seen)
+            self._camera.gesture.connect(self._on_gesture)
+        self._camera.start()
+
+    @Slot(str, str)
+    def _on_camera(self, state: str, message: str) -> None:
+        self._camera_state = {"state": state, "message": message}
+        self._tell("camera", self._camera_state | {"ready": self._can_see_hands()}, "console")
+
+    @Slot(object)
+    def _on_seen(self, seen: "Seen") -> None:
+        if self._watches_hand and self.host.is_visible("console"):
+            self._tell("hand", {"points": seen.points, "pose": seen.pose}, "console")
+
+    def _op_watch_hand(self, caller: Caller, data: Data) -> object:
+        self._watches_hand = data.get("on") is True
+        return None
+
+    def _op_get_hand_models(self, caller: Caller, data: Data) -> object:
+        folder = self.settings.models_dir
+        args = {"path": str(folder), "size": sum(f.size for f in missing_hand_files(folder))}
+
+        def done(_: object) -> None:
+            self._follow_camera()
+            self._send_settings()
+
+        return self._run_job(
+            caller,
+            lambda stop: self._use_tool(
+                panels.hand_models_spec(folder, stop), args, "Gestures page", stop
+            ),
+            done,
+        )
+
+    @Slot(str)
+    def _on_gesture(self, gesture: str) -> None:
+        """A gesture can start listening, stop or turn a page. It never answers an approval."""
+        if gesture == "fist":
+            self.stop_everything()
+            self.host.hide("widget")
+        elif self._cards or self._state is JarvisState.AWAITING_APPROVAL:
+            return
+        elif gesture == "thumbs_up":
+            if not self._listen_once():
+                return
+        elif self.host.is_visible("console"):
+            self._tell("swipe", {"to": "next" if gesture == "swipe_left" else "last"}, "console")
+        self._tell("gesture", {"name": gesture}, "console")
+
+    def _listen_once(self) -> bool:
+        if self._call or self._mic_test is not None:
+            return False
+        if not self.settings.microphone or self._microphone_problem:
+            self.notify(self._microphone_problem or "The microphone is off in Connections.")
+        elif self._loop is not None and self._state in {JarvisState.IDLE, JarvisState.SPEAKING}:
+            self._loop.listen_once()
+            return True
+        return False
+
     # Voice
 
     def _op_voice_open(self, caller: Caller, data: Data) -> object:
@@ -1802,6 +1892,13 @@ def open_desk(build_router: RouterFactory, settings: Settings) -> Desk:
     desk.shortcut = shortcut.register()
     shortcut.pressed.connect(desk.toggle)
     return desk
+
+
+def _camera_of_pc(models_dir: Path) -> "HandCamera":
+    # Loaded only for those who turn gestures on.
+    from jarvis.ui.camera import Camera
+
+    return Camera(models_dir)
 
 
 def _bands(value: object) -> list[int] | None:

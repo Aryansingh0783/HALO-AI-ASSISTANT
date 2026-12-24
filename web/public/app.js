@@ -1410,6 +1410,18 @@ function event(kind, payload) {
           image: payload.image,
         })
       break
+    case 'camera':
+      ui?.config.camera(payload)
+      break
+    case 'hand':
+      ui?.config.hand(payload.points, payload.pose)
+      break
+    case 'swipe':
+      ui?.turn(payload.to)
+      break
+    case 'gesture':
+      if (payload.name === 'thumbs_up') notify('Listening')
+      break
     case 'mic_test':
       ui?.config.micTest(payload)
       break

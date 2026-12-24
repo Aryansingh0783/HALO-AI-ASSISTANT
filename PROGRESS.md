@@ -11,7 +11,7 @@ The user then asked for a complete overhaul. Its stages replace phases 5 to 8; s
 - [x] Stage 2: Hover interface (check on the real screen still to do, see below)
 - [x] Stage 3: Hands-free (check with a real voice still to do, see below)
 - [x] Stage 4: Memory and daily tools (check with sound still to do, see below)
-- [ ] Stage 5: Hand gestures
+- [x] Stage 5: Hand gestures (check with a real hand still to do, see below)
 - [ ] Stage 6: Installer
 
 ## Decisions
@@ -216,6 +216,20 @@ Overhaul stage 4:
 - "Play" and "pause" look first whether a program makes sound, so "pause" no longer starts music.
 - Reminders need the app (`jarvis ui`). `jarvis chat` and `jarvis listen` have no store.
 
+Overhaul stage 5:
+- No `mediapipe` package, which would bring 13 others. Jarvis runs MediaPipe's two hand models (Apache-2.0, 8 MB,
+  OpenCV's ONNX copies) with the ONNX Runtime that it already has, and Qt reads the camera. The user approved
+  the download on 2026-12-24.
+- The camera is off until the user turns gestures on. Then it runs while Jarvis runs, and the console says so.
+  Pictures stay on the worker thread. The page gets only the 21 points of the hand, and only while it shows them.
+- Pictures are converted in `vision/frames.py` and not by Qt. Qt uses the graphics card for it, and its clean-up
+  at the end of the thread could freeze the whole program.
+- Thumbs up listens to one sentence, a fist stops everything and puts the command bar away, a swipe turns the
+  page of the console. While an approval is open only the fist works, and it can only deny.
+- A closed hand that hangs or rests on its side is not a fist, nor is the one that ends a thumbs up.
+- A fist does not turn off "Hey Jarvis", because nobody would remember why it no longer answers.
+- There is no globe to control, since Hover's interface replaced it.
+
 ## Phase 2 measurements
 Real microphone and speaker timing, key polling and models, with a recorded question fed into the
 microphone stream and the offline demo model. 7 turns, from key release:
@@ -226,8 +240,13 @@ microphone stream and the offline demo model. 7 turns, from key release:
 - `jarvis listen` writes every turn to `data/latency.jsonl` and prints the medians on exit.
 
 ## Next
-Stage 5: hand gestures. It needs `mediapipe`, a download, and the user's camera.
-- Starting Ollama automatically belongs to stage 6.
+Stage 6: installer.
+- Starting Ollama automatically belongs to it.
+
+## Stage 5 checks
+A drawn hand was found at five angles and three sizes, on average within 8 % of a palm width of its drawn points.
+Finding a hand takes about 3 ms per picture. The real camera was turned on for a few seconds at a time, also
+several times in quick succession, and used about 10 % of one processor core. No picture was saved or looked at.
 
 ## Stage 4 checks
 About 200 phrases for times, sums, conversions and instant commands were tried by hand. The fields of a real
@@ -279,6 +298,8 @@ The demo for the user, in `jarvis chat --mock` in Windows Terminal, answering `y
 `stop`.
 
 ## Not yet checked
+- Stage 5 with a real hand: each gesture, how often everyday movements set one off, poor light, and a camera
+  that another app is using.
 - Stage 4 with sound: an alarm, stopping it, and a reminder during a call or while music plays. Whether
   "pause" sees every player, for example one that is muted.
 - Stage 3 with a real voice and microphone: from across the room, with music on, with an accent, and how
