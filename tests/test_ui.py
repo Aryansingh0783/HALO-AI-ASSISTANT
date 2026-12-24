@@ -435,7 +435,7 @@ def dialog(qt: QApplication, monkeypatch: pytest.MonkeyPatch) -> Iterator[Settin
     dialog.deleteLater()
 
 
-def test_settings_are_saved(dialog: SettingsDialog, tmp_path: Path) -> None:
+def test_settings_are_saved(dialog: SettingsDialog) -> None:
     saved: list[bool] = []
     dialog.saved.connect(lambda: saved.append(True))
     dialog.provider.setCurrentIndex(dialog.provider.findData("anthropic"))
@@ -444,14 +444,14 @@ def test_settings_are_saved(dialog: SettingsDialog, tmp_path: Path) -> None:
     dialog.voice.setCurrentIndex(dialog.voice.findData("off"))
     dialog.listen.setChecked(False)
     dialog._add_app_row("Paint", r"C:\x\mspaint.exe")
-    dialog.folders.addItem(str(tmp_path / "docs"))
+    dialog.folders.addItem(r"C:\x\docs")
     dialog._save()
     settings = Settings()
     assert saved == [True] and dialog.message.text() == ""
     assert settings.llm_model == "claude-haiku-5-5" and settings.input_device == "USB mic"
     assert settings.voice == "off" and settings.microphone is False
     assert settings.allowed_apps["paint"] == r"C:\x\mspaint.exe"
-    assert settings.file_roots == [tmp_path / "docs"]
+    assert settings.file_roots == [Path(r"C:\x\docs")]
 
 
 def test_saving_without_a_change_writes_nothing(dialog: SettingsDialog) -> None:
