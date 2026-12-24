@@ -53,8 +53,11 @@ _OTHER_PROVIDERS = {
 }
 # The value is the voice, and after a slash the id of one that the user made in VoiceStudio.
 _VOICES = {
+    "Lewis (British)": "lewis",
+    "George (British)": "george",
+    "Fable (British)": "fable",
+    "Daniel (British)": "daniel",
     "VoiceStudio: British man": "voicestudio/",
-    "John (US English), basic": "john",
     "Off, show text only": "off",
 }
 _DESTINATIONS = {
@@ -324,7 +327,8 @@ class SettingsDialog(QDialog):
 
     @Slot(object)
     def _add_voices(self, voices: dict[str, str]) -> None:
-        for place, (identity, name) in enumerate(voices.items(), start=1):
+        first = self.voice.findData("voicestudio/") + 1
+        for place, (identity, name) in enumerate(voices.items(), start=first):
             value = f"voicestudio/{identity}"
             if (index := self.voice.findData(value)) >= 0:
                 self.voice.setItemText(index, f"VoiceStudio: {name}")

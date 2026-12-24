@@ -24,12 +24,12 @@ def open_loop(
 ) -> Iterator["VoiceLoop"]:
     """Raises SpeechError or AudioDeviceError if something is missing."""
     from halo.audio.capture import MicrophoneInput
+    from halo.audio.kokoro import KokoroTTS
     from halo.audio.levels import Levels, Spectrum
     from halo.audio.loop import VoiceLoop
     from halo.audio.playback import SpeakerOutput
     from halo.audio.silent import NoMicrophone, NoVoice
     from halo.audio.stt import load_stt
-    from halo.audio.tts import PiperTTS
     from halo.audio.vad import SileroVAD, UtteranceSegmenter
     from halo.audio.wake import is_pc_audible
 
@@ -52,7 +52,7 @@ def open_loop(
         if settings.voice == "voicestudio":
             tts = studio = _open_voicestudio(settings, show)
         else:
-            tts = PiperTTS(settings.models_dir)
+            tts = KokoroTTS(settings.models_dir, settings.voice, settings.voice_speed)
         speaker = SpeakerOutput(tts.sample_rate, settings.output_device)
 
     def enter(state: HaloState) -> None:
@@ -89,11 +89,11 @@ def open_loop(
 
 
 def _open_voicestudio(settings: "Settings", show: Callable[[str], None]) -> "VoiceStudioTTS":
-    from halo.audio.tts import PiperTTS
+    from halo.audio.kokoro import KokoroTTS
     from halo.audio.voicestudio import VoiceStudioTTS
 
     try:
-        backup = PiperTTS(settings.models_dir)
+        backup = KokoroTTS(settings.models_dir, "lewis", settings.voice_speed)
     except SpeechError:
         backup = None
     return VoiceStudioTTS(

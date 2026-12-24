@@ -13,6 +13,7 @@ import numpy as np
 from pydantic import BaseModel, ValidationError
 
 from halo.audio.interfaces import TTS, Samples, SpeechError
+from halo.audio.kokoro import KokoroTTS
 from halo.audio.tts import speakable
 
 _RATE = 24_000
@@ -106,8 +107,6 @@ class VoiceStudioTTS:
         self._tell = tell
         self._client = _connect(url, transport)
         self._lock = Lock()
-        # Piper is not made for two threads at once.
-        self._backup_lock = Lock()
         self._speed = speed
         self._loading = False
         self._closed = Event()
@@ -149,9 +148,8 @@ class VoiceStudioTTS:
                 if self._backup is None or started:
                     raise
                 self._tell_once(exc)
-        with self._backup_lock:
-            for samples in self._backup.synthesize(text):
-                yield _resample(samples, self._backup.sample_rate)
+        for samples in self._backup.synthesize(text):
+            yield _resample(samples, self._backup.sample_rate)
 
     @property
     def speed(self) -> float:
@@ -161,6 +159,8 @@ class VoiceStudioTTS:
     def speed(self, value: float) -> None:
         self._speed = value
         self._spoken.clear()
+        if isinstance(self._backup, KokoroTTS):
+            self._backup.speed = value
 
     def _failed(self) -> None:
         self._retry_at = time.monotonic() + _RETRY_S
@@ -219,7 +219,7 @@ class VoiceStudioTTS:
     def _tell_once(self, problem: SpeechError) -> None:
         if not self._told:
             self._told = True
-            self._tell(f"{problem} John speaks until then." if self._backup else str(problem))
+            self._tell(f"{problem} Lewis speaks until then." if self._backup else str(problem))
 
     def close(self) -> None:
         self._closed.set()

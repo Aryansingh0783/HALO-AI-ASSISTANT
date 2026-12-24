@@ -6,9 +6,9 @@ from typing import NamedTuple
 import numpy as np
 
 from halo.audio.interfaces import SAMPLE_RATE, Samples
+from halo.audio.kokoro import KokoroTTS
 from halo.audio.models import missing_files
 from halo.audio.stt import load_stt
-from halo.audio.tts import PiperTTS
 from halo.config import Settings
 from halo.credentials import load_api_key
 from halo.services.pc import Ollama
@@ -29,7 +29,7 @@ class Result(NamedTuple):
 def _speech(settings: Settings) -> str:
     if missing_files(settings.models_dir):
         return "not downloaded yet"
-    voice = PiperTTS(settings.models_dir)
+    voice = KokoroTTS(settings.models_dir, "lewis")
     spoken = np.concatenate(list(voice.synthesize(_PHRASE)))
     step = voice.sample_rate / SAMPLE_RATE
     times = np.arange(int(len(spoken) / step)) * step

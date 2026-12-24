@@ -13,15 +13,13 @@ from halo.audio.interfaces import SpeechError
 
 PARAKEET_DIR = "parakeet-tdt-0.6b-v3-int8"
 SILERO_FILE = "silero_vad.onnx"
-VOICE_FILE = "en_US-john-medium.onnx"
+KOKORO_DIR = "kokoro-82m-v1.0"
 _TIMEOUT_S = 30
 _CHUNK = 1 << 20
 
 _PARAKEET = "istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/14bad591109f9512ad41f964d38c55b3c5d4a67e"
 _SILERO = "istupakov/silero-vad-onnx/resolve/4eb445749f1adca3812a6a971e870c7d344d733d"
-_VOICE = (
-    "rhasspy/piper-voices/resolve/97f2183611472245675bc257b5849a85ad0e853e/en/en_US/john/medium"
-)
+_KOKORO = "onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231"
 
 
 class ModelFile(BaseModel):
@@ -69,16 +67,40 @@ MODEL_FILES = (
         sha256="f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
     ),
     ModelFile(
-        path=VOICE_FILE,
-        source=f"{_VOICE}/en_US-john-medium.onnx",
-        size=63_531_379,
-        sha256="789c6c875726e627ddee93d51d8727859abe9c091c3d141591f4b83c2072e988",
+        path=f"{KOKORO_DIR}/model.onnx",
+        source=f"{_KOKORO}/onnx/model.onnx",
+        size=325_532_232,
+        sha256="8fbea51ea711f2af382e88c833d9e288c6dc82ce5e98421ea61c058ce21a34cb",
     ),
     ModelFile(
-        path=f"{VOICE_FILE}.json",
-        source=f"{_VOICE}/en_US-john-medium.onnx.json",
-        size=4_965,
-        sha256="af60f177b6b550f3d7a302720c0fb89e7f94a82b5dca464775ef63b1c69ba09a",
+        path=f"{KOKORO_DIR}/tokenizer.json",
+        source=f"{_KOKORO}/tokenizer.json",
+        size=3_497,
+        sha256="77a02c8e164413299b4b4c403b14f8e0e1c1b727db4d46a09d6327b861060a34",
+    ),
+    ModelFile(
+        path=f"{KOKORO_DIR}/bm_daniel.bin",
+        source=f"{_KOKORO}/voices/bm_daniel.bin",
+        size=522_240,
+        sha256="6b3194bbceffb746733cbc22c8f593dd44e401a71d53895a2dca891bc595a1e8",
+    ),
+    ModelFile(
+        path=f"{KOKORO_DIR}/bm_fable.bin",
+        source=f"{_KOKORO}/voices/bm_fable.bin",
+        size=522_240,
+        sha256="f889083196807b4adb15e9204252165f503b8d33d3982e681c52443c49d798f1",
+    ),
+    ModelFile(
+        path=f"{KOKORO_DIR}/bm_george.bin",
+        source=f"{_KOKORO}/voices/bm_george.bin",
+        size=522_240,
+        sha256="c4b235a4c1f2cd3b939fed08b899ce9385638b763f7b73a59616c4fc9bd6c9bc",
+    ),
+    ModelFile(
+        path=f"{KOKORO_DIR}/bm_lewis.bin",
+        source=f"{_KOKORO}/voices/bm_lewis.bin",
+        size=522_240,
+        sha256="b8f671cef828c30e66fdf0b0756a76bba58f6bb3398cbbf27058642acbcedb97",
     ),
 )
 

@@ -27,10 +27,10 @@ def test_saved_settings_are_used_and_added_to() -> None:
 
 def test_the_environment_wins_over_saved_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     preferences.save({"voice": "off", "allowed_apps": {"paint": r"C:\x\mspaint.exe"}})
-    monkeypatch.setenv("HALO_VOICE", "john")
+    monkeypatch.setenv("HALO_VOICE", "daniel")
     monkeypatch.setenv("HALO_ALLOWED_APPS", json.dumps({"calc": r"C:\x\calc.exe"}))
     settings = Settings()
-    assert settings.voice == "john" and list(settings.allowed_apps) == ["calc"]
+    assert settings.voice == "daniel" and list(settings.allowed_apps) == ["calc"]
     assert {"voice", "allowed_apps"} <= preferences.fixed_by_environment()
 
 

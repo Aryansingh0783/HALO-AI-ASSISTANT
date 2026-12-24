@@ -61,7 +61,7 @@ loosen one, as with restart, shutdown and opening apps.
   are handled without the AI. An AI that only announces an action is told once to carry it out.
 - Uninstallers, installers, documents and web links in the Start menu are left out of the app list.
 - The VoiceStudio voice uses its local speech API, only on a loopback address. While VoiceStudio is
-  closed or loads its model, Piper speaks. The default stays Piper, because VoiceStudio is a separate app.
+  closed or loads its model, Kokoro speaks, which is also the default.
 - The audit log lives in the project's `data` folder, not `%LOCALAPPDATA%`, because the user wants the
   project kept on E:. Revisit when packaging in Phase 8.
 - The SDK never retries and always gets the key and API address explicitly. Anthropic credentials,
@@ -247,6 +247,18 @@ microphone stream and the offline demo model. 7 turns, from key release:
 
 ## Next
 Every stage of `docs/OVERHAUL.md` is built. Open: the checks marked NOT TESTED in `docs/TEST_REPORT.md`.
+
+## Voice decisions
+The user found the Piper voice robotic, and chose Lewis from four samples on 2026-12-24.
+- Kokoro 82M speaks, on the processor through onnxruntime. The Piper voice is gone, and a saved "john" means Lewis.
+- espeak-ng inside `piper-tts` turns text into sounds, so no package was added. Its signs are changed to those that
+  Kokoro was trained with. The GPL question of Piper stays.
+- Short sentences are spoken together, because one word alone sounds clipped. A part has at most
+  180 signs, so that the first one comes soon and a stop is noticed.
+- Measured: the first sound comes 0.1 to 0.9 s after the answer, about ten times faster than real time. The files
+  take 328 MB.
+- "I" gets a light stress, since the voices swallowed it, and prices, times and titles are written out first.
+- Checked by letting the speech recognition hear eight typical answers in each of the four voices.
 
 ## Screen vision decisions
 Asked for by the user on 2026-12-24, who also chose the model. It replaces "No picture of the screen is used" below.

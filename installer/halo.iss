@@ -87,7 +87,7 @@ procedure InitializeWizard;
 begin
   DataPage := CreateInputDirPage(wpSelectDir, 'Where should your data go?',
     'Settings, chats, notes and the downloaded AI files. Updates never touch this folder.',
-    'The speech files need 0.8 GB. The local AI is kept by Ollama and is not in this folder.',
+    'The speech files need 1 GB. The local AI is kept by Ollama and is not in this folder.',
     False, '');
   DataPage.Add('');
   DataPage.Values[0] := ExpandConstant('{param:DATADIR|}');

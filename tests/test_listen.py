@@ -16,7 +16,7 @@ from anthropic.types import Message
 
 from halo import cli
 from halo.actions.windows import WindowsBackend
-from halo.audio import capture, hotkey, playback, stt, tts, vad, voicestudio
+from halo.audio import capture, hotkey, kokoro, playback, stt, vad, voicestudio
 from halo.audio.interfaces import SpeechError
 from halo.audio.session import open_loop
 from halo.audio.stt import MockSTT
@@ -60,7 +60,7 @@ def output(monkeypatch: pytest.MonkeyPatch) -> FakeOutput:
     monkeypatch.setattr(capture, "MicrophoneInput", lambda *_: microphone)
     monkeypatch.setattr(playback, "SpeakerOutput", lambda *_: output)
     monkeypatch.setattr(hotkey, "HotkeyMonitor", FakeKeys)
-    monkeypatch.setattr(tts, "PiperTTS", lambda _: FakeTTS())
+    monkeypatch.setattr(kokoro, "KokoroTTS", lambda *_: FakeTTS())
     monkeypatch.setattr(vad, "SileroVAD", lambda _: EnergyVAD())
     microphone.frames = to_frames(load_wav("what_time_is_it.wav"), time.perf_counter() - 10)
     return output

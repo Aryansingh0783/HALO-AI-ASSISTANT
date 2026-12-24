@@ -7,6 +7,7 @@ import sqlite3
 import sys
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import ExitStack, contextmanager, suppress
+from threading import Thread
 from typing import Any, Protocol
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot
@@ -18,7 +19,7 @@ from halo.actions.registry import ToolSpec
 from halo.actions.screen import Target
 from halo.audio.devices import AudioDeviceError
 from halo.audio.hotkey import HotkeyMonitor
-from halo.audio.interfaces import TTS, SpeechError
+from halo.audio.interfaces import SpeechError
 from halo.audio.loop import AnnouncedApproval, Announcement, VoiceLoop, is_stop_phrase
 from halo.audio.session import open_loop
 from halo.brain.fast_path import Assistant
@@ -119,18 +120,25 @@ class Relay:
         return self._assistant
 
 
-def _voice_tools(tts: TTS) -> list[ToolSpec[Any]]:
+def _voice_tools(loop: VoiceLoop) -> list[ToolSpec[Any]]:
+    from halo.audio.kokoro import KokoroTTS
     from halo.audio.voicestudio import VoiceStudioTTS
 
-    if not isinstance(tts, VoiceStudioTTS):
+    voice = loop.tts
+    if not isinstance(voice, VoiceStudioTTS | KokoroTTS):
         return []
-    voice = tts
+
+    def prepare() -> None:
+        # Without the fixed phrases Halo still works.
+        with suppress(SpeechError):
+            loop.prepare_phrases()
 
     def change(speed: float) -> None:
         if "voice_speed" in preferences.fixed_by_environment():
             raise ValueError("fixed by the environment")
         preferences.save({"voice_speed": speed})
         voice.speed = speed
+        Thread(target=prepare, name="phrases", daemon=True).start()
 
     return [set_speaking_speed_spec(lambda: voice.speed, change)]
 
@@ -251,7 +259,7 @@ class Engine(QObject):
             def build() -> Assistant:
                 now = self._read_settings()
                 extra, secrets = self._extra_tools(now, loop.cancelled)
-                extra = [*extra, *_voice_tools(loop.tts)]
+                extra = [*extra, *_voice_tools(loop)]
                 assistant = self._build_router(
                     settings=now,
                     approver=approver,

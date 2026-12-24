@@ -6,7 +6,7 @@ Run `Halo-Setup-<version>.exe`. It is not signed, so Windows shows "Windows prot
 built it yourself or trust its source, then choose More info, Run anyway. It installs for you only.
 
 You choose two folders. The program folder is emptied by every update. The data folder holds your settings,
-chats, notes and the speech files (0.8 GB), and updates never touch it. The local AI is kept by Ollama.
+chats, notes and the speech files (1 GB), and updates never touch it. The local AI is kept by Ollama.
 
 ## First start
 
@@ -42,6 +42,9 @@ Ask "What's on my screen?", or anything about what you see. The first look after
 because the model that looks has to be loaded. In Safety, turn on "Read the active window" in Connections, Desktop
 access; Halo does not look while a private browsing window or a password manager is open. It looks when you ask,
 and does not watch.
+
+Halo speaks with one of four British voices. Choose another one in the settings, Voice, or say "speak slower" or
+"speak faster".
 
 ## If something does not work
 

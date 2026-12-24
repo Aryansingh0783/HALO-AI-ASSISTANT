@@ -92,29 +92,29 @@ def test_nothing_is_asked_for_an_empty_text(studio: Studio) -> None:
     assert list(_open(studio).synthesize("**")) == [] and studio.asked == []
 
 
-def test_john_speaks_while_it_is_closed_and_says_so_once(
+def test_the_other_voice_speaks_while_it_is_closed_and_says_so_once(
     studio: Studio, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     told: list[str] = []
-    john = FakeTTS()
+    backup = FakeTTS()
     studio.fail = True
-    tts = _open(studio, john, tell=told.append)
+    tts = _open(studio, backup, tell=told.append)
     assert len(_heard(tts, "One. Two.")) == 2
     list(tts.synthesize("Three."))
-    assert john.spoken == ["One.", "Two.", "Three."]
-    assert len(told) == 1 and told[0].endswith("John speaks until then.")
+    assert backup.spoken == ["One.", "Two.", "Three."]
+    assert len(told) == 1 and told[0].endswith("Lewis speaks until then.")
     studio.fail = False
     monkeypatch.setattr(voicestudio, "_RETRY_S", 0)
     tts._retry_at = 0
     list(tts.synthesize("Four."))
-    assert studio.asked[-1]["input"] == "Four." and len(john.spoken) == 3
+    assert studio.asked[-1]["input"] == "Four." and len(backup.spoken) == 3
 
 
 @pytest.mark.parametrize(
     ("status", "kind", "sound"),
     [(500, "audio/pcm", b"xx"), (200, "text/html", b"<html>"), (200, "audio/pcm", b"")],
 )
-def test_a_bad_answer_is_an_error_without_john(
+def test_a_bad_answer_is_an_error_without_another_voice(
     studio: Studio, status: int, kind: str, sound: bytes
 ) -> None:
     studio.reply = httpx2.Response(status, headers={"content-type": kind})
@@ -145,7 +145,7 @@ def test_the_model_is_loaded_ahead_and_again_after_a_pause(
     assert len(studio.asked) == 2
 
 
-def test_john_prepares_the_fixed_phrases_only_once(studio: Studio) -> None:
+def test_the_other_voice_prepares_the_fixed_phrases_only_once(studio: Studio) -> None:
     ready: list[bool] = []
     told: list[str] = []
     studio.fail = True
@@ -200,9 +200,9 @@ def test_a_late_answer_can_be_given_up(studio: Studio) -> None:
 
 
 def test_the_model_is_loaded_again_after_a_failure(studio: Studio) -> None:
-    john = FakeTTS()
+    backup = FakeTTS()
     ready: list[bool] = []
-    tts = _open(studio, john)
+    tts = _open(studio, backup)
     list(tts.synthesize("One."))
     studio.fail = True
     list(tts.synthesize("Two."))
@@ -210,7 +210,7 @@ def test_the_model_is_loaded_again_after_a_failure(studio: Studio) -> None:
     tts.wake(lambda: ready.append(True))
     _wait(lambda: ready)
     list(tts.synthesize("Three."))
-    assert john.spoken == ["Two."]
+    assert backup.spoken == ["Two."]
     assert [body["input"] for body in studio.asked] == ["One.", "Ready.", "Three."]
 
 

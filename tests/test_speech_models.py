@@ -12,11 +12,12 @@ import numpy as np
 import pytest
 
 from halo import cli
-from halo.audio import models, stt, tts, vad
+from halo.audio import kokoro, models, stt, vad
 from halo.audio.interfaces import SpeechError
+from halo.audio.kokoro import KokoroTTS
 from halo.audio.models import MODEL_FILES, ModelFile, download, missing_files, remove_damaged
 from halo.audio.stt import WHISPER_DIR, ParakeetSTT, WhisperSTT
-from halo.audio.tts import PiperTTS, speakable
+from halo.audio.tts import speakable
 from halo.audio.vad import SileroVAD
 from tests.voice_fakes import load_wav
 
@@ -151,7 +152,11 @@ def test_a_truncated_model_counts_as_missing(
     assert not missing_files(tmp_path)
 
 
-@pytest.mark.parametrize("load", [ParakeetSTT, SileroVAD, PiperTTS])
+def _open_voice(folder: Path) -> KokoroTTS:
+    return KokoroTTS(folder, "lewis")
+
+
+@pytest.mark.parametrize("load", [ParakeetSTT, SileroVAD, _open_voice])
 def test_missing_models_say_how_to_get_them(load: Any, tmp_path: Path) -> None:
     with pytest.raises(SpeechError, match="halo setup-voice"):
         load(tmp_path)
@@ -159,12 +164,12 @@ def test_missing_models_say_how_to_get_them(load: Any, tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("load", "library"),
-    [(ParakeetSTT, "onnx_asr"), (SileroVAD, "onnxruntime"), (PiperTTS, "piper_tts")],
+    [(ParakeetSTT, "onnx_asr"), (SileroVAD, "onnxruntime"), (_open_voice, "piper_tts")],
 )
 def test_a_library_that_cannot_load_is_a_speech_error(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, load: Any, library: str
 ) -> None:
-    for module in (stt, vad, tts):
+    for module in (stt, vad, kokoro):
         monkeypatch.setattr(module, "require", lambda *_: None)
     monkeypatch.setitem(sys.modules, library, None)
     with pytest.raises(SpeechError, match="Could not load"):

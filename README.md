@@ -76,7 +76,7 @@ The [threat model](docs/THREAT_MODEL.md) has the rules in detail.
 
 ## Install
 
-You need Windows 10 or 11 (64-bit) and about 1.5 GB for Halo with speech. The AI on your PC needs another 2.5 to
+You need Windows 10 or 11 (64-bit) and about 1.8 GB for Halo with speech. The AI on your PC needs another 2.5 to
 5 GB, and a graphics card with 8 GB of memory is recommended for it.
 
 There is no finished download yet. [Build the Setup.exe](#build-the-installer) or run Halo from the code:
@@ -91,7 +91,7 @@ There is no finished download yet. [Build the Setup.exe](#build-the-installer) o
    uv run halo ui
    ```
 
-3. The Set-up page opens. Press **Download** next to Speech (726 MB) and Local AI (2.5 or 5.2 GB, chosen for your
+3. The Set-up page opens. Press **Download** next to Speech (990 MB) and Local AI (2.5 or 5.2 GB, chosen for your
    PC). A download that stops goes on where it ended, and every file is checked.
 
 <img src="docs/images/setup.png" alt="The Set-up page with the progress of a download and the hardware of the PC" width="760">
@@ -138,6 +138,8 @@ not signed, so Windows warns before it runs.
 - Speech recognition: [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA (CC BY
   4.0, [ONNX conversion](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx)) and
   [Silero VAD](https://github.com/snakers4/silero-vad) (MIT).
-- Voice: [Piper](https://github.com/OHF-Voice/piper1-gpl) (GPL-3.0-or-later) with its public domain voice
-  `en_US-john`. If the VoiceStudio app runs on this PC, Halo can use its voices for a more natural sound.
+- Voice: [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0,
+  [ONNX conversion](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX)) with four British voices. The
+  pronunciation comes from espeak-ng in [Piper](https://github.com/OHF-Voice/piper1-gpl) (GPL-3.0-or-later). If the
+  VoiceStudio app runs on this PC, Halo can also use its voices.
 - Local AI: [Ollama](https://ollama.com) with Qwen3 and Qwen3-VL.

@@ -12,7 +12,7 @@ from halo.services import check
 class Voice:
     sample_rate = 22_050
 
-    def __init__(self, _: Path) -> None: ...
+    def __init__(self, *_: object) -> None: ...
 
     def synthesize(self, _: str) -> list[Any]:
         return [np.ones(22_050, np.int16)]
@@ -36,7 +36,7 @@ class NoOllama:
 def parts(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Ear:
     ear = Ear()
     monkeypatch.setenv("HALO_DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(check, "PiperTTS", Voice)
+    monkeypatch.setattr(check, "KokoroTTS", Voice)
     monkeypatch.setattr(check, "load_stt", lambda *_: ear)
     monkeypatch.setattr(check, "Ollama", NoOllama)
     return ear

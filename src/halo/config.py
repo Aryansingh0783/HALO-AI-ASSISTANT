@@ -150,7 +150,7 @@ class Settings(BaseSettings):
     # Nothing asks for approval, also not buying, sending or shutting down, and no window is off
     # limits: see docs/THREAT_MODEL.md. Also offers the tools for the window in front.
     full_control: bool = False
-    # How fast VoiceStudio speaks. 1 is normal.
+    # How fast Halo speaks. 1 is normal.
     voice_speed: float = Field(default=1.0, ge=0.5, le=2.0)
     data_dir: Path = DATA_HOME
     # Programs that are not in the Start menu, or that need another name. Installed apps are found
@@ -172,8 +172,8 @@ class Settings(BaseSettings):
     wake_word: bool = False
     # Watches for hand gestures with the camera. Pictures are looked at on this PC and forgotten.
     gestures: bool = False
-    # "voicestudio" uses the VoiceStudio app on this PC, and "john" while that is not running.
-    voice: Literal["voicestudio", "john", "off"] = "john"
+    # "voicestudio" uses the VoiceStudio app on this PC, and "lewis" while that is not running.
+    voice: Literal["george", "fable", "lewis", "daniel", "voicestudio", "off"] = "lewis"
     voicestudio_url: Annotated[str, AfterValidator(loopback_base)] = "http://127.0.0.1:3900/v1"
     # The id or name of a voice in VoiceStudio. Empty means a calm British man.
     voicestudio_voice: str = Field(default="", max_length=100)
@@ -246,6 +246,11 @@ class Settings(BaseSettings):
         if not is_model_name(value) and (value or info.field_name != "local_server_model"):
             raise ValueError("must be the name of a model")
         return value
+
+    @field_validator("voice", mode="before")
+    @classmethod
+    def _replace_old_voice(cls, value: object) -> object:
+        return "lewis" if value == "john" else value
 
     @field_validator("display_name", "timezone", "voicestudio_voice", "weather_city")
     @classmethod

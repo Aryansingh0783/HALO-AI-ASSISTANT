@@ -276,7 +276,7 @@ def test_a_request_while_busy_is_kept_in_the_box(rig: Rig) -> None:
 @pytest.mark.parametrize(
     ("missing", "used"),
     [
-        ({"microphone"}, (False, "john")),
+        ({"microphone"}, (False, "lewis")),
         ({"voice"}, (True, "off")),
         ({"microphone", "voice"}, (False, "off")),
     ],
@@ -654,6 +654,8 @@ def test_a_voice_from_voicestudio_can_be_chosen(
             pump()
         assert dialog.found.item(0).text() == "Paint"
         assert "without asking" in dialog.found_label.text()
+        labels = [dialog.voice.itemText(index) for index in range(dialog.voice.count())]
+        assert "VoiceStudio" not in " ".join(labels[1:4])
         dialog.voice.setCurrentIndex(dialog.voice.findText("VoiceStudio: Mine"))
         dialog._save()
         settings = Settings()
