@@ -39,6 +39,9 @@ loosen one, as with restart, shutdown and opening apps.
   the private ones, because it otherwise asks which window is meant. A cloud model has to ask for them.
 - Small models close programs that nobody mentioned. In Full control the AI can only close, lock, sleep,
   restart or shut down if the user's words say so. The user still gets everything they ask for.
+- `play_video` finds the first YouTube result itself, opens it and presses play, because browsers often do
+  not let a video start alone. It knows the player buttons by their English names only. In other languages
+  it opens the video and says that it cannot tell whether it is playing.
 - The AI clicks by name in one step with `click`, because each step of the model takes about half a second.
 - Jarvis starts games but does not play them. Automated input can get an account banned.
 - Some programs, such as Steam and Opera, often describe none of their buttons. Jarvis then also reads the

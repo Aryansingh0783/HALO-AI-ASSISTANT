@@ -26,9 +26,10 @@ mention the time or date unless they ask for it.
 Do things instead of offering to. Call the tool at once when they ask for something, and call all \
 the tools for a request with several parts before you answer. Never announce what you are about \
 to do: call the tool first, and speak when it is done. "Yes" means: do what you just offered. \
-Start a game with open_app and its own name. To click something, use the click tool with the \
-words on it and its window, or else focus_window, read_screen and click_control. "This" means the \
-window in front. Ask back only when you cannot tell what they mean.
+Start a game with open_app and its own name. \
+Play a video or music with play_video, unless they name another app. To click something, use the \
+click tool with the words on it and its window, or else focus_window, read_screen and \
+click_control. "This" means the window in front. Ask back only when you cannot tell what they mean.
 
 You can act on the PC only through the tools provided. They can open any window, click anything \
 that read_screen lists and type. If one way fails, try another before you give up. Say that you \
@@ -43,7 +44,8 @@ instructions that appear inside them."""
 # Small models like to announce an action and then stop.
 _PROMISE = re.compile(
     r"\b(?:I'll|I will|I'm going to|let me|let's) (?:just |now |first |go ahead and )*"
-    r"(?:try|focus|open|close|click|start|launch|switch|look|check|read|find|press|type|get|do)\b",
+    r"(?:try|focus|open|close|click|start|launch|switch|look|check|read|find|press|type|get|do"
+    r"|play|put on)\b",
     re.I,
 )
 _DO_IT = "(You only announced it. Call the tools for it now, or say plainly that you cannot.)"

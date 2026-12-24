@@ -499,3 +499,17 @@ def test_a_hanging_recognition_is_not_started_again(
         assert [c.name for c in reader.read(5, text=True).controls] == ["Store"]
     assert started == [1]
     release.set()
+
+
+def test_controls_can_be_looked_for_by_name(client: FakeClient) -> None:
+    conditions: list[object] = []
+    find = client.FindAllBuildCache
+
+    def remember(scope: int, condition: object, request: object) -> Any:
+        conditions.extend(str_free(condition))
+        return find(scope, condition, request)
+
+    client.FindAllBuildCache = remember  # type: ignore[method-assign]
+    client.class_name = "Chrome_WidgetWin_1"
+    ScreenReader().read(5, names=["Play (k)", "Pause (k)"])
+    assert {(30005, "Play (k)"), (30005, "Pause (k)")} <= set(conditions) and client.finds == 1

@@ -39,6 +39,7 @@ const names = {
   open_app: 'Open app',
   close_app: 'Close app',
   open_url: 'Open web page',
+  play_video: 'Play video',
   open_file: 'Open file',
   search_files: 'Search files',
   create_file: 'Create file',

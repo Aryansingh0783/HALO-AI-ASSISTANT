@@ -126,11 +126,42 @@ _RESIZE = re.compile(
 _SEARCH = re.compile(
     r"(?:search(?: up| for)?|look (?:up|for)) (?P<what>.+) (?:on|in) (?P<site>.+)"
     r"|(?:search|look on) (?P<site2>.+?) for (?P<what2>.+)|google (?P<what3>.+)"
-    r"|play (?P<what4>.+) on (?P<site4>youtube)"
+)
+_PLAY_IT = (
+    r"(?:play|start|watch)(?: it| that| one"
+    r"| the (?:first|top|best)(?: (?:one|video|song|result|match))?)"
+)
+_FIND = r"(?:search(?: up| for)?|find(?: me)?|look (?:up|for))"
+_PLAY_FIRST = re.compile(rf"(?:now )?{_PLAY_IT}(?: there| on youtube| now)*")
+_PLAY_FOUND = (
+    r"(?:play|start|watch)(?: it| that| one"
+    r"| the (?:(?:first|top|best) )?(?:one|video|song|result|match)| the (?:first|top|best))?"
+)
+_THEN = r"(?:and then|and|then)"
+_YOUTUBE_AND = rf"(?:{_GO}|go on|open) youtube {_THEN}"
+_PLAY = re.compile(
+    r"(?:play|put on)(?: me)? (?P<what>.+) (?:on|from) youtube"
+    rf"|{_YOUTUBE_AND} (?:play|put on)(?: me)? (?P<what2>.+?)(?: (?:on|from) youtube)?"
+    rf"|{_YOUTUBE_AND} {_FIND} (?P<what3>.+) {_THEN} {_PLAY_FOUND}"
+    rf"|{_FIND} (?P<what4>.+) on youtube {_THEN} {_PLAY_FOUND}"
+    rf"|search youtube for (?P<what5>.+) {_THEN} {_PLAY_FOUND}"
+)
+# What these mean depends on what is open or was said before.
+_THING = r"(?:ones?|videos?|songs?|tracks?|results?|clips?)"
+_POINTS = re.compile(
+    rf"(?:(?:it|that|this|them|those|these|something|{_THING}|(?:the |my |a |an |some |that |this "
+    r"|those |these )?(?:(?:first|second|third|fourth|fifth|last|next|previous|same|other|another"
+    rf"|current|top|best) )?{_THING}|(?:the )?(?:first|second|third|next|previous|same))"
+    r"(?: again)?(?: (?:we|you|i) .+)?)"
+)
+_OTHER_PLACE = re.compile(
+    r" (?:on|from|in) (?:(?:spotify|netflix|soundcloud|vlc|twitch|deezer|tidal|apple music"
+    r"|amazon music|prime video)\b|full ?screen$)"
 )
 _SECOND = re.compile(
     r" (?:and then|and|then) (?:open|play|click|start|press|close|show|go|scroll|type|select|tell"
-    r"|read)\b"
+    r"|read|turn|set|mute|unmute|maximi[sz]e|minimi[sz]e|make|pause|resume|stop|skip|lock|restart"
+    r"|shut|search|find|look|put|switch|raise|lower|volume)\b"
 )
 _TYPE_END = re.compile(r"(?:,? (?:for me|please|jarvis|now))+[.?!]*$", re.I)
 _IN_APP = re.compile(r" (?:in|into|on|to) (?:the |my )?(.+)$")
@@ -266,6 +297,8 @@ class Assistant:
         self._chat: Sequence[tuple[str, str]] | None = None
         self._done: list[DoneCall] = []
         self._asked_back = False
+        # What was searched for on YouTube in the last request, which "play the first one" means.
+        self._searched = ""
         # Whether the last answer was the model's, so that "yes" is meant for it.
         self._model_spoke = False
         # Whether the last answer came from the model.
@@ -300,7 +333,11 @@ class Assistant:
             self.on_new_chat()
             return "Started a new conversation."
         self._done = []
-        answer = self._answer(words, text)
+        searched, self._searched = self._searched, ""
+        if searched and _PLAY_FIRST.fullmatch(words):
+            answer: str | None = _spoken(self._run(("play_video", {"query": searched}), text))
+        else:
+            answer = self._answer(words, text)
         if answer is None:
             self.asked_model = True
             self._asked_back = False
@@ -459,13 +496,19 @@ class Assistant:
             window = match[2] or match[3] or "front"
             window = "front" if window in {"it", "that"} else window
             return "maximize_window" if bigger else "minimize_window", {"window": window}
+        if (match := _PLAY.fullmatch(words)) and not self._asked_back:
+            what = next(value for value in match.groups() if value)
+            if not (_POINTS.fullmatch(what) or _SECOND.search(what) or _OTHER_PLACE.search(what)):
+                return "play_video", {"query": what}
+            return None
         is_app = self._apps is not None and self._apps.exact(words) is not None
         search = None if is_app or self._asked_back else _SEARCH.fullmatch(words)
         if search and not _SECOND.search(words):
             found = search.groupdict()
             what = next(value for key, value in found.items() if key.startswith("what") and value)
-            where = found["site"] or found["site2"] or found["site4"] or "google"
+            where = found["site"] or found["site2"] or "google"
             if address := _SEARCHES.get(where):
+                self._searched = what if where == "youtube" else ""
                 return "open_url", {"url": address + quote_plus(what)}
         if (match := _GO_TO.fullmatch(words)) and (there := self._place(match[1])):
             return there

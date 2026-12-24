@@ -14,6 +14,7 @@ from jarvis.brain.router import LLMRouter
 from jarvis.config import Settings
 from jarvis.safety.audit import AuditLogger
 from jarvis.safety.policy import SafetyPolicy
+from jarvis.services import youtube
 from tests.conftest import BROWSER, NOTEPAD, TERMINAL, FakeApprover, FakeBackend, Rows
 
 
@@ -478,7 +479,17 @@ def test_it_is_the_window_in_front(backend: FakeBackend, audit_path: Path, text:
         "Press F5",
         "Open notepad and maximize it",
         "Google cats and open the first link",
-        "Search YouTube for lofi and play the first one",
+        "Search Amazon for lofi and play the first one",
+        "Play it on YouTube",
+        "Play the first one on YouTube",
+        "Play that song on YouTube",
+        "Play the song we talked about on YouTube",
+        "Open YouTube and play lofi and set the volume to 20",
+        "Open YouTube and play lofi on Spotify",
+        "Play lofi on Spotify and cats on YouTube",
+        "Search Google for lofi and play it",
+        "Play the next video on YouTube",
+        "Play lofi on YouTube and maximize it",
         "Look at my pull request on GitHub",
         "Type hello in Notepad",
     ],
@@ -523,3 +534,52 @@ def test_text_with_the_exact_name_beats_a_button_that_only_begins_with_it(
     backend.controls = [_button("Store tags", 300)]
     backend.texts = [_text("STORE", 100)]
     assert rig.ask("Click store").startswith("Clicked STORE in ")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Play lofi beats on YouTube",
+        "Can you put on lofi beats on YouTube?",
+        "Go on YouTube and play lofi beats",
+        "Open YouTube and play lofi beats",
+        "Search YouTube for lofi beats and play the first one",
+        "Find me lofi beats on YouTube and play it",
+        "Search YouTube for lofi beats and play the video",
+        "Look up lofi beats on YouTube and play",
+        "Open YouTube and play lofi beats on YouTube",
+        "Go to YouTube and search for lofi beats and play the first video",
+    ],
+)
+def test_a_video_is_played_without_the_model(
+    backend: FakeBackend, audit_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    searches: list[str] = []
+    monkeypatch.setattr(youtube, "find_video", lambda query, _: searches.append(query))
+    rig = Rig(backend, audit_path, full=True)
+    rig.ask(text)
+    assert searches == ["lofi beats"] and rig.llm.requests == []
+
+
+def test_a_song_that_sounds_like_a_position_is_played(
+    backend: FakeBackend, audit_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    searches: list[str] = []
+    monkeypatch.setattr(youtube, "find_video", lambda query, _: searches.append(query))
+    Rig(backend, audit_path, full=True).ask("Play Last Christmas on YouTube")
+    assert searches == ["last christmas"]
+
+
+def test_the_first_one_is_from_the_search_right_before(
+    backend: FakeBackend, audit_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    searches: list[str] = []
+    monkeypatch.setattr(youtube, "find_video", lambda query, _: searches.append(query))
+    rig = Rig(backend, audit_path, full=True)
+    rig.ask("Search for cat videos on YouTube")
+    rig.ask("Now play the first one")
+    assert searches == ["cat videos"] and rig.llm.requests == []
+    rig.ask("Search for cat videos on YouTube")
+    rig.ask("What time is it?")
+    assert rig.ask("Play the first one") == "From the model."
+    assert searches == ["cat videos"]

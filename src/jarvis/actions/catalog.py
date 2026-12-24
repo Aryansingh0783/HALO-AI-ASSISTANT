@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import Any
 
 from jarvis.actions.apps import AppList, list_apps_spec, open_app_spec
-from jarvis.actions.browser import open_url_spec
+from jarvis.actions.browser import open_url_spec, play_video_spec
 from jarvis.actions.clipboard import read_clipboard_spec, write_clipboard_spec
 from jarvis.actions.desktop import (
     close_app_spec,
@@ -116,6 +116,7 @@ def build_specs(
         create_file_spec(sandbox),
         rename_file_spec(sandbox),
         open_url_spec(backend),
+        play_video_spec(backend, cancelled, presses_play=settings.uses_screen),
         *memory,
         *screen,
     ]

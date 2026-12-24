@@ -78,7 +78,8 @@ def press_media_key_spec(backend: OSBackend) -> ToolSpec[Any]:
 
     return ToolSpec(
         name="press_media_key",
-        description="Press a media key to control the music or video that is playing.",
+        description="Press a media key to pause, resume or skip what is already open. "
+        "It cannot start something new.",
         params=PressMediaKeyParams,
         tier=RiskTier.LOW,
         handler=run,

@@ -9,7 +9,7 @@ import pytest
 from jarvis.actions import apps as apps_module
 from jarvis.actions import start_menu
 from jarvis.actions.apps import AppList, is_openable, list_apps_spec, open_app_spec
-from jarvis.actions.browser import open_url_spec
+from jarvis.actions.browser import open_url_spec, play_video_spec
 from jarvis.actions.media import set_volume_spec
 from jarvis.actions.registry import ActionRegistry
 from jarvis.actions.windows import InstalledApp
@@ -172,6 +172,7 @@ def _registry(
         list_apps_spec(apps),
         set_volume_spec(backend),
         open_url_spec(backend),
+        play_video_spec(backend, lambda: False, presses_play=False),
     ]
     policy = policy or SafetyPolicy(Settings().policy_overrides())
     return ActionRegistry(specs, policy, approver, AuditLogger(audit_path)), approver

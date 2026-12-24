@@ -4,7 +4,7 @@ import os
 import socket
 import subprocess
 import sys
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Callable, Collection, Iterator, Sequence
 from datetime import UTC, datetime
 from importlib import import_module
 from importlib.util import find_spec
@@ -38,6 +38,7 @@ from jarvis.actions.windows import (
 from jarvis.audio import devices
 from jarvis.config import Settings
 from jarvis.safety.approval import ApprovalRequest
+from jarvis.services import youtube
 from jarvis.ui import settings_dialog
 
 Rows = Callable[[], list[dict[str, Any]]]
@@ -210,12 +211,15 @@ class FakeBackend:
     def window_at(self, x: int, y: int) -> int | None:
         return self.covered_by or self.foreground
 
-    def read_controls(self, window: int, *, text: bool = False) -> Reading:
+    def read_controls(
+        self, window: int, *, text: bool = False, names: Sequence[str] = ()
+    ) -> Reading:
         self.reads += 1
         self.on_read()
         if self.read_error:
             raise self.read_error
         shown = self.controls + (self.texts if text else [])
+        shown = [c for c in shown if not names or c.name in names]
         return Reading(controls=[c.model_copy() for c in shown], more=self.more_controls)
 
     def find_again(self, window: int, control: Control) -> Control | None:
@@ -383,6 +387,7 @@ def no_real_pc(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(WindowsBackend, "show_when_open", lambda *_: None)
     monkeypatch.setattr(start_menu, "read_start_menu", refuse)
     monkeypatch.setattr(settings_dialog, "list_voices", lambda _: {})
+    monkeypatch.setattr(youtube, "find_video", lambda *_: None)
 
 
 @pytest.fixture(autouse=True)

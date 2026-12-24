@@ -41,6 +41,7 @@ const toolIcons = new Map([
   ['press_changing_shortcut', 'keyboard'],
   ['get_time', 'timer'],
   ['open_url', 'globe'],
+  ['play_video', 'globe'],
   ['open_file', 'files'],
   ['search_files', 'files'],
   ['lock_pc', 'lock-key'],

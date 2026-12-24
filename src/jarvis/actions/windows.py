@@ -4,7 +4,7 @@ import os
 import subprocess
 import threading
 import time
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol
@@ -212,7 +212,9 @@ class OSBackend(Protocol):
     def window_at(self, x: int, y: int) -> int | None:
         """Return the window that a click at this place would reach. Physical pixels."""
 
-    def read_controls(self, window: int, *, text: bool = False) -> Reading:
+    def read_controls(
+        self, window: int, *, text: bool = False, names: Sequence[str] = ()
+    ) -> Reading:
         """Read the controls and, with `text`, also what else stands in the window."""
 
     def find_again(self, window: int, control: Control) -> Control | None:
@@ -420,8 +422,10 @@ class WindowsBackend:
     def window_at(self, x: int, y: int) -> int | None:
         return win32.window_at(x, y)
 
-    def read_controls(self, window: int, *, text: bool = False) -> Reading:
-        return screen_reader.read(window, text=text)
+    def read_controls(
+        self, window: int, *, text: bool = False, names: Sequence[str] = ()
+    ) -> Reading:
+        return screen_reader.read(window, text=text, names=names)
 
     def find_again(self, window: int, control: Control) -> Control | None:
         return screen_reader.find_again(window, control)

@@ -4,7 +4,7 @@ import re
 import threading
 import time
 from _ctypes import COMError
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass
 from functools import cache, reduce
@@ -86,6 +86,7 @@ _MAX_TEXT = 80
 _MIN_SIZE_PX = 4
 _READ_S = 1.5
 _READ_TEXT_S = 1.5
+_SPARE_S = 0.5
 _ACT_S = 2.5
 # Chromium describes a page only after somebody asked for it.
 _PAGE_READY_S = 0.7
@@ -294,15 +295,20 @@ class ScreenReader:
         self._text_handles: set[int] = set()
         self._recognizing: threading.Thread | None = None
 
-    def read(self, window: int, *, text: bool = False) -> Reading:
-        """Read the controls and, with `text`, also what else stands in the window."""
+    def read(self, window: int, *, text: bool = False, names: Sequence[str] = ()) -> Reading:
+        """Read the controls and, with `text`, also what else stands in the window.
+
+        With `names`, only the controls with one of these exact names are looked for.
+        """
         deadline = time.monotonic() + _READ_S
         if not text:
-            reading: Reading = self._run(lambda: self._read(window, deadline), _READ_S)
+            reading: Reading = self._run(lambda: self._read(window, deadline, names), _READ_S)
         else:
             last = deadline + _READ_TEXT_S
             reading = self._run(
-                lambda: self._read_all(window, deadline, last), _READ_S + _READ_TEXT_S
+                lambda: self._read_all(window, deadline, last),
+                # Longer than `last`, so that the controls still arrive if the text does not.
+                _READ_S + _READ_TEXT_S + _SPARE_S,
             )
         return reading
 
@@ -464,16 +470,18 @@ class ScreenReader:
             request.AddProperty(number)
         return request
 
-    def _read(self, window: int, deadline: float) -> Reading:
+    def _read(self, window: int, deadline: float, names: Sequence[str] = ()) -> Reading:
         client = self._client
         request = self._request()
         kinds = [client.CreatePropertyCondition(_KIND, kind) for kind in _ROLES]
+        named = [client.CreatePropertyCondition(_NAME, name) for name in names]
         condition = reduce(
             client.CreateAndCondition,
             [
                 reduce(client.CreateOrCondition, kinds),
                 client.CreatePropertyCondition(_IS_ENABLED, True),
                 client.CreatePropertyCondition(_IS_OFFSCREEN, False),
+                *([reduce(client.CreateOrCondition, named)] if named else []),
             ],
         )
         root = client.ElementFromHandle(window)
@@ -486,7 +494,7 @@ class ScreenReader:
             if has_page:
                 self._pageless.pop(window, None)
             waited = time.monotonic() - self._pageless.get(window, -_PAGELESS_S) < _PAGELESS_S
-            if has_page or not is_chromium or waited:
+            if has_page or not is_chromium or waited or names:
                 break
             if time.monotonic() + _POLL_S > page_deadline:
                 self._pageless[window] = time.monotonic()
